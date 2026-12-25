@@ -1,0 +1,49 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use [], false, length, ◌++◌, ◌≡◌
+from Rattle.tp2_redact_probe.crate.given use
+    creds-given, ends_word-given, name-given, redact_pairs-given, redact_urls-given, trim-given
+use Rattle.tp2_redact_probe.specs as specs
+
+-- Ce a rămas de citit dă același rezultat ca tot textul.
+abbrev pub ends_word {𝓁} : ends_word-given {𝓁, _}
+ends_word = record {
+  loop-left = λ now.
+      specs.ends_word now.left.now (specs.reverse now.rest.now)
+        ≡ specs.ends_word now.args.word.now (specs.reverse now.args.text.now);
+  loop-left-measure = λ now. length now.left;
+}
+
+abbrev pub trim {𝓁} : trim-given {𝓁, _}
+trim = record {
+  loop-rest = λ now. specs.trim (specs.reverse now.rest.now) ≡ specs.trim (specs.reverse now.args.text.now);
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub name {𝓁} : name-given {𝓁, _}
+name = record {
+  loop-rest = λ now. specs.name (specs.reverse now.rest.now) ≡ specs.name (specs.reverse now.args.text.now);
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub creds {𝓁} : creds-given {𝓁, _}
+creds = record {
+  loop-rest = λ now. specs.creds now.colon now.some now.rest.now ≡ specs.creds false false now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+-- Ce e scris, urmat de ce a rămas de scris, e tot textul.
+abbrev pub redact_pairs {𝓁} : redact_pairs-given {𝓁, _}
+redact_pairs = record {
+  loop-rest = λ now.
+      now.out ++ specs.pairs now.skipping (specs.reverse now.out) now.rest.now ≡ specs.pairs false [] now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub redact_urls {𝓁} : redact_urls-given {𝓁, _}
+redact_urls = record {
+  loop-rest = λ now.
+      now.out ++ specs.urls now.skipping (specs.reverse now.out) now.rest.now ≡ specs.urls false [] now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}

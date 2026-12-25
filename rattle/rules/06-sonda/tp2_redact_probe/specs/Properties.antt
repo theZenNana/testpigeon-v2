@@ -1,0 +1,276 @@
+-- Ce garantează compunerea, dincolo de ce face fiecare trecere: în ieșire nu mai e niciun URL cu credențiale, iar
+-- fiecare cheie secretă are după separator exact `[redacted]`.
+
+from Rattle.tp2_redact_probe.specs use
+    asks, creds, ends_word, hidden_back, is_value, key, pairs, redact_two, scheme, signed, trim, unquote, urls
+from Rattle.tp2_redact_probe.types use
+    API_DASH_KEY, API_KEY, API_LINE_KEY, PASSWD, PASSWORD, REDACTED, SECRET, SESSION, TOKEN
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, not, refl, true, ℕ, ◌&&◌, ◌++◌, ◌∷◌, ◌≡◌
+from std.List use append-nil, append_assoc, reverse, reverse-cons
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- O valoare se termină la capătul textului sau la primul octet care nu poate fi în ea.
+abbrev pub ends : List ℕ → Bool
+ends [] = true
+ends (byte ∷ _) = not (is_value byte)
+
+abbrev pub whole : (expected text : List ℕ) → Bool
+whole [] text = ends text
+whole (_ ∷ _) [] = false
+whole (first ∷ others) (byte ∷ rest) = eqb first byte && whole others rest
+
+-- Valoarea care începe aici e exact `[redacted]`.
+abbrev pub hidden : List ℕ → Bool
+hidden text = whole REDACTED text
+
+-- ---- Aceleași garanții, luate la fiecare poziție. `before` e textul dinainte, de la coadă la cap.
+
+abbrev UrlsClean : (before text : List ℕ) → Type 0
+UrlsClean _ [] = Unit {0}
+UrlsClean before (byte ∷ rest) =
+    (scheme before ≡ true → creds false false (byte ∷ rest) ≡ false) × UrlsClean (byte ∷ before) rest
+
+abbrev PairsClean : (before text : List ℕ) → Type 0
+PairsClean _ [] = Unit {0}
+PairsClean before (byte ∷ rest) =
+    (asks before ≡ true → is_value byte ≡ true → hidden (byte ∷ rest) ≡ true) × PairsClean (byte ∷ before) rest
+
+-- ---- URL-urile
+
+scheme_slash : (byte : ℕ) (before : List ℕ) → eqb byte 47 ≡ false → scheme (byte ∷ before) ≡ false
+scheme_slash _ [] _ = refl
+scheme_slash _ (_ ∷ []) _ = refl
+scheme_slash byte (first ∷ colon ∷ rest) is = rw is refl
+
+-- Ce se ascunde mai departe e după un `/`, deci nu schimbă credențialele de aici.
+creds_kept : (colon some : Bool) (byte : ℕ) (before rest : List ℕ)
+    → creds colon some (byte ∷ urls false (byte ∷ before) rest) ≡ creds colon some (byte ∷ rest)
+creds_kept _ _ _ _ [] = refl
+creds_kept colon some byte before (next ∷ rest) =
+    let one = creds_kept true false next (byte ∷ before) rest in
+    let two = creds_kept colon true next (byte ∷ before) rest in
+    let no_slash = scheme_slash byte before in
+    grind only (one, two, no_slash)
+
+creds_hidden : (before rest : List ℕ) → creds false true (urls true before rest) ≡ false
+creds_hidden _ [] = refl
+creds_hidden before (byte ∷ rest) = grind (creds_hidden before rest)
+
+-- În interiorul lui `[redacted]` nu începe nicio credențială.
+under_urls : (before rest : List ℕ)
+    → creds false true rest ≡ false → UrlsClean (hidden_back ++ before) rest → UrlsClean before (REDACTED ++ rest)
+under_urls before rest none clean =
+    ((λ _. none),
+      ((λ it. absurd (cc only (scheme_slash 91 before refl, it))), ((λ it. absurd (cc only (scheme_slash 114 (91 ∷ before) refl, it))), ((λ it. absurd (cc only it)), ((λ it. absurd (cc only it)), ((λ it. absurd (cc only it)), ((λ it. absurd (cc only it)), ((λ it. absurd (cc only it)), ((λ it. absurd (cc only it)), ((λ it. absurd (cc only it)), clean))))))))))
+
+urls_clean : (skipping : Bool) (before text : List ℕ) → UrlsClean before (urls skipping before text)
+urls_clean _ _ [] = tt
+urls_clean true before (byte ∷ rest) =
+    elim (eqb byte 64) as (λ at. eqb byte 64 ≡ at
+        → UrlsClean before (cond at (byte ∷ urls false (byte ∷ before) rest) (urls true before rest))) [
+      | true ↦ λ at. ((λ _. grind), urls_clean false (byte ∷ before) rest)
+      | false ↦ λ _. urls_clean true before rest
+    ] refl
+urls_clean false before (byte ∷ rest) =
+    elim (scheme before && creds false false (byte ∷ rest)) as (λ is.
+        (scheme before && creds false false (byte ∷ rest)) ≡ is
+        → UrlsClean before
+            (cond is (REDACTED ++ urls true (hidden_back ++ before) rest) (byte ∷ urls false (byte ∷ before) rest))) [
+      | true ↦ λ _.
+          under_urls before (urls true (hidden_back ++ before) rest) (creds_hidden (hidden_back ++ before) rest)
+            (urls_clean true (hidden_back ++ before) rest)
+      | false ↦ λ is.
+          ((λ has. creds_kept false false byte before rest ∙ grind only (is, has)),
+            urls_clean false (byte ∷ before) rest)
+    ] refl
+
+-- ---- Perechile
+
+hidden_ends : (before rest : List ℕ) → ends (pairs true before rest) ≡ true
+hidden_ends _ [] = refl
+hidden_ends before (byte ∷ rest) = grind (hidden_ends before rest)
+
+-- În interiorul lui `[redacted]` nu începe nicio valoare.
+under_pairs : (before rest : List ℕ)
+    → (asks before ≡ true → ends rest ≡ true) → PairsClean (hidden_back ++ before) rest
+    → PairsClean before (REDACTED ++ rest)
+under_pairs before rest ends_here clean =
+    ((λ yes _. ends_here yes), ((λ it. absurd (cc only it)), ((λ it. absurd (cc only it)), ((λ it. absurd (cc only it)), ((λ it. absurd (cc only it)), ((λ it. absurd (cc only it)), ((λ it. absurd (cc only it)), ((λ it. absurd (cc only it)), ((λ it. absurd (cc only it)), ((λ it. absurd (cc only it)), clean))))))))))
+
+pairs_clean : (skipping : Bool) (before text : List ℕ) → PairsClean before (pairs skipping before text)
+pairs_clean _ _ [] = tt
+pairs_clean true before (byte ∷ rest) =
+    elim (is_value byte) as (λ value. is_value byte ≡ value
+        → PairsClean before (cond value (pairs true before rest) (byte ∷ pairs false (byte ∷ before) rest))) [
+      | false ↦ λ is. ((λ _ yes. absurd (cc only (is, yes))), pairs_clean false (byte ∷ before) rest)
+      | true ↦ λ _. pairs_clean true before rest
+    ] refl
+pairs_clean false before (byte ∷ rest) =
+    elim (is_value byte) as (λ value. is_value byte ≡ value
+        → PairsClean before
+            (cond value
+              (cond (asks before) (REDACTED ++ pairs true (hidden_back ++ before) rest)
+                (byte ∷ pairs false (byte ∷ before) rest))
+              (byte ∷ pairs false (byte ∷ before) rest))) [
+      | false ↦ λ is. ((λ _ yes. absurd (cc only (is, yes))), pairs_clean false (byte ∷ before) rest)
+      | true ↦ λ _.
+          elim (asks before) as (λ asked. asks before ≡ asked
+              → PairsClean before
+                  (cond asked (REDACTED ++ pairs true (hidden_back ++ before) rest)
+                    (byte ∷ pairs false (byte ∷ before) rest))) [
+            | true ↦ λ _.
+                under_pairs before (pairs true (hidden_back ++ before) rest)
+                  (λ _. hidden_ends (hidden_back ++ before) rest) (pairs_clean true (hidden_back ++ before) rest)
+            | false ↦ λ is. ((λ yes _. absurd (cc only (is, yes))), pairs_clean false (byte ∷ before) rest)
+          ] refl
+    ] refl
+
+-- ---- Trecerea prin URL-uri păstrează perechile. Căutarea unei chei nu trece înapoi de un `@`.
+
+cut : List ℕ → List ℕ
+cut [] = []
+cut (byte ∷ rest) = byte ∷ cond (eqb byte 64) [] (cut rest)
+
+abbrev no_at : List ℕ → Bool
+no_at [] = true
+no_at (byte ∷ rest) = not (eqb byte 64) && no_at rest
+
+ends_word_cut : (word before : List ℕ) → no_at word ≡ true → ends_word word (cut before) ≡ ends_word word before
+unfolding cut
+ends_word_cut [] [] _ = refl
+ends_word_cut [] (_ ∷ _) _ = refl
+ends_word_cut (_ ∷ _) [] _ = refl
+ends_word_cut (wanted ∷ others) (byte ∷ rest) free = grind (ends_word_cut others rest)
+
+key_cut : (before : List ℕ) → key (cut before) ≡ key before
+key_cut before =
+    rw (ends_word_cut TOKEN before refl, ends_word_cut API_KEY before refl, ends_word_cut API_DASH_KEY before refl,
+        ends_word_cut API_LINE_KEY before refl, ends_word_cut SECRET before refl, ends_word_cut PASSWORD before refl,
+        ends_word_cut PASSWD before refl, ends_word_cut SESSION before refl) refl
+
+unquote_cut : (before : List ℕ) → unquote (cut before) ≡ cut (unquote before)
+unfolding cut
+unquote_cut [] = refl
+unquote_cut (byte ∷ rest) = grind
+
+trim_cut : (before : List ℕ) → trim (cut before) ≡ cut (trim before)
+unfolding cut
+trim_cut [] = refl
+trim_cut (byte ∷ rest) = grind (trim_cut rest)
+
+signed_cut : (before : List ℕ) → signed (cut before) ≡ signed before
+unfolding cut
+signed_cut [] = refl
+signed_cut (sign ∷ rest) =
+    let same : key (unquote (trim (cut rest))) ≡ key (unquote (trim rest)) =
+      ap (λ it. key (unquote it)) (trim_cut rest) ∙ ap key (unquote_cut (trim rest)) ∙ key_cut (unquote (trim rest)) in
+    grind only same
+
+asks_cut : (before : List ℕ) → asks (cut before) ≡ asks before
+asks_cut before =
+    ap (λ it. signed (trim it)) (unquote_cut before) ∙ ap signed (trim_cut (unquote before))
+      ∙ signed_cut (trim (unquote before))
+
+asks_same : (left right : List ℕ) → cut left ≡ cut right → asks left ≡ asks right
+asks_same left right same = sym (asks_cut left) ∙ ap asks same ∙ asks_cut right
+
+cut_cons : (byte : ℕ) (left right : List ℕ) → cut left ≡ cut right → cut (byte ∷ left) ≡ cut (byte ∷ right)
+unfolding cut
+cut_cons byte left right same = ap (λ it. byte ∷ cond (eqb byte 64) [] it) same
+
+cut_at : (left right : List ℕ) → cut (64 ∷ left) ≡ cut (64 ∷ right)
+unfolding cut
+cut_at _ _ = refl
+
+abbrev no_slash : List ℕ → Bool
+no_slash [] = true
+no_slash (byte ∷ rest) = not (eqb byte 47) && no_slash rest
+
+-- O valoare ascunsă nu conține `/`, deci niciun URL nu începe în ea.
+whole_kept : (expected : List ℕ) (byte : ℕ) (before rest : List ℕ)
+    → no_slash expected ≡ true → whole expected (byte ∷ rest) ≡ true
+    → whole expected (byte ∷ urls false (byte ∷ before) rest) ≡ true
+whole_kept [] _ _ _ _ is = is
+whole_kept (first ∷ []) byte before [] _ is = is
+whole_kept (first ∷ second ∷ others) byte before [] _ is = is
+whole_kept (first ∷ others) byte before (next ∷ rest) free is =
+    let later = whole_kept others next (byte ∷ before) rest in
+    let none = scheme_slash byte before in
+    grind only (later, none, free, is)
+
+scheme_no_pair : (before : List ℕ) → scheme before ≡ true → asks before ≡ false
+scheme_no_pair [] is = refl
+scheme_no_pair (_ ∷ []) is = absurd (cc only is)
+scheme_no_pair (_ ∷ _ ∷ []) is = absurd (cc only is)
+scheme_no_pair (second ∷ first ∷ colon ∷ rest) is = grind
+
+-- Ce știm despre textul scris și cel citit până aici.
+abbrev Match : (skipping : Bool) → (written read : List ℕ) → Type 0
+Match true written _ = asks written ≡ false
+Match false written read = cut written ≡ cut read
+
+pairs_kept : (skipping : Bool) (written read text : List ℕ)
+    → Match skipping written read → PairsClean read text → PairsClean written (urls skipping written text)
+pairs_kept _ _ _ [] _ _ = tt
+pairs_kept true written read (byte ∷ rest) none clean =
+    elim (eqb byte 64) as (λ at. eqb byte 64 ≡ at
+        → PairsClean written (cond at (byte ∷ urls false (byte ∷ written) rest) (urls true written rest))) [
+      | true ↦ λ at.
+          ((λ yes _. absurd (cc only (none, yes))),
+            pairs_kept false (byte ∷ written) (byte ∷ read) rest
+              (let is : byte ≡ 64 = grind only at in rw is (cut_at written read)) clean.1)
+      | false ↦ λ _. pairs_kept true written (byte ∷ read) rest none clean.1
+    ] refl
+pairs_kept false written read (byte ∷ rest) same clean =
+    elim (scheme written && creds false false (byte ∷ rest)) as (λ is.
+        (scheme written && creds false false (byte ∷ rest)) ≡ is
+        → PairsClean written
+            (cond is (REDACTED ++ urls true (hidden_back ++ written) rest) (byte ∷ urls false (byte ∷ written) rest))) [
+      | true ↦ λ is.
+          let none : asks written ≡ false = scheme_no_pair written (grind only is) in
+          under_pairs written (urls true (hidden_back ++ written) rest) (λ yes. absurd (cc only (none, yes)))
+            (pairs_kept true (hidden_back ++ written) (byte ∷ read) rest refl clean.1)
+      | false ↦ λ _.
+          ((λ yes value.
+              whole_kept REDACTED byte written rest refl (clean.0 (sym (asks_same written read same) ∙ yes) value)),
+            pairs_kept false (byte ∷ written) (byte ∷ read) rest (cut_cons byte written read same) clean.1)
+    ] refl
+
+-- ---- Garanțiile, pentru orice loc din ieșire
+
+turned : (byte : ℕ) (front before : List ℕ) → reverse front ++ (byte ∷ before) ≡ reverse (byte ∷ front) ++ before
+turned byte front before = simp (reverse-cons, append_assoc)
+
+urls_everywhere : (before front text : List ℕ)
+    → UrlsClean before (front ++ text) → scheme (reverse front ++ before) ≡ true → creds false false text ≡ false
+urls_everywhere before [] [] _ _ = refl
+urls_everywhere before [] (_ ∷ _) clean is = clean.0 is
+urls_everywhere before (byte ∷ front) text clean is =
+    urls_everywhere (byte ∷ before) front text clean.1
+      (ap scheme (turned byte front before) ∙ is)
+
+pairs_everywhere : (before front : List ℕ) (byte : ℕ) (text : List ℕ)
+    → PairsClean before (front ++ (byte ∷ text)) → asks (reverse front ++ before) ≡ true → is_value byte ≡ true
+    → hidden (byte ∷ text) ≡ true
+pairs_everywhere before [] byte text clean is value = clean.0 is value
+pairs_everywhere before (first ∷ front) byte text clean is value =
+    pairs_everywhere (first ∷ before) front byte text clean.1
+      (ap asks (turned first front before) ∙ is) value
+
+-- Oriunde ai tăia ieșirea: după `schemă://` nu urmează `utilizator:parolă@`.
+pub no_credentials_left : (input front text : List ℕ)
+    → redact_two input ≡ front ++ text → scheme (reverse front) ≡ true → creds false false text ≡ false
+no_credentials_left input front text is after =
+    let read = pairs false [] (urls false [] input) in
+    urls_everywhere [] front text (subst (UrlsClean []) is (urls_clean false [] read))
+      (ap scheme (append-nil (reverse front)) ∙ after)
+
+-- Oriunde ai tăia ieșirea: dacă după cheie și separator începe o valoare, ea e exact `[redacted]`.
+pub every_value_is_redacted : (input front : List ℕ) (byte : ℕ) (text : List ℕ)
+    → redact_two input ≡ front ++ (byte ∷ text) → asks (reverse front) ≡ true → is_value byte ≡ true
+    → hidden (byte ∷ text) ≡ true
+every_value_is_redacted input front byte text is after value =
+    let first = urls false [] input in
+    let clean = pairs_kept false [] [] (pairs false [] first) refl (pairs_clean false [] first) in
+    pairs_everywhere [] front byte text (subst (PairsClean []) is clean) (ap asks (append-nil (reverse front)) ∙ after)
+      value

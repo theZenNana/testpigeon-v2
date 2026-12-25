@@ -1,0 +1,12 @@
+expect: redact_two
+Scoate forma cheie=valoare din compunere. Rămân doar URL-urile.
+--- a/rules/06-sonda/tp2_redact_probe/src/lib.rt
++++ b/rules/06-sonda/tp2_redact_probe/src/lib.rt
+@@ -271,6 +271,5 @@
+     ensures { result ≡ specs.redact_two input.now }
+ {
+     let urls = redact_urls(input);
+-    let pairs = redact_pairs(&urls);
+-    redact_urls(&pairs)
++    redact_urls(&urls)
+ }

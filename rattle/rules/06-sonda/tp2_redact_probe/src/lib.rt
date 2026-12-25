@@ -1,0 +1,276 @@
+#![targets("x86_64-linux")]
+
+//! Sonda B6: două forme din `SECRETS` (`console/result.ts`), compuse. Textul e octeți UTF-8, cu spații ASCII.
+//! Contractul e în `specs/Lib.antt`, iar garanția despre ieșire în `specs/Properties.antt`.
+
+mod tests;
+
+/// Ce rămâne în locul unui secret.
+pub const REDACTED: [u8; 10] = *b"[redacted]";
+
+// Cheile, scrise de la coadă la cap, fiindcă textul se citește înapoi de la valoare.
+const TOKEN: [u8; 5] = *b"nekot";
+const API_KEY: [u8; 6] = *b"yekipa";
+const API_DASH_KEY: [u8; 7] = *b"yek-ipa";
+const API_LINE_KEY: [u8; 7] = *b"yek_ipa";
+const SECRET: [u8; 6] = *b"terces";
+const PASSWORD: [u8; 8] = *b"drowssap";
+const PASSWD: [u8; 6] = *b"dwssap";
+const SESSION: [u8; 7] = *b"noisses";
+
+#[total]
+fn space(byte: u8) -> bool
+    ensures { result ≡ specs.space byte }
+{
+    byte == 32 || (byte >= 9 && byte <= 13)
+}
+
+#[total]
+fn quote(byte: u8) -> bool
+    ensures { result ≡ specs.quote byte }
+{
+    byte == 34 || byte == 39
+}
+
+/// Octeții din care se compune o valoare: orice, fără spații și `& # " ' , ;`.
+#[total]
+fn is_value(byte: u8) -> bool
+    ensures { result ≡ specs.is_value byte }
+{
+    !(space(byte) || quote(byte) || byte == 38 || byte == 35 || byte == 44 || byte == 59)
+}
+
+#[total]
+fn lower(byte: u8) -> u8
+    ensures { result ≡ specs.lower byte }
+{
+    if byte >= 65 && byte <= 90 { byte + 32 } else { byte }
+}
+
+#[total]
+fn letter(byte: u8) -> bool
+    ensures { result ≡ specs.letter byte }
+{
+    let byte = lower(byte);
+    byte >= 97 && byte <= 122
+}
+
+#[total]
+fn plain(byte: u8) -> bool
+    ensures { result ≡ specs.plain byte }
+{
+    letter(byte) || (byte >= 48 && byte <= 57)
+}
+
+// ---- Cheie=valoare
+
+/// Textul se termină cu un cuvânt întreg, fără literă sau cifră în fața lui.
+#[total]
+fn ends_word(word: &[u8], text: &[u8]) -> bool
+    ensures { result ≡ specs.ends_word word.now (specs.reverse text.now) }
+{
+    let mut left = word;
+    let mut rest = text;
+    while let [wanted, others @ ..] = left {
+        let [before @ .., last] = rest else {
+            return false;
+        };
+        if *wanted != lower(*last) {
+            return false;
+        }
+        left = others;
+        rest = before;
+    }
+    match rest {
+        [_before @ .., last] => !plain(*last),
+        [] => true,
+    }
+}
+
+#[total]
+fn key(text: &[u8]) -> bool
+    ensures { result ≡ specs.key (specs.reverse text.now) }
+{
+    ends_word(&TOKEN, text)
+        || ends_word(&API_KEY, text)
+        || ends_word(&API_DASH_KEY, text)
+        || ends_word(&API_LINE_KEY, text)
+        || ends_word(&SECRET, text)
+        || ends_word(&PASSWORD, text)
+        || ends_word(&PASSWD, text)
+        || ends_word(&SESSION, text)
+}
+
+/// Lasă deoparte ghilimeaua de la coadă, dacă e una.
+#[total]
+fn unquote<'a>(text: &'a [u8]) -> &'a [u8]
+    ensures { specs.reverse result.now ≡ specs.unquote (specs.reverse text.now) }
+{
+    match text {
+        [before @ .., last] if quote(*last) => before,
+        _ => text,
+    }
+}
+
+/// Lasă deoparte spațiile de la coadă.
+#[total]
+fn trim<'a>(text: &'a [u8]) -> &'a [u8]
+    ensures { specs.reverse result.now ≡ specs.trim (specs.reverse text.now) }
+{
+    let mut rest = text;
+    while let [before @ .., last] = rest {
+        if !space(*last) {
+            return rest;
+        }
+        rest = before;
+    }
+    rest
+}
+
+/// Textul se termină cu o cheie și un separator, deci urmează o valoare secretă.
+#[total]
+fn asks(text: &[u8]) -> bool
+    ensures { result ≡ specs.asks (specs.reverse text.now) }
+{
+    let [before @ .., sign] = trim(unquote(text)) else {
+        return false;
+    };
+    (*sign == 61 || *sign == 58) && key(unquote(trim(before)))
+}
+
+/// Pune `[redacted]` în locul valorii fiecărei chei secrete. Cheia și separatorul rămân.
+#[total]
+pub fn redact_pairs(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.pairs false [] text.now }
+{
+    let mut out = Vec::new();
+    let mut skipping = false;
+    let mut rest = text;
+    while let [byte, after @ ..] = rest {
+        let byte = *byte;
+        if !is_value(byte) {
+            out.push(byte);
+            skipping = false;
+        } else if !skipping {
+            if asks(&out) {
+                out.extend_from_slice(&REDACTED);
+                skipping = true;
+            } else {
+                out.push(byte);
+            }
+        }
+        rest = after;
+    }
+    out
+}
+
+// ---- Credențiale în URL
+
+/// Textul se termină cu o schemă începută la margine de cuvânt.
+#[total]
+fn name(text: &[u8]) -> bool
+    ensures { result ≡ specs.name (specs.reverse text.now) }
+{
+    let mut rest = text;
+    while let [before @ .., last] = rest {
+        let last = *last;
+        if !(plain(last) || last == 95 || last == 43 || last == 46 || last == 45) {
+            return false;
+        }
+        if letter(last) && boundary(before) {
+            return true;
+        }
+        rest = before;
+    }
+    false
+}
+
+#[total]
+fn boundary(text: &[u8]) -> bool
+    ensures { result ≡ specs.boundary (specs.reverse text.now) }
+{
+    match text {
+        [_before @ .., last] => !(plain(*last) || *last == 95),
+        [] => true,
+    }
+}
+
+/// Textul se termină cu `schemă://`.
+#[total]
+fn scheme(text: &[u8]) -> bool
+    ensures { result ≡ specs.scheme (specs.reverse text.now) }
+{
+    let [before @ .., colon, first, second] = text else {
+        return false;
+    };
+    *second == 47 && *first == 47 && *colon == 58 && name(before)
+}
+
+/// Textul începe cu `utilizator:parolă@`.
+#[total]
+fn creds(text: &[u8]) -> bool
+    ensures { result ≡ specs.creds false false text.now }
+{
+    let mut colon = false;
+    let mut some = false;
+    let mut rest = text;
+    while let [byte, after @ ..] = rest {
+        let byte = *byte;
+        if space(byte) || byte == 47 {
+            return false;
+        }
+        if byte == 64 {
+            return colon && some;
+        }
+        if byte == 58 && !colon {
+            if !some {
+                return false;
+            }
+            colon = true;
+            some = false;
+        } else {
+            some = true;
+        }
+        rest = after;
+    }
+    false
+}
+
+/// Pune `[redacted]` în locul lui `utilizator:parolă` din fiecare URL. Schema, `@` și gazda rămân.
+#[total]
+pub fn redact_urls(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.urls false [] text.now }
+{
+    let mut out = Vec::new();
+    let mut skipping = false;
+    let mut rest = text;
+    while let [byte, after @ ..] = rest {
+        let byte = *byte;
+        if skipping {
+            if byte == 64 {
+                out.push(byte);
+                skipping = false;
+            }
+        } else if scheme(&out) && creds(rest) {
+            out.extend_from_slice(&REDACTED);
+            skipping = true;
+        } else {
+            out.push(byte);
+        }
+        rest = after;
+    }
+    out
+}
+
+// ---- Compunerea
+
+/// Întâi URL-urile, apoi perechile, ca în `SECRETS`. Încă o trecere prin URL-uri, fiindcă o valoare ascunsă poate
+/// scoate un `/` dintre credențiale și abia atunci se vede URL-ul: `x://u:secret=a/b;@h`.
+#[total]
+pub fn redact_two(input: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.redact_two input.now }
+{
+    let urls = redact_urls(input);
+    let pairs = redact_pairs(&urls);
+    redact_urls(&pairs)
+}
