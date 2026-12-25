@@ -2,6 +2,7 @@ import { isInvitation } from './invitations.ts';
 // One case's whole history for the console: every run, archived ones included, with its notes, and the corrections
 // people write against an exact YAML revision. Reads the tables openStore creates, so open the store on the file first.
 import type { DatabaseSync } from 'node:sqlite';
+import { askCorrection, askStatuses } from './rattle.ts';
 import type { Run, RunAnalysis } from './store.ts';
 
 export interface Correction {
@@ -39,13 +40,13 @@ create table if not exists scenario_corrections (
 create index if not exists scenario_corrections_case on scenario_corrections (case_path, created_at);
 `;
 
-const SHA256 = /^[0-9a-f]{64}$/;
-// cases/<dirs>/<name>.yaml, without empty, '.' or '..' segments.
-const isCasePath = (path: unknown): path is string => typeof path === 'string' && (isInvitation(path) || /^cases\/[\w./-]+\.yaml$/.test(path))
-  && path.split('/').every(part => part && part !== '.' && part !== '..');
-const checkText = (field: string, value: unknown, max: number) => {
-  if (typeof value !== 'string' || !value.trim() || value.length > max) throw new Error(`correction: ${field} must be 1-${max} characters`);
+const FLAWS = {
+  path: 'casePath must be a cases/<name>.yaml path',
+  hash: 'hash must be a lowercase sha256 hex digest',
+  author: 'author must be 1-100 characters',
+  body: 'body must be 1-1200 characters',
 };
+const REVIEW_STATUSES = ['queued', 'running', 'confirmed', 'disputed', 'unclear', 'error'];
 
 const toCorrection = (row: Record<string, unknown>): Correction =>
   ({ hash: String(row.hash), author: String(row.author), body: String(row.body), createdAt: String(row.created_at) });
@@ -65,15 +66,13 @@ export function openScenarios(db: DatabaseSync) {
   const selectLatest = db.prepare(`select case_path, hash, author, body, created_at from (select *, row_number() over
     (partition by case_path order by created_at desc, id desc) as n from scenario_corrections) where n = 1`);
   const selectReviewers = db.prepare(`select distinct runs.data ->> 'casePath' as path, run_reviews.model from run_reviews
-    join runs on runs.id = run_reviews.run_id where run_reviews.status in ('confirmed','disputed','unclear') order by path, model`);
+    join runs on runs.id = run_reviews.run_id where run_reviews.status in (select value from json_each(?)) order by path, model`);
 
   return {
     /** Appends a correction with the server's time; throws and writes nothing when a field is invalid. */
     addCorrection(casePath: string, hash: string, author: string, body: string): void {
-      if (!isCasePath(casePath)) throw new Error('correction: casePath must be a cases/<name>.yaml path');
-      if (typeof hash !== 'string' || !SHA256.test(hash)) throw new Error('correction: hash must be a lowercase sha256 hex digest');
-      checkText('author', author, 100);
-      checkText('body', body, 1200);
+      const flaw = askCorrection({ path: casePath, invitation: typeof casePath === 'string' && isInvitation(casePath), hash, author, body });
+      if (flaw) throw new Error(`correction: ${FLAWS[flaw]}`);
       insert.run(casePath, hash, author, body, new Date().toISOString());
     },
     /** Newest first: runs, each run's analyses and the corrections. Reviews come from store.reviews(). */
@@ -108,7 +107,9 @@ export function openScenarios(db: DatabaseSync) {
       };
       for (const row of selectCounts.all()) Object.assign(of(row.path), { total: Number(row.total), archived: Number(row.archived) });
       for (const row of selectLatest.all()) of(row.case_path).latest = toCorrection(row);
-      for (const row of selectReviewers.all()) of(row.path).reviewers.push(String(row.model));
+      const facts = askStatuses(REVIEW_STATUSES);
+      const answered = JSON.stringify(REVIEW_STATUSES.filter((_, at) => facts[at].answered));
+      for (const row of selectReviewers.all(answered)) of(row.path).reviewers.push(String(row.model));
       return summaries;
     },
   };

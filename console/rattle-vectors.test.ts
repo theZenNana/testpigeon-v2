@@ -1,4 +1,4 @@
-// Offline. The answers of the TypeScript rules at commit 76a550a, asked again through the functions the console uses now.
+// Offline. The answers of the TypeScript rules at commits 76a550a and e736e80, asked again through the functions the console uses now.
 // Needs the binary that rattle/run gate installs, and bwrap, as rattle.test.ts does.
 //   pnpm exec tsx --test console/rattle-vectors.test.ts
 import assert from 'node:assert/strict';
@@ -8,20 +8,29 @@ import { syncBuiltinESMExports } from 'node:module';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { rules } from '../rattle/rules/02-queue/tests/replay.ts';
 import { eligibleModels, executionModel, isFlowModel, isLiteModel, readRoutes, TRIAGE } from './models.ts';
-import { askLaunches, BINARY, ping } from './rattle.ts';
+import { askBatches, askClaim, askLaunches, askLots, askPage, BINARY, ping, type PageQuestion } from './rattle.ts';
+import { reviewNext } from './reviews.ts';
 import { childEnv } from './runner.ts';
 import { card, stageBand, stagedModel } from './scenario-page.ts';
+import { elapsed } from './scheduler.ts';
 import { acceptedDecision, agentVisualProof, readStageProof } from './stage-proof.ts';
-import { latestReviews, modelStage, nextStage, openStore, requiredAnswers, reviewState, scenarioState, stageModel, type Run, type ScenarioState } from './store.ts';
+import {
+  isSlow, latestReviews, modelStage, nextStage, openStore, pageKind, requiredAnswers, reviewState, scenarioState, stageModel, zoneMatches,
+  type ActiveBatch, type Run, type ScenarioState,
+} from './store.ts';
 import type { View } from './views.ts';
 
-const FILE = fileURLToPath(new URL('../rattle/rules/01-calificare/tests/vectors.jsonl', import.meta.url));
+const FILES = ['01-calificare', '02-queue'].map((domain) => fileURLToPath(new URL(`../rattle/rules/${domain}/tests/vectors.jsonl`, import.meta.url)));
 const COUNTS = {
   isLiteModel: 46, isFlowModel: 47, readRoutes: 1, eligibleModels: 24, executionModel: 312, acceptedDecision: 216, readStageProof: 350, agentVisualProof: 5,
   reviews: 200, modelStage: 46, nextStage: 4, stageModel: 300, scenarioState: 500, card: 250, enqueue: 350, continueFull: 60,
+  queue: 260, enqueueBatch: 346, beginRecording: 87, policies: 74, defaults: 48, analysis: 91, correction: 84, traceId: 18, finishReview: 154, requestReviews: 122,
+  reviewers: 40, elapsed: 16, isSlow: 156, pageKind: 175, zoneMatches: 84, listRuns: 255, totals: 40, lots: 98,
 };
 const skip = existsSync(BINARY) || process.env.TP2_REQUIRE_BINARY === '1' ? false : 'lipsește rattle/bin/tp2_core: rulează rattle/run gate';
 const root = mkdtempSync(join(tmpdir(), 'rattle-vectors-'));
@@ -35,7 +44,7 @@ const outcome = (work: () => unknown) => {
     return { error: (error as Error).message };
   }
 };
-// JSON writes undefined as null in a list and leaves it out of an object.
+// JSON writes undefined as null in a list and leaves it out of an object. The vectors have null for NaN too.
 const plain = (value: unknown): unknown => JSON.parse(JSON.stringify(value ?? null));
 const places = (state: ScenarioState, runs: readonly Run[]) => ({
   large: state.large && runs.indexOf(state.large), small: state.small && runs.indexOf(state.small),
@@ -65,6 +74,12 @@ const inStore = <T>(history: Run[], work: (db: ReturnType<typeof openStore>) => 
 
 // Each rule's own arguments, as the old code took them
 const RULES: Record<keyof typeof COUNTS, (...input: any[]) => unknown> = {
+  ...rules({ elapsed, isSlow, openStore, pageKind, reviewNext, zoneMatches }),
+  // What each lot gives the page, as places in that lot.
+  lots: (page, listed) => {
+    const { parts, ...shown } = askLots({ page, listed });
+    return { ...shown, places: parts.map(({ skip, left }) => Array.from({ length: left }, (_, at) => skip + at)) };
+  },
   isLiteModel, isFlowModel, eligibleModels, executionModel, acceptedDecision, modelStage, nextStage, stageModel,
   readRoutes: (...ids: string[]) => {
     const dir = join(root, 'routes');
@@ -106,15 +121,15 @@ type Vector = { rule: keyof typeof COUNTS; input: unknown[]; expected: unknown }
 // generate.ts writes -0 as its IEEE-754 bits, since JSON would write 0.
 const number = (_: string, value: unknown) =>
   typeof value === 'object' && value !== null && '$bits' in value ? Buffer.from((value.$bits as string).slice(2), 'hex').readDoubleBE() : value;
-const vectors = readFileSync(FILE, 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line, number) as Vector);
+const vectors = FILES.flatMap((file) => readFileSync(file, 'utf8').trimEnd().split('\n')).map((line) => JSON.parse(line, number) as Vector);
 
 for (const [rule, count] of Object.entries(COUNTS) as [Vector['rule'], number][]) {
-  test(`${rule} answers as before on ${count} vectors`, { skip }, () => {
+  test(`${rule} answers as before on ${count} vectors`, { skip }, async () => {
     const mine = vectors.filter((vector) => vector.rule === rule);
     assert.equal(mine.length, count);
     for (const [index, { input, expected }] of mine.entries()) {
       // null stands for undefined in the arguments, but not inside them.
-      assert.deepEqual(plain(RULES[rule](...input.map((it) => it ?? undefined))), expected, `${rule} ${index}: ${JSON.stringify(input).slice(0, 2000)}`);
+      assert.deepEqual(plain(await RULES[rule](...input.map((it) => it ?? undefined))), expected, `${rule} ${index}: ${JSON.stringify(input).slice(0, 2000)}`);
     }
   });
 }
@@ -163,6 +178,82 @@ test('two runs of one case in the same batch are each checked against its histor
   queue([passed(1, L), passed(3, S)], [P, S]);
   assert.throws(() => queue([], [L, S]), /run 2: the case needs stage large/);
   assert.throws(() => queue([passed(1, L)], [S, L]), /run 2: the case needs stage small/);
+});
+
+test('a run without a readable start took NaN milliseconds, as before', { skip }, () => {
+  const mine = vectors.filter(({ rule, expected }) => rule === 'elapsed' && expected === null);
+  assert.ok(mine.length > 0);
+  for (const { input: [run, end] } of mine) assert.ok(Number.isNaN(elapsed(run as Run, end as number)), JSON.stringify(run));
+});
+
+// listRuns, on the vectors above, checks the page of one record.
+test('a history in lots has the page of the whole one', { skip }, () => {
+  let seed = 11;
+  const pick = <T>(values: readonly T[]) => values[(seed = (seed * 48271) % 2147483647) % values.length];
+  const STATUSES = ['queued', 'running', 'passed', 'passed', 'failed', 'failed', 'error', 'interrupted', 'odd'];
+  let later = 0;
+  for (let round = 0; round < 35; round++) {
+    const rows: PageQuestion['rows'] = Array.from({ length: [240, 130, 60, 240, 0, 1][round % 6] }, (_, at) => ({
+      status: pick(STATUSES), durationMs: pick([undefined, 10, 60_000, 60_001]), startedAt: pick([undefined, '2026-12-16T10:00:00.000Z']), photo: pick([true, false]), video: pick([true, false]),
+      required: pick([[], ['fable']]), reviews: pick([[], [{ id: at, model: 'fable', status: pick(['queued', 'confirmed', 'disputed', 'error'] as const) }]]),
+    }));
+    // Filters leave few rows, so every other round has none and its later pages are full.
+    const filters = round % 2 ? {} : {
+      status: pick([undefined, undefined, 'active', 'slow', 'failed']), review: pick([undefined, undefined, 'none', 'attention']), media: pick([undefined, undefined, '1'] as const), video: pick([undefined, true] as const),
+    };
+    const input: PageQuestion = {
+      evals: pick([false, false, false, true]), now: Date.parse('2026-12-16T10:01:00.001Z'), rows, ...filters, page: [undefined, 1, 2, 3, '4', 99, 'x'][round % 7],
+    };
+    const whole = askPage(input);
+    for (const room of [900, 2500]) assert.deepEqual(askPage(input, room), whole, `round ${round}, lots of ${room} bytes`);
+    if (whole.page > 1) later++;
+  }
+  assert.ok(later > 5, `${later}`);
+});
+
+// The queries of claim and activeBatches read only the rows that matter. The rules on every row must give the same answer.
+test('SQL narrows the rows of a rule without changing its answer', { skip }, () => {
+  const file = join(root, 'narrow.sqlite');
+  const db = openStore(file);
+  const raw = new DatabaseSync(file);
+  // A fixed sequence, so a failure repeats.
+  let seed = 7;
+  const pick = <T>(values: readonly T[]) => values[(seed = (seed * 48271) % 2147483647) % values.length];
+  let claimed = 0, active = 0;
+  try {
+    for (let round = 0; round < 60; round++) {
+      raw.exec('delete from runs');
+      const insert = raw.prepare('insert or ignore into runs (data) values (?)');
+      for (let at = 0; at < 12; at++) insert.run(JSON.stringify({
+        id: `r${at}`, casePath: 'cases/a.yaml', title: `Caz ${pick([1, 2, 3])}`, status: pick(['queued', 'queued', 'running', 'passed', 'failed', 'error', 'interrupted', 'lost']),
+        queuedAt: `2026-12-16T10:0${pick([0, 1, 2])}:00.000Z`, target: pick([undefined, 'a', 'b', 'portal-local']), blocked: pick([undefined, undefined, true]),
+        batchId: pick([undefined, 'b1', 'b2', 'r3']), recording: pick([undefined, undefined, true]), cancelled: pick([undefined, true]),
+      }));
+      const rows = raw.prepare('select data from runs order by queued_at, rowid').all().map((row) => JSON.parse(String(row.data)) as Run);
+      const sides = askBatches(rows.map((run) => ({ id: run.id, batch: run.batchId, status: run.status, recording: !!run.recording, cancelled: !!run.cancelled })));
+      // The batches as the rule sees them on every row: rows are oldest first, so a batch starts with its first one.
+      const expected = new Map<number, ActiveBatch>();
+      for (const [at, { side, first }] of sides.entries()) {
+        if (side === 'out') continue;
+        const { id, batchId, title, queuedAt } = rows[at];
+        const batch = expected.get(first) ?? { id: batchId ?? id, title, queuedAt, queued: 0, running: 0 };
+        expected.set(first, { ...batch, title: title < batch.title ? title : batch.title, queued: batch.queued + Number(side === 'queued'), running: batch.running + Number(side === 'running') });
+      }
+      const order = ({ queuedAt, id }: ActiveBatch) => `${queuedAt} ${id}`;
+      const batches = db.activeBatches();
+      assert.deepEqual(batches, [...expected.values()].filter(({ queued, running }) => queued + running > 0).sort((a, b) => (order(a) < order(b) ? -1 : 1)), `round ${round}`);
+      active += batches.length;
+      const target = pick(['a', 'b', 'c', 'portal-local']);
+      const place = askClaim(target, rows.map((run) => ({ status: run.status, target: run.target, blocked: !!run.blocked })));
+      assert.equal(db.claim(target)?.id, place === undefined ? undefined : rows[place].id, `round ${round}`);
+      if (place !== undefined) claimed++;
+    }
+  } finally {
+    raw.close();
+    db.close();
+  }
+  // Neither side of the comparison may be always empty.
+  assert.ok(claimed > 10 && claimed < 50 && active > 60, `${claimed} ${active}`);
 });
 
 // ['large'] would read 'large' if anything turned it into text.

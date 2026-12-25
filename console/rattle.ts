@@ -1,6 +1,6 @@
 // The only place that starts the Rattle program. It fails closed: any doubt about the binary or its reply throws, and
 // nothing here decides in TypeScript instead. rattle/run gate installs the binary; rattle/rules/00-wire has the format and
-// rattle/rules/01-calificare/tp2_qualify/specs/Read.antt the records. Encoders only copy fields, and a field of another
+// rattle/rules/01-calificare/tp2_qualify_wire/specs/Read.antt the records. Encoders only copy fields, and a field of another
 // type than its rule reads throws; the rules are in rattle/rules.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -105,6 +105,9 @@ export class Request {
     return from;
   }
   done = () => this.bytes.subarray(0, this.at);
+  size = () => this.at;
+  /** Bytes another Request wrote. */
+  raw = (bytes: Buffer) => { const at = this.room(bytes.length); bytes.copy(this.bytes, at); };
   u8 = (value: number) => { const at = this.room(1); this.bytes.writeUInt8(value, at); };
   u32 = (value: number) => { const at = this.room(4); this.bytes.writeUInt32LE(value, at); };
   /** An id or a place in a list. */
@@ -162,6 +165,7 @@ class Reply {
   u8 = () => this.bytes.readUInt8(this.take(1));
   u32 = () => this.bytes.readUInt32LE(this.take(4));
   u64 = () => Number(this.bytes.readBigUInt64LE(this.take(8)));
+  i64 = () => Number(this.bytes.readBigInt64LE(this.take(8)));
   flag = () => this.oneOf([false, true]);
   word = () => {
     const size = this.u32();
@@ -188,8 +192,10 @@ type Rule<I, O> = { op: number; write: (to: Request, input: I) => void; read: (r
 
 // The rules are pure, so one binary always gives a record the same answer. A page or a batch asks for all its records in one
 // call, and the single questions after it find their answers here. The key has the binary's digest: another binary shares none.
-const MEMORY = 20_000;
-const memory = new Map<string, unknown>();
+// A full memory drops only the answers from before the last time it was full, so those a page has just asked for stay.
+const MEMORY = 10_000;
+let memory = new Map<string, unknown>();
+let older = new Map<string, unknown>();
 
 function ask<I, O>({ op, write, read }: Rule<I, O>, inputs: readonly I[]): O[] {
   const digest = verify({});
@@ -199,8 +205,8 @@ function ask<I, O>({ op, write, read }: Rule<I, O>, inputs: readonly I[]): O[] {
     const record = request.done();
     return { input, record, key: `${digest} ${op} ${createHash('sha256').update(record).digest('base64')}` };
   });
-  if (memory.size > MEMORY) memory.clear();
-  const missing = [...new Map(asked.filter(({ key }) => !memory.has(key)).map((it) => [it.key, it])).values()];
+  if (memory.size > MEMORY) { older = memory; memory = new Map(); }
+  const missing = [...new Map(asked.filter(({ key }) => !memory.has(key) && !older.has(key)).map((it) => [it.key, it])).values()];
   if (missing.length) {
     // As many frames as the 8 MiB limit needs, in one process.
     const lots: (typeof missing)[] = [];
@@ -222,7 +228,7 @@ function ask<I, O>({ op, write, read }: Rule<I, O>, inputs: readonly I[]): O[] {
     });
     for (const [key, answer] of answers) memory.set(key, answer);
   }
-  return asked.map(({ key }) => memory.get(key) as O);
+  return asked.map(({ key }) => (memory.has(key) ? memory : older).get(key) as O);
 }
 
 const NEXT = ['complete', 'large', 'small', 'playwright'] as const;
@@ -304,12 +310,14 @@ export const askProof = (input: ProofQuestion) => ask(proof, [input])[0];
 const metrics: Rule<readonly string[], boolean> = { op: 5, write: (to, models) => to.list(models, to.word), read: (reply) => reply.flag() };
 export const askOnlyOpus = (models: readonly string[]) => ask(metrics, [models])[0];
 
-export type ReviewQuestion = { required: readonly string[]; reviews: readonly Pick<Review, 'id' | 'model' | 'status'>[] };
+type StoredReview = Pick<Review, 'id' | 'model' | 'status'>;
+const reviewRecord = (to: Request) => (it: StoredReview) => { to.u64(it.id); to.word(it.model); to.word(it.status); };
+export type ReviewQuestion = { required: readonly string[]; reviews: readonly StoredReview[] };
 const review: Rule<ReviewQuestion, { newest: (number | undefined)[]; answers: number; state: 'none' | 'pending' | 'validated' | 'attention' }> = {
   op: 6,
   write: (to, { required, reviews }) => {
     to.list(required, to.word);
-    to.list(reviews, (it) => { to.u64(it.id); to.word(it.model); to.word(it.status); });
+    to.list(reviews, reviewRecord(to));
   },
   read: (reply, { reviews }) => ({
     newest: reviews.map(() => reply.maybe(reply.u64)), answers: reply.u64(),
@@ -384,19 +392,21 @@ export const askCases = (inputs: readonly CaseQuestion[]) => ask(caseRule, input
 const REFUSALS = [undefined, 'hash', 'path', 'recording', 'playwright-extras', 'too-early', 'engine', 'stage', 'class', 'mode', 'mode-stage',
   'database', 'chain', 'saved', 'no-chain', 'needs'] as const;
 export type LaunchQuestion = { run: Run; saved?: string; runs: readonly Run[] };
+const requestRecord = (to: Request) => (run: Run) => {
+  // Without a hash there is no version: an empty one is refused as such.
+  to.word(run.casePath); to.word(run.hash === undefined ? '' : run.hash); to.flag(run.recording !== undefined);
+  to.maybe(run.engine, to.word); to.maybe(run.stage, to.word); to.maybe(run.model, to.word); to.maybe(run.mode, to.word);
+  to.maybe(run.chain, (chain: Partial<NonNullable<Run['chain']>>) => {
+    if (typeof chain !== 'object' || chain === null) throw wrong('un lanț', chain);
+    to.maybe(chain.smallModel, to.word); to.maybe(chain.playwright, to.flag);
+  });
+  to.flag(run.verifyDb === true);
+};
+const LAUNCH_STEPS = [undefined, 'large', 'small', 'playwright'] as const;
 const launch: Rule<LaunchQuestion, { refusal: (typeof REFUSALS)[number]; step?: Step }> = {
   op: 8,
-  write: (to, { run, saved, runs }) => {
-    // Without a hash there is no version: an empty one is refused as such.
-    to.word(run.casePath); to.word(run.hash === undefined ? '' : run.hash); to.flag(run.recording !== undefined);
-    to.maybe(run.engine, to.word); to.maybe(run.stage, to.word); to.maybe(run.model, to.word); to.maybe(run.mode, to.word);
-    to.maybe(run.chain, (chain: Partial<NonNullable<Run['chain']>>) => {
-      if (typeof chain !== 'object' || chain === null) throw wrong('un lanț', chain);
-      to.maybe(chain.smallModel, to.word); to.maybe(chain.playwright, to.flag);
-    });
-    to.flag(run.verifyDb === true); to.maybe(saved, to.word); to.list(runs, runRecord(to));
-  },
-  read: (reply) => ({ refusal: reply.oneOf(REFUSALS), step: reply.oneOf([undefined, 'large', 'small', 'playwright'] as const) }),
+  write: (to, { run, saved, runs }) => { requestRecord(to)(run); to.maybe(saved, to.word); to.list(runs, runRecord(to)); },
+  read: (reply) => ({ refusal: reply.oneOf(REFUSALS), step: reply.oneOf(LAUNCH_STEPS) }),
 };
 export const askLaunches = (inputs: readonly LaunchQuestion[]) => ask(launch, inputs);
 
@@ -411,14 +421,6 @@ const next: Rule<ContinueQuestion, Step | undefined> = {
 };
 export const askNextRun = (input: ContinueQuestion) => ask(next, [input])[0];
 
-/** active: the mode of each active run on the case, '' for none. */
-const sharing: Rule<{ mode?: string; active: readonly string[] }, boolean> = {
-  op: 10,
-  write: (to, { mode, active }) => { to.maybe(mode, to.word); to.list(active, to.word); },
-  read: (reply) => reply.flag(),
-};
-export const askConflict = (input: { mode?: string; active: readonly string[] }) => ask(sharing, [input])[0];
-
 const step: Rule<(typeof NEXT)[number], Stage> = {
   op: 11,
   write: (to, name) => to.u8(NEXT.indexOf(name)),
@@ -426,10 +428,350 @@ const step: Rule<(typeof NEXT)[number], Stage> = {
 };
 export const askStage = (name: (typeof NEXT)[number]) => ask(step, [name])[0];
 
-/** A run without a stage asks for another model than the saved one. */
-const unsaved: Rule<{ saved?: string; model?: string }, boolean> = {
-  op: 12,
-  write: (to, { saved, model }) => { to.maybe(saved, to.word); to.maybe(model, to.word); },
+// ---- The queue and the history: rattle/rules/02-queue. The records are in tp2_queue_wire and tp2_history_wire, specs/Read.antt.
+
+/** A field that may have any type: Rattle refuses a missing one with the rule's own message. */
+const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
+const texts = (value: unknown) => (Array.isArray(value) && value.every((it) => typeof it === 'string') ? value as string[] : undefined);
+const words = (to: Request) => (values: readonly string[]) => to.list(values, to.word);
+/** Whole milliseconds. Rounded up, a time is past a whole limit exactly when it was; one that is no number is missing. */
+const millis = (value: unknown) =>
+  typeof value !== 'number' || Number.isNaN(value) ? undefined
+  : Math.min(Number.MAX_SAFE_INTEGER, Math.max(-Number.MAX_SAFE_INTEGER, Math.ceil(value)));
+
+export type StatusFacts = { ended: boolean; finished: boolean; failed: boolean; answered: boolean };
+const status: Rule<string, StatusFacts> = {
+  op: 13,
+  write: (to, word) => to.word(word),
+  read: (reply) => ({ ended: reply.flag(), finished: reply.flag(), failed: reply.flag(), answered: reply.flag() }),
+};
+export const askStatuses = (words: readonly string[]) => ask(status, words);
+
+export type Admission = {
+  path: string;
+  /** Decided in TypeScript until B3 moves the invitations. */
+  invitation: boolean;
+  ownModel?: string;
+  globalModel?: string;
+  /** [] is the case's explicit off. */
+  ownReviewers?: readonly string[];
+  globalReviewers: readonly string[];
+  known: readonly string[];
+  /** The case's history, newest first, needed only when a run of the batch follows the stages. */
+  runs: readonly Run[];
+  active: readonly { id: string; mode: string }[];
+  /** This case's runs of the batch, in its order; stored: the id is already in the store or earlier in the batch. */
+  entries: readonly { run: Run; stored: boolean }[];
+};
+const REASONS = [undefined, 'not-queued', 'continuation', 'reviewer', 'invitation', 'stage', 'model', 'busy'] as const;
+export type AdmissionAnswer = {
+  /** The reviewers a new run freezes, absent for an evaluation. */
+  reviewers?: string[];
+  /** One of them is no longer available. */
+  lost: boolean;
+  /** The first run that stays out: its place in entries. */
+  refused?: { at: number; reason: Exclude<(typeof REASONS)[number], undefined>; refusal: (typeof REFUSALS)[number]; step?: Step };
+};
+const admission: Rule<Admission, AdmissionAnswer> = {
+  op: 14,
+  write: (to, it) => {
+    to.word(it.path); to.flag(it.invitation); to.maybe(it.ownModel, to.word); to.maybe(it.globalModel, to.word);
+    to.maybe(it.ownReviewers, words(to)); words(to)(it.globalReviewers); words(to)(it.known);
+    to.list(it.runs, (run) => to.word(run.queuedAt)); to.list(it.runs, runRecord(to));
+    to.list(it.active, ({ id, mode }) => { to.word(id); to.word(mode); });
+    to.list(it.entries, ({ run, stored }) => {
+      to.word(run.id); to.word(run.queuedAt); to.word(run.status); to.flag(run.continuedFrom !== undefined); to.flag(stored);
+      to.maybe(run.target, to.word); requestRecord(to)(run); runRecord(to)(run);
+    });
+  },
+  read: (reply) => {
+    const reviewers = reply.maybe(() => Array.from({ length: reply.u64() }, reply.word));
+    const lost = reply.flag();
+    const reason = reply.oneOf(REASONS);
+    if (reason === undefined) return { reviewers, lost };
+    const refusal = reply.oneOf(REFUSALS);
+    const step = reply.oneOf(LAUNCH_STEPS);
+    return { reviewers, lost, refused: { reason, refusal, step, at: reply.u64() } };
+  },
+};
+export const askAdmissions = (inputs: readonly Admission[]) => ask(admission, inputs);
+
+const RECORDING = [undefined, 'state', 'target', 'start', 'extras', 'path', 'awaited'] as const;
+const recording: Rule<{ run: Run; awaited: readonly string[] }, (typeof RECORDING)[number]> = {
+  op: 15,
+  write: (to, { run, awaited }) => {
+    to.maybe(text(run.status), to.word); to.flag(run.recording === true); to.flag(run.verifyDb === true); to.maybe(text(run.target), to.word);
+    to.maybe(when(text(run.startedAt)), to.i64); to.flag(run.hash !== undefined); to.flag(run.model !== undefined);
+    to.flag(run.mode !== undefined); to.flag(run.chain !== undefined); to.flag(run.continuedFrom !== undefined);
+    to.maybe(text(run.casePath), to.word); words(to)(awaited);
+  },
+  read: (reply) => reply.oneOf(RECORDING),
+};
+/** Why a recording does not start; awaited: the targets of the queued runs. */
+export const askRecording = (run: Run, awaited: readonly string[]) => ask(recording, [{ run, awaited }])[0];
+
+export type Waiting = { status: string; target?: string; blocked: boolean };
+const waitingRecord = (to: Request) => (it: Waiting) => { to.word(it.status); to.maybe(it.target, to.word); to.flag(it.blocked); };
+const claim: Rule<{ target: string; runs: readonly Waiting[] }, number | undefined> = {
+  op: 16,
+  write: (to, { target, runs }) => { to.word(target); to.list(runs, waitingRecord(to)); },
+  read: (reply) => reply.maybe(reply.u64),
+};
+/** The place of the run a target takes; runs come oldest first. */
+export const askClaim = (target: string, runs: readonly Waiting[]) => ask(claim, [{ target, runs }])[0];
+
+export type Ending = { hash: boolean; cancelled: boolean; reviewers: 'nobody' | 'frozen' | 'global'; continues: boolean };
+const finish: Rule<{ report: Run; stored?: Run }, Ending | 'refused' | 'ignored'> = {
+  op: 17,
+  write: (to, { report, stored }) => {
+    to.word(report.status); to.flag(report.blocked === true);
+    to.maybe(stored, (run) => {
+      to.word(run.casePath); to.word(run.status); to.flag(!!run.recording); to.flag(!!run.cancelled); to.maybe(run.mode, to.word);
+      to.flag(run.requiredReviewModels !== undefined);
+    });
+  },
+  read: (reply) => {
+    const kind = reply.oneOf(['refused', 'ignored', 'saved'] as const);
+    if (kind !== 'saved') return kind;
+    return { hash: reply.flag(), cancelled: reply.flag(), reviewers: reply.oneOf(['nobody', 'frozen', 'global'] as const), continues: reply.flag() };
+  },
+};
+export const askFinish = (report: Run, stored: Run | undefined) => ask(finish, [{ report, stored }])[0];
+
+export type Member = { id: string; batch?: string; status: string; recording: boolean; cancelled: boolean };
+/** first: the place of the first run of the same batch. */
+export type Side = { side: 'out' | 'queued' | 'running' | 'stopping'; first: number };
+const batches: Rule<{ wanted?: string; members: readonly Member[] }, Side[]> = {
+  op: 18,
+  write: (to, { wanted, members }) => {
+    to.maybe(wanted, to.word);
+    to.list(members, (it) => { to.word(it.id); to.maybe(it.batch, to.word); to.word(it.status); to.flag(it.recording); to.flag(it.cancelled); });
+  },
+  read: (reply, { members }) => members.map(() => ({ side: reply.oneOf(['out', 'queued', 'running', 'stopping'] as const), first: reply.u64() })),
+};
+export const askBatches = (members: readonly Member[], wanted?: string) => ask(batches, [{ wanted, members }])[0];
+
+export type UnblockQuestion = Waiting & { id: string; wantedTarget?: string; wantedId?: string };
+const unblock: Rule<UnblockQuestion, boolean> = {
+  op: 19,
+  write: (to, it) => { waitingRecord(to)(it); to.maybe<string>(it.id, to.word); to.maybe(it.wantedTarget, to.word); to.maybe(it.wantedId, to.word); },
   read: (reply) => reply.flag(),
 };
-export const askOtherThanSaved = (input: { saved?: string; model?: string }) => ask(unsaved, [input])[0];
+export const askUnblocks = (inputs: readonly UnblockQuestion[]) => ask(unblock, inputs);
+
+export type Shelved = { status: string; blocked: boolean; archived: boolean };
+const shelf: Rule<readonly (Shelved | undefined)[], { each: boolean[]; all: boolean }> = {
+  op: 20,
+  write: (to, runs) => to.list(runs, (run) => to.maybe(run, (it) => { to.word(it.status); to.flag(it.blocked); to.flag(it.archived); })),
+  read: (reply, runs) => ({ each: runs.map(() => reply.flag()), all: reply.flag() }),
+};
+/** Which runs can be archived; an absent one is not in the store. */
+export const askArchivable = (runs: readonly (Shelved | undefined)[]) => ask(shelf, [runs])[0];
+
+/** An absent field keeps the saved choice. The fields come unchecked. */
+export type ChoicesQuestion = { paths: unknown; model?: unknown; reviewers?: unknown; known: readonly string[] };
+const choices: Rule<ChoicesQuestion, 'paths' | 'model' | 'reviewers' | undefined> = {
+  op: 21,
+  write: (to, { paths, model, reviewers, known }) => {
+    to.maybe(texts(paths), words(to)); to.flag(model !== undefined); to.maybe(text(model), to.word);
+    to.flag(reviewers !== undefined); to.maybe(texts(reviewers), words(to)); words(to)(known);
+  },
+  read: (reply) => reply.oneOf([undefined, 'paths', 'model', 'reviewers'] as const),
+};
+export const askChoices = (input: ChoicesQuestion) => ask(choices, [input])[0];
+
+const note: Rule<{ body: unknown; author: unknown; videoSec: unknown; status?: string }, 'body' | 'author' | 'second' | 'missing' | 'active' | undefined> = {
+  op: 22,
+  write: (to, { body, author, videoSec, status }) => {
+    to.maybe(text(body), to.word); to.maybe(text(author), to.word); to.flag(videoSec !== undefined);
+    // Adding 0 turns -0 into 0.
+    to.score(typeof videoSec === 'number' ? videoSec + 0 : NaN); to.maybe(status, to.word);
+  },
+  read: (reply) => reply.oneOf([undefined, 'body', 'author', 'second', 'missing', 'active'] as const),
+};
+/** status: the run's, absent when there is no such run. */
+export const askNote = (input: { body: unknown; author: unknown; videoSec: unknown; status?: string }) => ask(note, [input])[0];
+
+export type RequestQuestion = {
+  known: readonly string[];
+  models: readonly string[];
+  runs: readonly { status?: string; path: string; reviews: readonly StoredReview[] }[];
+};
+const requested: Rule<RequestQuestion, { accepted: boolean; due: boolean[][] }> = {
+  op: 23,
+  write: (to, { known, models, runs }) => {
+    words(to)(known); words(to)(models);
+    to.list(runs, ({ status, path, reviews }) => { to.maybe(status, to.word); to.word(path); to.list(reviews, reviewRecord(to)); });
+  },
+  read: (reply, { models, runs }) => ({ accepted: reply.flag(), due: runs.map(() => models.map(() => reply.flag())) }),
+};
+/** due: for each run, whether each model is asked now. */
+export const askRequest = (input: RequestQuestion) => ask(requested, [input])[0];
+
+const opinion: Rule<{ status: unknown; body: string; traceId: unknown }, 'status' | 'body' | 'trace' | undefined> = {
+  op: 24,
+  write: (to, { status, body, traceId }) => {
+    to.maybe(text(status), to.word); to.maybe<string>(body, to.word); to.flag(traceId !== undefined); to.maybe(text(traceId), to.word);
+  },
+  read: (reply) => reply.oneOf([undefined, 'status', 'body', 'trace'] as const),
+};
+export const askOpinion = (input: { status: unknown; body: string; traceId: unknown }) => ask(opinion, [input])[0];
+
+export type RetryQuestion = { review: StoredReview; reviews: readonly StoredReview[]; status: string; required: readonly string[] };
+const retry: Rule<RetryQuestion, boolean> = {
+  op: 25,
+  write: (to, { review, reviews, status, required }) => {
+    reviewRecord(to)(review); to.list(reviews, reviewRecord(to)); to.word(status); words(to)(required);
+  },
+  read: (reply) => reply.flag(),
+};
+export const askRetries = (inputs: readonly RetryQuestion[]) => ask(retry, inputs);
+
+export type CorrectionQuestion = { path: unknown; invitation: boolean; hash: unknown; author: unknown; body: unknown };
+const correction: Rule<CorrectionQuestion, 'path' | 'hash' | 'author' | 'body' | undefined> = {
+  op: 26,
+  write: (to, it) => {
+    to.maybe(text(it.path), to.word); to.flag(it.invitation);
+    to.maybe(text(it.hash), to.word); to.maybe(text(it.author), to.word); to.maybe(text(it.body), to.word);
+  },
+  read: (reply) => reply.oneOf([undefined, 'path', 'hash', 'author', 'body'] as const),
+};
+export const askCorrection = (input: CorrectionQuestion) => ask(correction, [input])[0];
+
+const trace: Rule<string, boolean> = { op: 27, write: (to, id) => to.word(id), read: (reply) => reply.flag() };
+export const askTrace = (id: unknown) => typeof id === 'string' && ask(trace, [id])[0];
+
+const elapsed: Rule<{ run: Pick<Run, 'queuedAt' | 'startedAt'>; end: number }, number | undefined> = {
+  op: 28,
+  write: (to, { run, end }) => {
+    to.i64(end); to.flag(run.startedAt !== undefined); to.maybe(when(run.startedAt), to.i64); to.maybe(when(run.queuedAt), to.i64);
+  },
+  read: (reply) => reply.maybe(reply.i64),
+};
+/** The milliseconds a run took until end, absent when its start cannot be read. */
+export const askElapsed = (run: Pick<Run, 'queuedAt' | 'startedAt'>, end: number) => ask(elapsed, [{ run, end }])[0];
+
+const loops: Rule<{ indexed: number; targets: number }, { behind: boolean; local: boolean }> = {
+  op: 29,
+  write: (to, { indexed, targets }) => { to.u64(indexed); to.u64(targets); },
+  read: (reply) => ({ behind: reply.flag(), local: reply.flag() }),
+};
+export const askLoops = (input: { indexed: number; targets: number }) => ask(loops, [input])[0];
+
+/** A switch from a link, '1', or from a call, true. */
+export type Switch = string | boolean | undefined;
+const switchRecord = (to: Request) => (it: Switch) => { to.flag(it === true); to.maybe(text(it), to.word); };
+export type ViewQuestion = {
+  link: { case?: string; kind?: string; zone?: string; group?: string };
+  archive?: Switch;
+  places: readonly { path: string; zone: string; group: string }[];
+};
+const view: Rule<ViewQuestion, { evals: boolean; archive: boolean; shown: boolean[] }> = {
+  op: 30,
+  write: (to, { link, archive, places }) => {
+    to.maybe(link.case, to.word); to.maybe(link.kind, to.word); to.maybe(link.zone, to.word); to.maybe(link.group, to.word);
+    switchRecord(to)(archive); to.list(places, (it) => { to.word(it.path); to.word(it.zone); to.word(it.group); });
+  },
+  read: (reply, { places }) => ({ evals: reply.flag(), archive: reply.flag(), shown: places.map(() => reply.flag()) }),
+};
+export const askView = (input: ViewQuestion) => ask(view, [input])[0];
+
+export type ZoneQuestion = { evals: boolean; filter?: string; zone: string };
+const zone: Rule<ZoneQuestion, boolean> = {
+  op: 31,
+  write: (to, it) => { to.flag(it.evals); to.maybe(it.filter, to.word); to.word(it.zone); },
+  read: (reply) => reply.flag(),
+};
+export const askZones = (inputs: readonly ZoneQuestion[]) => ask(zone, inputs);
+
+export type SlowQuestion = { run: Pick<Run, 'casePath' | 'status' | 'durationMs' | 'startedAt'>; now: number };
+const slow: Rule<SlowQuestion, boolean> = {
+  op: 32,
+  write: (to, { run, now }) => {
+    to.word(run.casePath); to.word(run.status); to.maybe(millis(run.durationMs), to.i64); to.maybe(when(run.startedAt), to.i64); to.i64(now);
+  },
+  read: (reply) => reply.flag(),
+};
+export const askSlow = (inputs: readonly SlowQuestion[]) => ask(slow, inputs);
+
+const COUNTERS = ['queued', 'running', 'passed', 'failed', 'error', 'interrupted', 'all', 'active', 'slow', 'total', 'photo', 'video'] as const;
+export type PageQuestion = {
+  evals: boolean;
+  now: number;
+  media?: Switch;
+  video?: Switch;
+  photo?: Switch;
+  status?: string;
+  review?: string;
+  page?: string | number;
+  /** In the order of the list, with the reviews only when the page filters by them. */
+  rows: readonly { status: string; durationMs?: unknown; startedAt?: string; photo: boolean; video: boolean; required?: readonly string[]; reviews?: readonly StoredReview[] }[];
+};
+type Counts = Record<(typeof COUNTERS)[number], number>;
+export type PageAnswer = Counts & { pages: number; page: number; places: number[] };
+/** Neighbouring rows, already encoded; first: the place of its first row in the whole history. */
+type Lot = { first: number; count: number; bytes: Buffer };
+type LotQuestion = Omit<PageQuestion, 'rows'> & { lot: Lot };
+const countsOf = (count: (name: keyof Counts) => number) => Object.fromEntries(COUNTERS.map((name) => [name, count(name)])) as Counts;
+const placesOf = (reply: Reply) => Array.from({ length: reply.u64() }, reply.u64);
+const filtersRecord = (to: Request) => (it: LotQuestion) => {
+  to.flag(it.evals); to.i64(it.now); switchRecord(to)(it.media); switchRecord(to)(it.video); switchRecord(to)(it.photo);
+  to.word(it.status ?? ''); to.word(it.review ?? '');
+};
+const askedPage = (to: Request) => (page: PageQuestion['page']) => to.maybe(millis(Math.floor(Number(page))), to.i64);
+const lotRecord = (to: Request) => ({ count, bytes }: Lot) => { to.u32(count); to.raw(bytes); };
+const pageRule: Rule<LotQuestion, PageAnswer> = {
+  op: 33,
+  write: (to, it) => { filtersRecord(to)(it); askedPage(to)(it.page); lotRecord(to)(it.lot); },
+  read: (reply) => ({ ...countsOf(() => reply.u64()), pages: reply.u64(), page: reply.u64(), places: placesOf(reply) }),
+};
+
+/** listed: how many runs each lot lists. A part is what a lot gives the page: its listed runs after the first `skip`, `left` of them. */
+export type LotsQuestion = { page?: string | number; listed: readonly number[] };
+type Part = { skip: number; left: number };
+const lotsRule: Rule<LotsQuestion, { pages: number; page: number; parts: Part[] }> = {
+  op: 35,
+  write: (to, { page, listed }) => { askedPage(to)(page); to.list(listed, to.u64); },
+  read: (reply, { listed }) => ({ pages: reply.u64(), page: reply.u64(), parts: listed.map(() => ({ skip: reply.u64(), left: reply.u64() })) }),
+};
+export const askLots = (input: LotsQuestion) => ask(lotsRule, [input])[0];
+
+const partRule: Rule<LotQuestion & Part, number[]> = {
+  op: 36,
+  write: (to, it) => { filtersRecord(to)(it); to.u64(it.skip); to.u64(it.left); lotRecord(to)(it.lot); },
+  read: placesOf,
+};
+
+/** The rows in lots of at most `room` bytes; a longer row is a lot of its own. No rows are one empty lot. */
+function lotsOf(rows: PageQuestion['rows'], room: number): Lot[] {
+  const to = new Request();
+  const starts = [{ first: 0, at: 0 }];
+  rows.forEach((row, first) => {
+    const at = to.size();
+    to.word(row.status); to.maybe(millis(row.durationMs), to.i64); to.maybe(when(row.startedAt), to.i64); to.flag(row.photo); to.flag(row.video);
+    words(to)(row.required ?? []); to.list(row.reviews ?? [], reviewRecord(to));
+    const start = starts[starts.length - 1];
+    if (first > start.first && to.size() - start.at > room) starts.push({ first, at });
+  });
+  const ends = [...starts.slice(1), { first: rows.length, at: to.size() }];
+  return starts.map(({ first, at }, index) => ({ first, count: ends[index].first - first, bytes: to.done().subarray(at, ends[index].at) }));
+}
+
+/** The page of a history of any length. A usual one is one record. A longer one goes in lots: each is counted, Rattle shares the
+ * page between them, and those with a part in it are asked for its runs. Each lot is its own call, so each has the whole timeout. */
+export function askPage({ rows, ...input }: PageQuestion, room = LIMIT / 2): PageAnswer {
+  const lots = lotsOf(rows, room);
+  const answers = lots.map((lot) => ask(pageRule, [{ ...input, lot }])[0]);
+  if (lots.length === 1) return answers[0];
+  const { pages, page, parts } = askLots({ page: input.page, listed: answers.map(({ total }) => total) });
+  const places = lots.flatMap((lot, at) => (parts[at].left ? ask(partRule, [{ ...input, lot, ...parts[at] }])[0].map((place) => lot.first + place) : []));
+  return { ...countsOf((name) => answers.reduce((sum, answer) => sum + answer[name], 0)), pages, page, places };
+}
+
+export type TotalsQuestion = { path: string; status: string; archived: boolean; evals?: boolean; archive: boolean };
+const totals: Rule<TotalsQuestion, { counted: boolean; running: boolean; failed: boolean }> = {
+  op: 34,
+  write: (to, it) => { to.word(it.path); to.word(it.status); to.flag(it.archived); to.maybe(it.evals, to.flag); to.flag(it.archive); },
+  read: (reply) => ({ counted: reply.flag(), running: reply.flag(), failed: reply.flag() }),
+};
+export const askTotals = (inputs: readonly TotalsQuestion[]) => ask(totals, inputs);

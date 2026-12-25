@@ -1,12 +1,14 @@
-import { isInvitation, LOCAL } from './invitations.ts';
+import { isInvitation } from './invitations.ts';
 // Run history and persistent queue of the Midscene console, in one SQLite file the server and runners share.
 // A row keeps the whole Run as JSON; generated columns expose the fields the queue filters and indexes on.
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { ARCHIVE, CHAT, evalPrefix, isEval, placement, type CategoryCase, type Placement } from './categories.ts';
-import { isReviewModel, REVIEW_MODELS, type ReviewModel } from './models.ts';
+import { ARCHIVE, placement, type CategoryCase, type Placement } from './categories.ts';
+import { REVIEW_MODELS, type ReviewModel } from './models.ts';
 import {
-  askCases, askConflict, askLaunches, askModels, askNextRun, askOtherThanSaved, askReviews, askStage, type CaseAnswer, type CaseQuestion, type LaunchQuestion,
+  askAdmissions, askArchivable, askBatches, askCases, askChoices, askClaim, askFinish, askModels, askNextRun, askNote, askOpinion, askPage, askRecording,
+  askRequest, askRetries, askReviews, askSlow, askStage, askStatuses, askTotals, askUnblocks, askView, askZones, type CaseAnswer, type CaseQuestion,
+  type Admission, type AdmissionAnswer, type Shelved, type Switch,
 } from './rattle.ts';
 import type { StageProof } from './stage-proof.ts';
 import { openScenarios } from './scenarios.ts';
@@ -102,10 +104,6 @@ export type Review = {
   traceId?: string;
 };
 export type ReviewState = 'none' | 'pending' | 'validated' | 'attention';
-/** 0..N distinct available reviewers; [] is off. */
-const isReviewList = (models: unknown): models is ReviewModel[] =>
-  Array.isArray(models) && new Set(models).size === models.length && models.every(isReviewModel);
-const isRunModel = (model: unknown): model is string => typeof model === 'string' && /^\S+$/.test(model);
 
 export interface RunFilters {
   /** Runs whose model reviews are in this state; finished browser runs only. */
@@ -204,43 +202,30 @@ create table if not exists case_policies (
 create table if not exists migrations (name text primary key);
 `;
 
+/** The tab a link opens and whether it lists the archive. */
+const linkView = ({ case: path, kind, zone, archive }: RunFilters & { archive?: Switch }) => askView({ link: { case: path, kind, zone }, archive, places: [] });
 /** The tab a page shows: the case's own kind, then ?kind=, then ?zone=Chat or the old ?zone=Evaluri links; browser otherwise. */
-export const pageKind = (filters: RunFilters): 'eval' | 'browser' =>
-  filters.case ? (isEval(filters.case) ? 'eval' : 'browser')
-  : filters.kind === 'eval' || filters.kind === 'browser' ? filters.kind
-  : filters.zone === CHAT || filters.zone === 'Evaluri' ? 'eval' : 'browser';
+export const pageKind = (filters: RunFilters): 'eval' | 'browser' => (linkView(filters).evals ? 'eval' : 'browser');
 
 /** ?zone= on a tab. Old ?zone=Evaluri links on the evaluations tab name its Chat zone; a case moved by hand to Evaluri still matches. */
-export const zoneMatches = (evals: boolean, filter: string | undefined, zone: string) =>
-  !filter || zone === filter || (evals && filter === 'Evaluri' && zone === CHAT);
+export const zoneMatches = (evals: boolean, filter: string | undefined, zone: string) => askZones([{ evals, filter, zone }])[0];
+/** One call for many zones: zoneMatches then answers from memory. */
+export function primeZones(evals: boolean, filter: string | undefined, zones: readonly string[]) {
+  askZones(zones.map((zone) => ({ evals, filter, zone })));
+}
 
 const toRun = (row: Record<string, unknown> | undefined) => (row ? (JSON.parse(String(row.data)) as Run) : undefined);
 
 const assertTerminal = (run: Run) => {
-  if (run.status === 'queued' || run.status === 'running') throw new Error(`run ${run.id}: status ${run.status} is not terminal`);
+  if (!askStatuses([run.status])[0].ended) throw new Error(`run ${run.id}: status ${run.status} is not terminal`);
 };
 
 const joined = ' from runs left join run_media on runs.id = run_media.run_id';
-const hasMedia = '(screenshot_count > 0 or has_video = 1)';
-const enabled = (value?: string | boolean) => value === '1' || value === true;
-const PAGE_SIZE = 50;
 const CANCELLED = 'Anulată din consolă';
-const terminal = "status in ('passed','failed','error','interrupted')";
+const STATUSES: readonly Status[] = ['queued', 'running', 'passed', 'failed', 'error', 'interrupted'];
 // The one rule for current vs archived history, on any query that reads runs.
-const scope = (archive?: string | boolean) =>
-  `${enabled(archive) ? '' : 'not '}exists (select 1 from run_archive where run_archive.run_id = runs.id)`;
-// What one click archives: finished, not holding a target, still current. Queued, running and blocked runs stay.
-const archivable = `${terminal} and coalesce(blocked, 0) = 0 and ${scope()}`;
-// What a model can review: a finished browser run, archived or not.
-const reviewable = `${terminal} and data ->> 'casePath' not glob '${evalPrefix}*'`;
-// reviewState in SQL: only the latest review of each model counts, and a failure needs one from every required model.
-const runReviewState = `(select case when count(*) = 0 then 'none'
-    when sum(run_reviews.status in ('queued','running')) then 'pending'
-    when min(run_reviews.status = 'confirmed') and (runs.status not in ('failed','error') or not exists (
-      select 1 from json_each(runs.data, '$.requiredReviewModels') required
-      where required.value not in (select model from run_reviews mine where mine.run_id = runs.id))) then 'validated'
-    else 'attention' end
-  from run_reviews where id in (select max(id) from run_reviews where run_id = runs.id group by model))`;
+const scope = (archive: boolean) => `${archive ? '' : 'not '}exists (select 1 from run_archive where run_archive.run_id = runs.id)`;
+const listed = 'id in (select value from json_each(?))';
 
 /** The latest review of each model, in the order the models first appear. */
 export function latestReviews(reviews: Review[]) {
@@ -311,19 +296,15 @@ const toReview = (row: Record<string, unknown>): Review => ({
   ...(row.body === null ? {} : { body: String(row.body) }),
   ...(row.trace_id === null ? {} : { traceId: String(row.trace_id) }),
 });
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-// A case directly under cases/: what a recording writes and what the stages run.
-const ROOT_CASE = /^cases\/[a-z0-9][a-z0-9-]{0,99}\.yaml$/;
-const HASH = /^[0-9a-f]{64}$/;
-const ANSWERS = ['confirmed', 'disputed', 'unclear', 'error'];
+// The path of a recording, as its refusals write it.
+const ROOT_CASE = '/^cases\\/[a-z0-9][a-z0-9-]{0,99}\\.yaml$/';
 
-/** A browser test past this is too slow: the runs page marks it in red, whatever its status. */
-export const SLOW_MS = 60_000;
-/** Past SLOW_MS, finished or still running; evaluations wait for a model and have no limit. */
-export const isSlow = (run: Run, now = Date.now()) => !isEval(run.casePath) && SLOW_MS <
-  (run.durationMs ?? (run.status === 'running' && run.startedAt ? now - Date.parse(run.startedAt) : 0));
-const slow = `coalesce(data ->> 'durationMs', case when status = 'running'
-  then (julianday('now') - julianday(data ->> 'startedAt')) * 86400000 end, 0) > ${SLOW_MS}`;
+/** A browser test past a minute, finished or still running: the runs page marks it in red, whatever its status. */
+export const isSlow = (run: Run, now: number) => askSlow([{ run, now }])[0];
+/** One call for many runs: isSlow then answers from memory, for the same now. */
+export function primeSlow(runs: readonly Run[], now: number) {
+  askSlow(runs.map((run) => ({ run, now })));
+}
 
 function readMedia(rows: Record<string, unknown>[]): Map<string, RunMedia> {
   const media = new Map<string, RunMedia>();
@@ -338,7 +319,7 @@ function readMedia(rows: Record<string, unknown>[]): Map<string, RunMedia> {
 }
 
 // Include catalog entries with zero runs and historical paths whose YAML has since disappeared.
-function runCategories(db: DatabaseSync, cases: CategoryCase[], groups: Map<string, Placement>, archive?: string | boolean) {
+function runCategories(db: DatabaseSync, cases: CategoryCase[], groups: Map<string, Placement>, archive: boolean) {
   const index = new Map<string, Placement & { count: number }>();
   for (const entry of cases) index.set(entry.path, { ...(groups.get(entry.path) ?? placement(entry)), count: 0 });
   for (const row of db.prepare("select data ->> 'casePath' as path, count(*) as n from runs where " + scope(archive) + ' group by path').all()) {
@@ -349,22 +330,16 @@ function runCategories(db: DatabaseSync, cases: CategoryCase[], groups: Map<stri
   return index;
 }
 
-function history(db: DatabaseSync, filters: RunFilters, categories: ReturnType<typeof runCategories>) {
-  const where: string[] = [scope(filters.archive)];
-  const args: string[] = [];
-  const evals = pageKind(filters) === 'eval';
-  // A zone can be renamed or shared. Only the case path determines its tab.
-  const paths = [...categories].filter(([path, place]) => isEval(path) === evals
-    && zoneMatches(evals, filters.zone, place.zone) && (!filters.group || place.group === filters.group));
-  where.push("data ->> 'casePath' in (select value from json_each(?))");
-  args.push(JSON.stringify(paths.map(([path]) => path)));
-  if (filters.case) { where.push("data ->> 'casePath' = ?"); args.push(filters.case); }
+function history(db: DatabaseSync, filters: RunFilters, cases: CategoryCase[], groups: Map<string, Placement>) {
+  const { case: path, kind, zone, group, status, review } = filters;
+  const { archive } = linkView(filters);
+  const categories = runCategories(db, cases, groups, archive);
+  const places = [...categories].map(([path, place]) => ({ path, zone: place.zone, group: place.group }));
+  const { evals, shown } = askView({ link: { case: path, kind, zone, group }, archive: filters.archive, places });
+  const where: string[] = [scope(archive), "data ->> 'casePath' in (select value from json_each(?))"];
+  const args: string[] = [JSON.stringify(places.filter((_, at) => shown[at]).map(({ path }) => path))];
   if (filters.model) { where.push("data ->> 'model' = ?"); args.push(filters.model); }
   if (filters.target) { where.push("coalesce(nullif(target, ''), '@auto') = ?"); args.push(filters.target); }
-  if (enabled(filters.media)) where.push(hasMedia);
-  if (enabled(filters.video)) where.push('has_video = 1');
-  if (enabled(filters.photo)) where.push('screenshot_count > 0');
-  if (filters.review) { where.push(reviewable, runReviewState + ' = ?'); args.push(filters.review); }
   if (filters.q?.trim()) {
     // instr treats %, _ and backslashes literally. Search decoded step strings, including quoted errors.
     where.push(`(instr(fold(id), ?) or instr(fold(data ->> 'title'), ?) or instr(fold(data ->> 'casePath'), ?)
@@ -372,36 +347,40 @@ function history(db: DatabaseSync, filters: RunFilters, categories: ReturnType<t
         select 1 from json_each(data, '$.steps') where instr(fold(value ->> 'name'), ?) or instr(fold(value ->> 'error'), ?)))`);
     args.push(...Array(7).fill(filters.q.trim().toLocaleLowerCase('ro')));
   }
-  const clause = () => ' where ' + where.join(' and ');
-  const counts: Record<Status, number> = { queued: 0, running: 0, passed: 0, failed: 0, error: 0, interrupted: 0 };
-  let video = 0, photo = 0, slowCount = 0;
-  for (const row of db.prepare(`select status, count(*) as n, count(*) filter (where has_video = 1) as video,
-    count(*) filter (where screenshot_count > 0) as photo, count(*) filter (where ${slow}) as slow` + joined + clause() + ' group by status').all(...args)) {
-    counts[row.status as Status] = Number(row.n);
-    if (!evals) slowCount += Number(row.slow);
-    if (!filters.status || filters.status === row.status || (filters.status === 'active' && ['running', 'queued'].includes(String(row.status)))) {
-      video += Number(row.video);
-      photo += Number(row.photo);
-    }
-  }
-  const all = Object.values(counts).reduce((sum, n) => sum + n, 0);
-  const active = counts.running + counts.queued;
-  const status = filters.status;
-  const total = !status ? all : status === 'active' ? active : status === 'slow' ? slowCount : Object.hasOwn(counts, status) ? counts[status as Status] : 0;
-  if (status === 'active') where.push("status in ('queued','running')");
-  else if (status === 'slow') where.push(evals ? '0' : slow);
-  else if (status) { where.push('status = ?'); args.push(status); }
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const page = Math.min(pages, Math.max(1, Math.floor(Number(filters.page)) || 1));
-  const rows = db.prepare('select data, run_media.*' + joined + clause() +
-    ' order by queued_at desc, runs.rowid desc limit ? offset ?').all(...args, PAGE_SIZE, (page - 1) * PAGE_SIZE);
-  const choices = (expr: string) => db.prepare('select distinct ' + expr + ' as choice from runs where ' + scope(filters.archive)).all()
+  // Every run of the shown cases, as the few fields the counters and the page need.
+  const found = db.prepare(`select runs.rowid as at, id, status, data ->> 'durationMs' as duration, data ->> 'startedAt' as started, screenshot_count > 0 as photo,
+    has_video = 1 as video${review ? ", data ->> 'requiredReviewModels' as required" : ''}` + joined + ' where ' + where.join(' and ') +
+    ' order by queued_at desc, runs.rowid desc').all(...args);
+  const reviews = review ? reviewsOf(db, found.map((row) => String(row.id))) : undefined;
+  const answer = askPage({
+    evals, now: Date.now(), media: filters.media, video: filters.video, photo: filters.photo, status, review, page: filters.page,
+    rows: found.map((row) => ({
+      status: String(row.status), durationMs: row.duration, startedAt: row.started === null ? undefined : String(row.started), photo: !!row.photo, video: !!row.video,
+      ...(reviews && { required: row.required ? JSON.parse(String(row.required)) as string[] : [], reviews: reviews.get(String(row.id)) ?? [] }),
+    })),
+  });
+  const { all, active, slow, total, page, pages, video, photo } = answer;
+  const counts = Object.fromEntries(STATUSES.map((status) => [status, answer[status]])) as Record<Status, number>;
+  const rows = db.prepare('select data, run_media.*' + joined + ' where runs.rowid in (select value from json_each(?)) order by queued_at desc, runs.rowid desc')
+    .all(JSON.stringify(answer.places.map((at) => Number(found[at].at))));
+  const choices = (expr: string) => db.prepare('select distinct ' + expr + ' as choice from runs where ' + scope(archive)).all()
     .flatMap(({ choice }) => choice ? [String(choice)] : []);
   return {
-    runs: rows.map((row) => toRun(row)!), media: readMedia(rows), page, pages, total, all, active, counts, slow: slowCount,
+    runs: rows.map((row) => toRun(row)!), media: readMedia(rows), page, pages, total, all, active, counts, slow,
     blocked: db.prepare('select data from runs where blocked').all().map(row => toRun(row)!),
     categories, video, photo, models: choices("data ->> 'model'"), targets: choices('target'),
   };
+}
+
+/** The reviews of these runs, newest first. */
+function reviewsOf(db: DatabaseSync, ids: readonly string[]): Map<string, Review[]> {
+  const byRun = new Map<string, Review[]>();
+  for (const review of db.prepare('select * from run_reviews where run_id in (select value from json_each(?)) order by id desc').all(JSON.stringify(ids)).map(toReview)) {
+    const mine = byRun.get(review.runId);
+    if (mine) mine.push(review);
+    else byRun.set(review.runId, [review]);
+  }
+  return byRun;
 }
 
 function database(filename: string) {
@@ -428,7 +407,7 @@ export function snapshotHistory(runs: Run[], media: Map<string, RunMedia> | unde
     for (const run of [...runs].reverse()) insert.run(JSON.stringify(run));
     const setRunMedia = mediaWriter(db);
     for (const [id, item] of media ?? []) setRunMedia(id, item);
-    return history(db, filters, runCategories(db, cases, new Map(), filters.archive));
+    return history(db, filters, cases, new Map());
   } finally {
     db.close();
   }
@@ -437,13 +416,9 @@ export function snapshotHistory(runs: Run[], media: Map<string, RunMedia> | unde
 export function openStore(filename: string) {
   const db = database(filename);
   const unindexed = db.prepare('select data' + joined +
-    ` where run_id is null and ${terminal} order by queued_at desc, runs.rowid desc limit ?`);
-  const prepareTotals = (archive: boolean) => db.prepare(`select count(*) as total, count(*) filter (where status = 'running') as running,
-    count(*) filter (where status = 'failed') as failed, count(*) filter (where has_video = 1) as video,
-    count(*) filter (where screenshot_count > 0) as photo` + joined +
-    " where (:kind is null or (data ->> 'casePath' glob :pattern) = :kind) and " + scope(archive));
-  const currentTotals = prepareTotals(false);
-  const archiveTotals = prepareTotals(true);
+    ' where run_id is null and status in (select value from json_each(?)) order by queued_at desc, runs.rowid desc limit ?');
+  const selectTotals = db.prepare(`select data ->> 'casePath' as path, status, exists (select 1 from run_archive where run_archive.run_id = runs.id) as archived,
+    has_video = 1 as video, screenshot_count > 0 as photo, count(*) as n` + joined + ' group by 1, 2, 3, 4, 5');
   const insertNew = db.prepare('insert into runs (data) values (?) on conflict (id) do nothing');
   const insertUnseen = db.prepare('insert into runs (data) values (?) on conflict do nothing');
   const selectAll = db.prepare('select data from runs order by queued_at desc, rowid desc');
@@ -451,38 +426,49 @@ export function openStore(filename: string) {
     order by queued_at desc, rowid desc`);
   const selectBatch = db.prepare("select data from runs where data ->> 'batchId' = ? order by rowid");
   const blockedTarget = db.prepare('select 1 from runs where target = ? and blocked');
-  const selectCurrent = db.prepare(`select data from runs where ${scope()} order by queued_at desc, rowid desc`);
+  const selectCurrent = db.prepare(`select data from runs where ${scope(false)} order by queued_at desc, rowid desc`);
   const selectOne = db.prepare('select data from runs where id = ?');
   const selectArchived = db.prepare('select 1 from run_archive where run_id = ?');
-  const selectArchivable = db.prepare(`select id from runs where ${archivable} order by id`);
-  const insertArchive = db.prepare(`insert into run_archive (run_id, archived_at) select id, ? from runs where ${archivable}`);
-  const listed = 'id in (select value from json_each(?))';
-  const countArchivableIds = db.prepare(`select count(*) as n from runs where ${listed} and ${archivable}`);
-  const insertArchiveIds = db.prepare(`insert into run_archive (run_id, archived_at) select id, ? from runs where ${listed} and ${archivable}`);
+  const shelved = 'status, blocked, exists (select 1 from run_archive where run_archive.run_id = runs.id) as archived';
+  const selectShelf = db.prepare(`select id, ${shelved} from runs order by id`);
+  const selectShelved = db.prepare(`select id, ${shelved} from runs where ${listed}`);
+  const insertArchive = db.prepare('insert into run_archive (run_id, archived_at) values (?, ?)');
+  const toShelved = (row: Record<string, unknown>): Shelved => ({ status: String(row.status), blocked: !!row.blocked, archived: !!row.archived });
   const insertAnalysis = db.prepare('insert into run_analyses (run_id, body, author, created_at, video_sec) values (?, ?, ?, ?, ?)');
   // id breaks ties between notes written in the same millisecond.
   const selectAnalyses = db.prepare('select body, author, created_at, video_sec from run_analyses where run_id = ? order by created_at desc, id desc');
-  const countReviewableIds = db.prepare(`select count(*) as n from runs where ${listed} and ${reviewable}`);
-  // A pair gets a new row when it has none yet or its latest one failed; json_each values are deduplicated by the caller.
-  const insertReviews = db.prepare(`insert into run_reviews (run_id, model, status, requested_at)
-    select ids.value, models.value, 'queued', ? from json_each(?) ids, json_each(?) models
-    where coalesce((select status from run_reviews where run_id = ids.value and model = models.value order by id desc limit 1), 'error') = 'error'`);
+  const selectChosen = db.prepare(`select id, status, data ->> 'casePath' as path from runs where ${listed}`);
+  const insertReview = db.prepare("insert into run_reviews (run_id, model, status, requested_at) values (?, ?, 'queued', ?)");
   const claimOldestReview = db.prepare(`update run_reviews set status = 'running'
     where id = (select id from run_reviews where status = 'queued' order by id limit 1) returning *`);
   const finishRunningReview = db.prepare(`update run_reviews set status = ?, body = ?, trace_id = ?, finished_at = ?
     where id = ? and status = 'running'`);
   const interruptRunningReviews = db.prepare("update run_reviews set status = 'error', finished_at = ? where status = 'running' returning id");
-  // Retry only the first failed attempt of a mandatory reviewer. Keep its original trace.
-  const retryRequired = db.prepare(`insert into run_reviews (run_id, model, status, requested_at)
-    select r.run_id, r.model, 'queued', ? from run_reviews r join runs on runs.id = r.run_id
-    where r.id = ? and r.status = 'error' and runs.status in ('failed','error')
-    and r.model in (select value from json_each(runs.data, '$.requiredReviewModels'))
-    and not exists (select 1 from run_reviews other where other.run_id = r.run_id and other.model = r.model and other.id <> r.id)`);
-  // Newest first by id: one request writes all its rows with the same requested_at.
-  const selectReviews = db.prepare(`select * from run_reviews where run_id in (select value from json_each(?)) order by id desc`);
-  // Not a transaction: requestReviews and finish call it under their own write lock.
-  const queueReviews = (ids: string[], models: string[]) =>
-    Number(insertReviews.run(new Date().toISOString(), JSON.stringify(ids), JSON.stringify(models)).changes);
+  const selectReview = db.prepare('select * from run_reviews where id = ?');
+  // A failed attempt of a mandatory reviewer is asked once more and keeps its original trace. Called under the write lock.
+  const retryFailed = (ids: readonly number[], now: string): void => {
+    const failed = ids.map((id) => toReview(selectReview.get(id)!));
+    const all = reviewsOf(db, failed.map(({ runId }) => runId));
+    const asked = failed.flatMap((review) => {
+      const run = toRun(selectOne.get(review.runId));
+      return run ? [{ review, status: run.status, reviews: all.get(review.runId) ?? [], required: run.requiredReviewModels ?? [] }] : [];
+    });
+    askRetries(asked).forEach((again, at) => { if (again) insertReview.run(asked[at].review.runId, asked[at].review.model, now); });
+  };
+  /** Queues one review for each run and model that is due one; 0 when the request is not accepted. Call it under a write lock.
+   * always: a run that just ended asks its reviewers, a saved one that is no longer available included. */
+  const queueReviews = (ids: readonly string[], models: readonly string[], always = false): number => {
+    const found = new Map(selectChosen.all(JSON.stringify(ids)).map((row) => [String(row.id), row]));
+    const reviews = reviewsOf(db, ids);
+    const runs = ids.map((id) => {
+      const row = found.get(id);
+      return { status: row && String(row.status), path: String(row?.path ?? ''), reviews: reviews.get(id) ?? [] };
+    });
+    const { accepted, due } = askRequest({ known: REVIEW_MODELS, models, runs });
+    if (!accepted && !always) return 0;
+    const now = new Date().toISOString();
+    return ids.reduce((count, id, run) => count + models.reduce((count, model, at) => count + (due[run][at] ? Number(insertReview.run(id, model, now).changes) : 0), 0), 0);
+  };
   const selectAutoReview = db.prepare('select models from auto_review');
   const selectCaseReviews = db.prepare('select case_path, reviews from case_policies where reviews is not null order by case_path');
   const selectCaseModels = db.prepare('select case_path, run_model from case_policies where run_model is not null order by case_path');
@@ -508,32 +494,29 @@ export function openStore(filename: string) {
     const row = selectAutoReview.get();
     return row ? JSON.parse(String(row.models)) as ReviewModel[] : [];
   };
-  // The reviewers a new browser run freezes: the case's own, else the global ones; an unavailable id refuses the run.
-  const frozenReviewers = (path: string, reviews = caseReviews(), global: readonly string[] = autoReviewModels()) => {
-    if (isEval(path)) return undefined;
-    if (isInvitation(path)) return [];
-    const required = reviews.get(path) ?? global;
-    if (!required.every(isReviewModel)) throw new Error('Unavailable reviewer in review settings');
-    return required;
-  };
-  const queuedOnTarget = db.prepare("select 1 from runs where status = 'queued' and target = ?");
+  const selectAwaited = db.prepare("select distinct target from runs where status = 'queued' and target is not null");
   const selectCases = db.prepare(`select data from runs where data ->> 'casePath' in (select value from json_each(?))
     order by queued_at desc, rowid desc`);
-  const activeOnCase = db.prepare(`select data ->> 'mode' as mode from runs
-    where data ->> 'casePath' = ? and id <> ? and status in ('queued','running')`);
+  const selectActive = db.prepare(`select data ->> 'casePath' as path, id, data ->> 'mode' as mode from runs
+    where data ->> 'casePath' in (select value from json_each(?)) and status in ('queued','running') order by rowid`);
   // Every run of these cases, newest first, in one scan: a case without runs gets an empty list.
   const runsOf = (paths: readonly string[]) => {
     const found = runsByCase(selectCases.all(JSON.stringify(paths)).map((row) => toRun(row)!));
     return new Map(paths.map((path) => [path, found.get(path) ?? []]));
   };
-  const isStaged = (run: Run) => run.stage !== undefined || run.engine !== undefined || run.mode !== undefined || run.chain !== undefined;
-  // A staged or Playwright run against its case's history, under enqueue's write lock; saved is the settings model.
-  const checkStage = (question: LaunchQuestion) => {
-    const { refusal, step } = askLaunches([question])[0];
-    if (refusal === undefined) return;
-    const { run, saved } = question;
-    const { engine, stage, mode } = run;
-    throw new Error(`run ${run.id}: ${{
+  /** Why each run of a batch may not enter the queue, as its rule in rattle/rules/02-queue says it. */
+  const refusalOf = (run: Run, saved: string | undefined, { reason, refusal, step }: NonNullable<AdmissionAnswer['refused']>): string => {
+    const { id, engine, stage, mode } = run;
+    if (reason === 'reviewer') return 'Unavailable reviewer in review settings';
+    if (reason === 'invitation') return 'Invalid local invitation run';
+    if (reason !== 'stage') return `run ${id}: ${{
+      'not-queued': `status ${run.status} is not queued`,
+      continuation: 'continuedFrom is written only by finish',
+      model: `case requires model ${saved}`,
+      busy: `case ${run.casePath} has an active run, and a full run shares its case with none`,
+    }[reason]}`;
+    if (refusal === undefined) throw new Error('Rattle: refuz fără motiv');
+    return `run ${id}: ${{
       hash: 'needs the case hash, 64 lowercase hex',
       path: `path must match ${ROOT_CASE}`,
       recording: 'a recording has no stage',
@@ -549,7 +532,7 @@ export function openStore(filename: string) {
       saved: `case requires model ${saved}`,
       'no-chain': 'only a full run has a chain',
       needs: `the case needs stage ${step}`,
-    }[refusal]}`);
+    }[refusal]}`;
   };
   // The one child of a full run that just confirmed its stage. finish calls it under its write lock.
   const continueFull = (parent: Run) => {
@@ -567,37 +550,51 @@ export function openStore(filename: string) {
     insertNew.run(JSON.stringify(child));
   };
   const checkAutoReview = (models: unknown) => {
-    if (!isReviewList(models)) throw new Error(`auto review: models must be distinct ids from ${REVIEW_MODELS.join(', ')}`);
+    if (askChoices({ paths: [], reviewers: models ?? null, known: REVIEW_MODELS })) throw new Error(`auto review: models must be distinct ids from ${REVIEW_MODELS.join(', ')}`);
   };
+  /** The ids one click archives, in order. Rattle sees each kind of run once. */
+  const archivableIds = (): string[] => {
+    const rows = selectShelf.all();
+    const kindOf = (row: Record<string, unknown>) => JSON.stringify(toShelved(row));
+    const kinds = new Map(rows.map((row) => [kindOf(row), toShelved(row)]));
+    const { each } = askArchivable([...kinds.values()]);
+    const ready = new Set([...kinds.keys()].filter((_, at) => each[at]));
+    return rows.filter((row) => ready.has(kindOf(row))).map((row) => String(row.id));
+  };
+  const keyOf = (ids: readonly string[]) => createHash('sha256').update(ids.join('\n')).digest('hex');
   // The View's archive fields: how many runs one click archives, and the key naming exactly that set.
   const archiveBatch = (): { archiveCount: number; archiveKey?: string } => {
-    const ids = selectArchivable.all().map((row) => String(row.id));
-    return ids.length ? { archiveCount: ids.length, archiveKey: createHash('sha256').update(ids.join('\n')).digest('hex') } : { archiveCount: 0 };
+    const ids = archivableIds();
+    return ids.length ? { archiveCount: ids.length, archiveKey: keyOf(ids) } : { archiveCount: 0 };
   };
-  const claimOldest = db.prepare(`
-    update runs set data = json_set(data, '$.status', 'running', '$.target', :target, '$.startedAt', :now)
-    where rowid = (
-      select rowid from runs
-      where status = 'queued' and ((target is null and :target <> '${LOCAL}') or target = :target)
-        and not exists (select 1 from runs where target = :target and (status = 'running' or blocked))
-      order by queued_at, rowid
-      limit 1)
-    returning data`);
+  const archiveAll = (ids: readonly string[]): number => {
+    const now = new Date().toISOString();
+    for (const id of ids) insertArchive.run(id, now);
+    return ids.length;
+  };
+  // The queue, oldest first, and what holds the target.
+  const selectWaiting = db.prepare(`select rowid as at, status, target, blocked from runs
+    where status = 'queued' or (target = ? and (status = 'running' or blocked)) order by queued_at, rowid`);
+  const startRun = db.prepare("update runs set data = json_set(data, '$.status', 'running', '$.target', ?, '$.startedAt', ?) where rowid = ? returning data");
   const finishRunning = db.prepare("update runs set data = :data where id = :id and status = 'running'");
   const interruptRunning = db.prepare(`
     update runs set data = json_set(data, '$.status', 'interrupted', '$.blocked', json('true'), '$.endedAt', ?)
     where status = 'running'`);
+  const selectMembers = db.prepare(`select id, data ->> 'batchId' as batch, status, data ->> 'title' as title, queued_at, data ->> 'recording' is not null as recording,
+      data ->> 'cancelled' is not null as cancelled from runs
+    where status in ('queued','running') order by queued_at, coalesce(data ->> 'batchId', id), rowid`);
   // A live recording has its own page and its own stop. A run stored without a batch is a batch of its own.
-  const inBatch = "coalesce(data ->> 'batchId', id) = :batch and data ->> 'recording' is null";
-  const selectActiveBatches = db.prepare(`select coalesce(data ->> 'batchId', id) as batch, min(data ->> 'title') as title,
-      min(queued_at) as since, count(*) filter (where status = 'queued') as queued,
-      count(*) filter (where status = 'running' and data ->> 'cancelled' is null) as running
-    from runs where status in ('queued','running') and data ->> 'recording' is null
-    group by batch having queued + running > 0 order by since, batch`);
-  const cancelQueued = db.prepare(`update runs set data = json_set(data, '$.status', 'interrupted', '$.endedAt', :now, '$.error', '${CANCELLED}')
-    where status = 'queued' and ${inBatch}`);
-  const cancelRunning = db.prepare(`update runs set data = json_set(data, '$.cancelled', json('true'))
-    where status = 'running' and data ->> 'cancelled' is null and ${inBatch}`);
+  const members = (wanted?: string) => {
+    const rows = selectMembers.all();
+    const sides = askBatches(rows.map((row) => ({
+      id: String(row.id), batch: row.batch === null ? undefined : String(row.batch), status: String(row.status), recording: !!row.recording, cancelled: !!row.cancelled,
+    })), wanted);
+    return rows.map((row, at) => ({ row, ...sides[at] }));
+  };
+  const cancelQueued = db.prepare(`update runs set data = json_set(data, '$.status', 'interrupted', '$.endedAt', ?, '$.error', '${CANCELLED}') where ${listed}`);
+  const cancelRunning = db.prepare(`update runs set data = json_set(data, '$.cancelled', json('true')) where ${listed}`);
+  const selectBlocked = db.prepare('select id, status, target from runs where blocked');
+  const removeBlock = db.prepare(`update runs set data = json_remove(data, '$.blocked') where ${listed}`);
   const selectGroups = db.prepare('select case_path, zone, group_name from case_groups');
   const groups = (): Map<string, Placement> =>
     new Map(selectGroups.all().map((row) => [String(row.case_path), { zone: String(row.zone), group: String(row.group_name) }]));
@@ -629,13 +626,13 @@ export function openStore(filename: string) {
   /** Both changes or neither; null in update inherits the global choice, an absent key keeps the case's current one. */
   const setPolicies = (paths: readonly string[], update: { runModel?: string | null; reviews?: readonly string[] | null }): void => {
     const { runModel, reviews } = update;
-    if (!Array.isArray(paths) || !paths.every(path => typeof path === 'string' && path.startsWith('cases/') && !isEval(path))) {
-      throw new Error('case policy: paths must be browser cases');
-    }
-    if (runModel !== undefined && runModel !== null && !isRunModel(runModel)) throw new Error('case policy: invalid run model');
-    if (reviews !== undefined && reviews !== null && !isReviewList(reviews)) {
-      throw new Error(`case policy: reviewers must be distinct ids from ${REVIEW_MODELS.join(', ')}`);
-    }
+    // null inherits the global choice, so there is nothing to check in it.
+    const refusal = askChoices({ paths, model: runModel ?? undefined, reviewers: reviews ?? undefined, known: REVIEW_MODELS });
+    if (refusal) throw new Error({
+      paths: 'case policy: paths must be browser cases',
+      model: 'case policy: invalid run model',
+      reviewers: `case policy: reviewers must be distinct ids from ${REVIEW_MODELS.join(', ')}`,
+    }[refusal]);
     transaction(() => {
       for (const path of paths) {
         savePolicy.run({ path, model: runModel ?? null, reviews: reviews ? JSON.stringify(reviews) : null,
@@ -657,7 +654,8 @@ export function openStore(filename: string) {
       });
     },
     unindexedTerminalRuns(limit: number): Run[] {
-      return unindexed.all(Math.max(0, limit)).map((row) => toRun(row)!);
+      const finished = askStatuses(STATUSES);
+      return unindexed.all(JSON.stringify(STATUSES.filter((_, at) => finished[at].finished)), Math.max(0, limit)).map((row) => toRun(row)!);
     },
     mediaMap(ids?: string[]) {
       return readMedia(ids
@@ -665,11 +663,17 @@ export function openStore(filename: string) {
         : db.prepare('select * from run_media').all());
     },
     listRuns: (filters: RunFilters = {}, cases: CategoryCase[] = [], saved = groups()) =>
-      history(db, filters, runCategories(db, cases, saved, filters.archive)),
+      history(db, filters, cases, saved),
     totals(kind?: ReturnType<typeof pageKind>, archive = false) {
-      const totals = archive ? archiveTotals : currentTotals;
-      const row = totals.get({ kind: kind ? Number(kind === 'eval') : null, pattern: evalPrefix + '*' })!;
-      return { total: Number(row.total), running: Number(row.running), failed: Number(row.failed), video: Number(row.video), photo: Number(row.photo) };
+      const groups = selectTotals.all();
+      const counts = askTotals(groups.map((row) => ({
+        path: String(row.path), status: String(row.status), archived: !!row.archived, evals: kind && kind === 'eval', archive,
+      })));
+      const sum = (counts: (at: number) => unknown) => groups.reduce((total, row, at) => total + (counts(at) ? Number(row.n) : 0), 0);
+      return {
+        total: sum((at) => counts[at].counted), running: sum((at) => counts[at].running), failed: sum((at) => counts[at].failed),
+        video: sum((at) => counts[at].counted && groups[at].video), photo: sum((at) => counts[at].counted && groups[at].photo),
+      };
     },
     reruns: (id: string) => db.prepare("select data from runs where data ->> 'parentId' = ?").all(id).map((row) => toRun(row)!),
     /** Every run, archived ones included: the queue and the form dedup see them all. */
@@ -685,23 +689,30 @@ export function openStore(filename: string) {
     archiveBatch,
     /** Archives the set archiveKey names, checked under the write lock; 0 when that set changed since. */
     archive: (archiveKey: string): number =>
-      transaction(() => (archiveBatch().archiveKey === archiveKey ? Number(insertArchive.run(new Date().toISOString()).changes) : 0)),
+      transaction(() => {
+        const ids = archivableIds();
+        return ids.length && keyOf(ids) === archiveKey ? archiveAll(ids) : 0;
+      }),
     /** Archives exactly these runs, checked under the write lock; 0 and nothing archived when any of them is not archivable. */
     archiveIds(ids: readonly string[]): number {
       const unique = [...new Set(ids)];
-      const json = JSON.stringify(unique);
-      return transaction(() => (Number(countArchivableIds.get(json)!.n) === unique.length
-        ? Number(insertArchiveIds.run(new Date().toISOString(), json).changes) : 0));
+      return transaction(() => {
+        const found = new Map(selectShelved.all(JSON.stringify(unique)).map((row) => [String(row.id), toShelved(row)]));
+        return askArchivable(unique.map((id) => found.get(id))).all ? archiveAll(unique) : 0;
+      });
     },
     /** Appends a note to a finished run, archived ones included. */
     addAnalysis(runId: string, note: Omit<RunAnalysis, 'createdAt'>): void {
       const { body, author, videoSec } = note;
-      if (typeof body !== 'string' || !body.trim() || body.length > 2000) throw new Error('analysis: body must be 1-2000 characters');
-      if (typeof author !== 'string' || !author.trim() || author.length > 100) throw new Error('analysis: author must be 1-100 characters');
-      if (videoSec !== undefined && !(Number.isFinite(videoSec) && videoSec >= 0)) throw new Error('analysis: videoSec must be a finite number >= 0');
       const run = toRun(selectOne.get(runId));
-      if (!run) throw new Error(`run ${runId}: not found`);
-      assertTerminal(run);
+      const flaw = askNote({ body, author, videoSec, status: run?.status });
+      if (flaw) throw new Error({
+        body: 'analysis: body must be 1-2000 characters',
+        author: 'analysis: author must be 1-100 characters',
+        second: 'analysis: videoSec must be a finite number >= 0',
+        missing: `run ${runId}: not found`,
+        active: `run ${runId}: status ${run?.status} is not terminal`,
+      }[flaw]);
       insertAnalysis.run(runId, body, author, new Date().toISOString(), videoSec ?? null);
     },
     analyses: (runId: string): RunAnalysis[] => selectAnalyses.all(runId).map((row) => ({
@@ -713,9 +724,7 @@ export function openStore(filename: string) {
     /** Queues one review per run and model, checked under the write lock; 0 and nothing written when any id or model is not reviewable. */
     requestReviews(ids: string[], models: string[]): number {
       const unique = [...new Set(ids)];
-      const json = JSON.stringify(unique);
-      if (!unique.length || unique.length > 50 || !models.every(isReviewModel)) return 0;
-      return transaction(() => (Number(countReviewableIds.get(json)!.n) === unique.length ? queueReviews(unique, [...new Set(models)]) : 0));
+      return transaction(() => queueReviews(unique, [...new Set(models)]));
     },
     /** The global reviewers enqueue requires of a browser run without its own rule; [] when automatic review is off. */
     autoReviewModels,
@@ -730,7 +739,7 @@ export function openStore(filename: string) {
     },
     /** The global run model, undefined to clear it, and the global reviewers: both saved or neither. */
     setDefaults(runModel: string | undefined, models: readonly string[]): void {
-      if (runModel !== undefined && !isRunModel(runModel)) throw new Error('defaults: invalid run model');
+      if (askChoices({ paths: [], model: runModel, known: REVIEW_MODELS })) throw new Error('defaults: invalid run model');
       checkAutoReview(models);
       transaction(() => {
         if (runModel === undefined) clearDefaultModel.run();
@@ -743,30 +752,29 @@ export function openStore(filename: string) {
       return row && toReview(row);
     },
     finishReview(id: number, status: 'confirmed' | 'disputed' | 'unclear' | 'error', body: string, traceId?: string): void {
-      if (!ANSWERS.includes(status)) throw new Error(`review ${id}: status ${status} is not an answer`);
       const text = typeof body === 'string' ? body.trim() : '';
-      if (!text || text.length > 1200) throw new Error('review: body must be 1-1200 characters');
-      if ((status !== 'error' || traceId !== undefined) && !UUID.test(traceId ?? '')) throw new Error('review: traceId must be a UUID');
+      const flaw = askOpinion({ status, body: text, traceId });
+      if (flaw) throw new Error({
+        status: `review ${id}: status ${status} is not an answer`,
+        body: 'review: body must be 1-1200 characters',
+        trace: 'review: traceId must be a UUID',
+      }[flaw]);
       transaction(() => {
         const now = new Date().toISOString();
         if (!Number(finishRunningReview.run(status, text, traceId ?? null, now, id).changes)) {
           throw new Error(`review ${id}: not running`);
         }
-        if (status === 'error') retryRequired.run(now, id);
+        if (status === 'error') retryFailed([id], now);
       });
     },
     /** Record interrupted attempts and apply the same retry limit as for other errors. */
     interruptReviews(): void {
       transaction(() => {
         const now = new Date().toISOString();
-        for (const row of interruptRunningReviews.all(now)) retryRequired.run(now, row.id);
+        retryFailed(interruptRunningReviews.all(now).map((row) => Number(row.id)), now);
       });
     },
-    reviews(ids: string[]): Map<string, Review[]> {
-      const byRun = new Map<string, Review[]>();
-      for (const review of selectReviews.all(JSON.stringify(ids)).map(toReview)) byRun.set(review.runId, [...(byRun.get(review.runId) ?? []), review]);
-      return byRun;
-    },
+    reviews: (ids: string[]): Map<string, Review[]> => reviewsOf(db, ids),
     importRun(run: Run): boolean {
       assertTerminal(run);
       return Number(insertUnseen.run(JSON.stringify(run)).changes) > 0;
@@ -779,86 +787,114 @@ export function openStore(filename: string) {
         const models = caseModels();
         const global = autoReviewModels();
         const globalModel = defaultModel();
-        const savedModel = (run: Run) => (isEval(run.casePath) ? undefined : models.get(run.casePath) ?? globalModel);
-        // One scan and one call for the whole batch. Below, only a case that an earlier run of this batch changed asks again.
-        const staged = runs.filter((run) => isStaged(run) && !isInvitation(run.casePath));
-        const histories = runsOf([...new Set(staged.map((run) => run.casePath))]);
-        const question = (run: Run): LaunchQuestion =>
-          ({ run, saved: savedModel(run), runs: histories.get(run.casePath) ?? runsOf([run.casePath]).get(run.casePath)! });
-        askLaunches(staged.map(question));
-        for (const run of runs) {
-          if (run.status !== 'queued') throw new Error(`run ${run.id}: status ${run.status} is not queued`);
-          if (run.continuedFrom !== undefined) throw new Error(`run ${run.id}: continuedFrom is written only by finish`);
-          const required = frozenReviewers(run.casePath, reviews, global);
-          const model = savedModel(run);
-          if (isInvitation(run.casePath)) {
-            if (run.target !== LOCAL || run.engine !== 'playwright' || run.verifyDb !== true || run.model !== undefined ||
-                run.stage !== undefined || run.mode !== undefined || run.chain !== undefined || run.recording !== undefined ||
-                !run.hash || !HASH.test(run.hash)) throw new Error('Invalid local invitation run');
-          } else if (isStaged(run)) checkStage(question(run));
-          else if (askOtherThanSaved({ saved: model, model: run.model })) throw new Error(`run ${run.id}: case requires model ${model}`);
-          if (askConflict({ mode: run.mode, active: activeOnCase.all(run.casePath, run.id).map((row) => String(row.mode ?? '')) })) {
-            throw new Error(`run ${run.id}: case ${run.casePath} has an active run, and a full run shares its case with none`);
-          }
-          insertNew.run(JSON.stringify({ ...run, requiredReviewModels: required }));
-          histories.delete(run.casePath);
+        const isStaged = (run: Run) => run.stage !== undefined || run.engine !== undefined || run.mode !== undefined || run.chain !== undefined;
+        const paths = [...new Set(runs.map((run) => run.casePath))];
+        // Only the stages read a history. An invitation has none of its own.
+        const histories = runsOf([...new Set(runs.filter((run) => isStaged(run) && !isInvitation(run.casePath)).map((run) => run.casePath))]);
+        const active = selectActive.all(JSON.stringify(paths));
+        // One call for the whole batch: each case plays its runs in order, so a run also meets the ones queued before it here.
+        const batches = new Map(paths.map((path) => [path, [] as { run: Run; stored: boolean; index: number }[]]));
+        const seen = new Set<string>();
+        runs.forEach((run, index) => {
+          batches.get(run.casePath)!.push({ run, stored: seen.has(run.id) || selectOne.get(run.id) !== undefined, index });
+          seen.add(run.id);
+        });
+        const questions = paths.map((path): Admission => ({
+          path, invitation: isInvitation(path), ownModel: models.get(path), globalModel, ownReviewers: reviews.get(path), globalReviewers: global, known: REVIEW_MODELS,
+          runs: histories.get(path) ?? [], active: active.filter((row) => row.path === path).map((row) => ({ id: String(row.id), mode: String(row.mode ?? '') })),
+          entries: batches.get(path)!,
+        }));
+        const answers = new Map(askAdmissions(questions).map((answer, at) => [paths[at], answer]));
+        const refused = [...answers].flatMap(([path, { refused }]) => (refused ? [{ refused, index: batches.get(path)![refused.at].index }] : []))
+          .sort((left, right) => left.index - right.index)[0];
+        if (refused) {
+          const run = runs[refused.index];
+          throw new Error(refusalOf(run, models.get(run.casePath) ?? globalModel, refused.refused));
         }
+        for (const run of runs) insertNew.run(JSON.stringify({ ...run, requiredReviewModels: answers.get(run.casePath)!.reviewers }));
       });
     },
     /** Starts a manual recording of a new case, running on its target without a model; finish ends it like any run. */
     beginRecording(run: Run): void {
-      const { id, status, recording, verifyDb, target, startedAt, hash, model, casePath } = run;
-      if (status !== 'running' || recording !== true || verifyDb !== true) {
-        throw new Error(`recording ${id}: needs status running, recording and verifyDb true`);
-      }
-      if (typeof target !== 'string' || !target) throw new Error(`recording ${id}: needs a target`);
-      if (typeof startedAt !== 'string' || Number.isNaN(Date.parse(startedAt))) throw new Error(`recording ${id}: needs startedAt`);
-      if (hash !== undefined || model !== undefined || run.mode !== undefined || run.chain !== undefined || run.continuedFrom !== undefined) {
-        throw new Error(`recording ${id}: takes no hash, no model, no mode and no continuation`);
-      }
-      if (typeof casePath !== 'string' || !ROOT_CASE.test(casePath)) throw new Error(`recording ${id}: path must match ${ROOT_CASE}`);
+      const { id, casePath, target } = run;
       transaction(() => {
-        if (queuedOnTarget.get(target)) throw new Error(`recording ${id}: a queued run waits for target ${target}`);
+        const refusal = askRecording(run, selectAwaited.all().map((row) => String(row.target)));
+        if (refusal) throw new Error(`recording ${id}: ${{
+          state: 'needs status running, recording and verifyDb true',
+          target: 'needs a target',
+          start: 'needs startedAt',
+          extras: 'takes no hash, no model, no mode and no continuation',
+          path: `path must match ${ROOT_CASE}`,
+          awaited: `a queued run waits for target ${target}`,
+        }[refusal]}`);
+        const [{ reviewers, lost }] = askAdmissions([{
+          path: casePath, invitation: isInvitation(casePath), ownReviewers: caseReviews().get(casePath), globalReviewers: autoReviewModels(), known: REVIEW_MODELS,
+          runs: [], active: [], entries: [],
+        }]);
+        if (lost) throw new Error('Unavailable reviewer in review settings');
         // runs_target_busy refuses a target already running or blocked.
-        const data = JSON.stringify({ ...run, requiredReviewModels: frozenReviewers(casePath) });
+        const data = JSON.stringify({ ...run, requiredReviewModels: reviewers });
         if (!Number(insertNew.run(data).changes)) throw new Error(`recording ${id}: id already exists`);
       });
     },
     claim: (target: string): Run | undefined =>
-      transaction(() => toRun(claimOldest.get({ target, now: new Date().toISOString() }))),
+      transaction(() => {
+        const rows = selectWaiting.all(target);
+        const at = askClaim(target, rows.map((row) => ({ status: String(row.status), target: row.target === null ? undefined : String(row.target), blocked: !!row.blocked })));
+        return at === undefined ? undefined : toRun(startRun.get(target, new Date().toISOString(), Number(rows[at].at)));
+      }),
     finish(run: Run): void {
-      assertTerminal(run);
       transaction(() => {
         // A run that is no longer running (interrupted by a restart) keeps the verdict already recorded.
         const queued = toRun(selectOne.get(run.id));
-        if (!queued || queued.status !== 'running') return;
+        const ending = askFinish(run, queued);
+        if (ending === 'refused') throw new Error(`run ${run.id}: status ${run.status} is not terminal`);
+        if (ending === 'ignored' || !queued) return;
         const { casePath, model, engine, stage, mode, chain, continuedFrom, batchId, requiredReviewModels: models } = queued;
         // A recording learns its hash only when it writes the YAML.
-        const hash = queued.recording ? run.hash : queued.hash;
-        const cancelled = queued.cancelled && run.status === 'interrupted' ? { error: CANCELLED } : {};
+        const hash = ending.hash ? run.hash : queued.hash;
+        const cancelled = ending.cancelled ? { error: CANCELLED } : {};
         const data = JSON.stringify({ ...run, ...cancelled, casePath, model, engine, stage, mode, chain, continuedFrom, batchId, hash, requiredReviewModels: models });
-        const changed = Number(finishRunning.run({ id: run.id, data }).changes);
         // Only the update that ends the run queues reviews or a full run's next step, so a repeated finish adds neither.
+        if (!Number(finishRunning.run({ id: run.id, data }).changes)) return;
         // A run queued before reviewers were frozen at enqueue still gets the global ones saved now, as before.
-        if (changed && (run.status === 'failed' || run.status === 'error') && !isEval(queued.casePath)) queueReviews([run.id], models ?? autoReviewModels());
-        if (changed && mode === 'full' && run.status === 'passed' && run.blocked !== true && !queued.cancelled) continueFull(queued);
+        if (ending.reviewers !== 'nobody') queueReviews([run.id], [...new Set(ending.reviewers === 'frozen' ? models ?? [] : autoReviewModels())], true);
+        if (ending.continues) continueFull(queued);
       });
     },
-    activeBatches: (): ActiveBatch[] => selectActiveBatches.all().map((row) => ({
-      id: String(row.batch), title: String(row.title), queuedAt: String(row.since), queued: Number(row.queued), running: Number(row.running),
-    })),
+    activeBatches(): ActiveBatch[] {
+      const found = new Map<number, ActiveBatch>();
+      for (const { row, side, first } of members()) {
+        if (side === 'out') continue;
+        const title = String(row.title);
+        const batch = found.get(first) ?? { id: String(row.batch ?? row.id), title, queuedAt: String(row.queued_at), queued: 0, running: 0 };
+        // The first title of the batch, byte by byte.
+        if (Buffer.compare(Buffer.from(title), Buffer.from(batch.title)) < 0) batch.title = title;
+        if (side === 'queued') batch.queued++;
+        if (side === 'running') batch.running++;
+        found.set(first, batch);
+      }
+      return [...found.values()].filter(({ queued, running }) => queued + running > 0);
+    },
     /** Ends a batch's queued runs as interrupted and asks the scheduler to stop its running ones; the number of runs touched. */
     cancel: (batch: string): number =>
-      transaction(() => Number(cancelQueued.run({ batch, now: new Date().toISOString() }).changes) + Number(cancelRunning.run({ batch }).changes)),
+      transaction(() => {
+        const of = members(batch);
+        const ids = (wanted: 'queued' | 'running') => JSON.stringify(of.filter(({ side }) => side === wanted).map(({ row }) => String(row.id)));
+        return Number(cancelQueued.run(new Date().toISOString(), ids('queued')).changes) + Number(cancelRunning.run(ids('running')).changes);
+      }),
     interrupt(): void {
       interruptRunning.run(new Date().toISOString());
     },
     // A stale form must not release a later block on the same target.
     unblock(target?: string, runId?: string): void {
-      db.prepare(`update runs set data = json_remove(data, '$.blocked')
-        where blocked and status not in ('running', 'queued')
-          and (:target is null or target = :target) and (:id is null or id = :id)`)
-        .run({ target: target ?? null, id: runId ?? null });
+      transaction(() => {
+        const blocked = selectBlocked.all().map((row) => ({
+          id: String(row.id), status: String(row.status), target: row.target === null ? undefined : String(row.target), blocked: true, wantedTarget: target, wantedId: runId,
+        }));
+        const lifted = askUnblocks(blocked);
+        removeBlock.run(JSON.stringify(blocked.filter((_, at) => lifted[at]).map(({ id }) => id)));
+      });
     },
     useless: () => new Set(db.prepare("select case_path from case_triage where status = 'useless'").all().map(row => String(row.case_path))),
     setUseless(path: string, useless: boolean): void {

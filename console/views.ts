@@ -6,7 +6,7 @@ import { site } from './site.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { shortPaths } from './result.ts';
-import { isEval, isSlow, latestReviews, pageKind, primeReviews, requiredAnswers, reviewState, snapshotHistory, zoneMatches, type Review, type Run, type Status, type RunMedia, type Store, type ActiveBatch } from './store.ts';
+import { isEval, isSlow, latestReviews, pageKind, primeReviews, primeSlow, primeZones, requiredAnswers, reviewState, snapshotHistory, zoneMatches, type Review, type Run, type Status, type RunMedia, type Store, type ActiveBatch } from './store.ts';
 import { REVIEW_MODELS, modelLabel, hasImages, executionModel, eligibleModels, primeModels, TRIAGE } from './models.ts';
 import { Html, html, type Part } from './html.ts';
 import { icon as lucide } from './icons.ts';
@@ -115,7 +115,7 @@ const runDuration = (run: Run) =>
   : run.status === 'running' ? 'în curs'
   : '–';
 
-const slowBadge = (run: Run) => isSlow(run) && html` <span class="badge slow" title="Peste 1 minut">${glyph('timer')}Prea lent</span>`;
+const slowBadge = (run: Run, now: number) => isSlow(run, now) && html` <span class="badge slow" title="Peste 1 minut">${glyph('timer')}Prea lent</span>`;
 
 // Romanian counts: 1 rulare, 2-19 rulări, 20 de rulări.
 const count = (n: number, one: string, many: string) =>
@@ -392,12 +392,12 @@ ${view.url.searchParams.get('saved') === '1' && html`<p class="callout flash" ro
 
 const newRun = (view: View) => launches(view) && html`<a class="button primary" href="${tabHref('/cases', kindOf(view) === 'eval')}">+ Rulare nouă</a>`;
 // pick: the browser tab's box column. A row's review badge is its own live region, so a new review leaves the boxes alone.
-const runRow = (view: View, run: Run, pick: boolean) => {
+const runRow = (view: View, run: Run, pick: boolean, now: number) => {
   const reviews = view.reviews?.get(run.id) ?? [];
   const required = isFailed(run) ? run.requiredReviewModels : undefined;
   return html`<tr data-href="${runHref(run.id)}">
   ${pick && html`<td class="check">${reviewable(run) && html`<label class="pick"><input type="checkbox" form="review-batch" name="runId" value="${run.id}" data-review><span class="sr-only">Verificare AI pentru ${run.title}</span></label>`}</td>`}
-  <td data-label="Stare">${badge(run.status)}${slowBadge(run)}${run.blocked && html` <span class="tag">blocată</span>`}${reviewable(run) && html`<span class="review-live" id="review-${run.id.replace(/[^\w-]/g, '_')}" data-live="${digest([reviews, run.requiredReviewModels])}">${reviewBadge(reviews, required)}${reviewModels(run, reviews, required)}</span>`}</td>
+  <td data-label="Stare">${badge(run.status)}${slowBadge(run, now)}${run.blocked && html` <span class="tag">blocată</span>`}${reviewable(run) && html`<span class="review-live" id="review-${run.id.replace(/[^\w-]/g, '_')}" data-live="${digest([reviews, run.requiredReviewModels])}">${reviewBadge(reviews, required)}${reviewModels(run, reviews, required)}</span>`}</td>
   <td data-label="Caz"><a class="strong" href="${runHref(run.id)}">${run.title}</a><code class="path">${run.casePath}</code>${tagsOf(view, run)}
   ${(run.error || run.steps?.some(isFailed)) && html`<div class="inline-error">${failure(run)}</div>`}</td>
   <td data-label="Media">${mediaPills(runHref(run.id), view.media?.get(run.id))}</td>
@@ -517,6 +517,8 @@ const runsPage = (view: View, history: NonNullable<View['history']>) => {
   const base = tabHref(view.archive ? '/runs?archive=1' : '/runs', evals);
   const { runs, all, counts, active, slow, total, page, pages } = history;
   primeCases(view, runs.map(run => run.casePath));
+  const now = Date.now();
+  primeSlow(runs, now);
   primeReviews(runs.map(run => ({ reviews: view.reviews?.get(run.id) ?? [], required: isFailed(run) ? run.requiredReviewModels : undefined })));
   const status = pick('status');
   const kinds = { browser: 0, eval: 0 };
@@ -559,10 +561,10 @@ ${kindTabs(view, kinds)}
   <div class="summary">${toggles(view, history.video, history.photo)}</div>
 </form>
 ${!evals && reviewForm(view)}
-<section id="runs-live" data-live="${digest([runs, runs.map((run) => isSlow(run)), [...history.media], page, total, view.models, view.targets, view.cases, runs.map(run => [caseModel(view, run.casePath), tagsOf(view, run).text])])}" aria-label="Istoric">
+<section id="runs-live" data-live="${digest([runs, runs.map((run) => isSlow(run, now)), [...history.media], page, total, view.models, view.targets, view.cases, runs.map(run => [caseModel(view, run.casePath), tagsOf(view, run).text])])}" aria-label="Istoric">
   ${runs.length ? html`${pager}<div class="table"><table>
     <thead><tr>${!evals && html`<th class="check"><span class="sr-only">Verificare AI</span></th>`}<th>Stare</th><th>Caz</th><th>Media</th><th>Model / Țintă</th><th>Pornită / Durată</th><th>Acțiuni</th></tr></thead>
-    <tbody>${runs.map((run) => runRow(view, run, !evals))}</tbody>
+    <tbody>${runs.map((run) => runRow(view, run, !evals, now))}</tbody>
   </table></div>${pager}`
   : [...params.keys()].some(key => key !== 'archive') ? html`<div class="empty"><h2>Nicio rulare pentru filtrele alese</h2><a href="${base}">Arată toate rulările</a></div>`
   : view.archive ? html`<div class="empty"><h2>Nicio rulare arhivată</h2></div>`
@@ -815,11 +817,12 @@ const runPage = (view: View, encodedId: string): [string, Html] => {
   const item = (label: string, value: Part) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`;
   const dbChecks = dbSummary(run, steps);
   const max = steps.reduce((n, step) => Math.max(n, step.durationMs ?? 0), 1);
+  const now = Date.now();
   return [run.title, html`
-<section id="run-live" data-live="${digest([run, isSlow(run), shots, view.frames, view.flowEvidence, steps, films, view.cases, view.targets, view.models, view.useless?.has(run.casePath), view.archive, view.defaultModel, view.caseModels?.get(run.casePath), caseModel(view, run.casePath), tagsOf(view, run).text])}" aria-label="Rulare">
+<section id="run-live" data-live="${digest([run, isSlow(run, now), shots, view.frames, view.flowEvidence, steps, films, view.cases, view.targets, view.models, view.useless?.has(run.casePath), view.archive, view.defaultModel, view.caseModels?.get(run.casePath), caseModel(view, run.casePath), tagsOf(view, run).text])}" aria-label="Rulare">
   <div class="head">
     <div><div class="crumb"><a href="${tabHref(view.archive ? '/runs?archive=1' : '/runs', isEval(run.casePath))}">${view.archive ? 'Arhivă' : 'Rulări'}</a> / <a href="${scenarioHref(run.casePath)}">Scenariu</a> / <h1>${run.title}</h1></div>
-      <p class="eyebrow">${badge(run.status)}${slowBadge(run)}${run.blocked && html`<span class="tag">blocată</span>`}${run.recording && html`<span class="tag">Creare live</span>`}${stageTag(run)}${view.archive && html`<span class="tag">Arhivată</span>`} ${runDuration(run)} · ${engineValue(run, run.actualModel ?? run.model ?? '')} · ${targetCell(run.target)} · ${isEval(run.casePath) ? 'Evaluare' : 'Test în browser'}${dbMode(run) && ` · ${dbMode(run)}`}</p>
+      <p class="eyebrow">${badge(run.status)}${slowBadge(run, now)}${run.blocked && html`<span class="tag">blocată</span>`}${run.recording && html`<span class="tag">Creare live</span>`}${stageTag(run)}${view.archive && html`<span class="tag">Arhivată</span>`} ${runDuration(run)} · ${engineValue(run, run.actualModel ?? run.model ?? '')} · ${targetCell(run.target)} · ${isEval(run.casePath) ? 'Evaluare' : 'Test în browser'}${dbMode(run) && ` · ${dbMode(run)}`}</p>
       ${tagsOf(view, run)}
     </div>
     <div class="head-actions row-tools">${run.report && reportLink(run, html`<span>Raport <span class="long">Midscene</span></span>`, 'small')}${rerunActions(view, run, true)}${kase && triageButton(run.casePath, !!view.useless?.has(run.casePath))}</div>
@@ -1035,6 +1038,7 @@ const casesPage = (view: View) => {
   const photo = params.get('photo') === '1';
   const legacyMedia = status === 'media' || params.get('media') === '1';
   let films = 0, shots = 0;
+  primeZones(evals, zoneFilter, catalog.map(entry => placement(entry).zone));
   const shown = catalog.filter((entry) => {
     const last = histories.get(entry.path)?.[0];
     const media = last && view.media?.get(last.id);

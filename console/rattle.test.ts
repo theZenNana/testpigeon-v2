@@ -2,14 +2,17 @@
 // except under TP2_REQUIRE_BINARY=1, which rattle/run oracle sets.
 //   pnpm exec tsx --test console/rattle.test.ts
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import child, { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs, { copyFileSync, existsSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { BINARY, call, ping, readReplies, Request, sandbox, type Frame } from './rattle.ts';
+import * as Effect from 'effect/Effect';
+import { askPage, askSlow, BINARY, call, ping, readReplies, Request, sandbox, type Frame, type PageQuestion } from './rattle.ts';
+import { attempt } from './scheduler.ts';
+import { openStore, type Run } from './store.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'rattle-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -29,7 +32,7 @@ test('one process answers many frames, in order', { skip }, () => {
 });
 
 test('the program refuses an unknown operation with exit code 2, also without records', { skip }, () => {
-  for (const op of [13, 99, 255]) {
+  for (const op of [37, 99, 255]) {
     for (const payload of [hex('00000000'), hex('01000000 01')]) assert.throws(() => call([{ op, payload }]), /cod de ieșire 2/, `${op} ${payload.length}`);
   }
   assert.deepEqual(call([{ op: 11, payload: hex('00000000') }]), [hex('00000000')], 'a known one answers no records');
@@ -119,4 +122,82 @@ test('a number that does not fit its field is refused, never wrapped', () => {
   assert.equal(bytes((to) => to.score(-0)), '0000000000000080', '-0 leaves as it is');
   for (const bad of [9223372036854775808n, -9223372036854775809n, 2 ** 63, 1.5, NaN, '1', null]) assert.throws(() => bytes((to) => to.i64(bad as never)), TypeError);
   for (const bad of [-1, 1.5, 2 ** 53, NaN, '1', null]) assert.throws(() => bytes((to) => to.u64(bad as never)), TypeError);
+});
+
+test('a history over 8 MiB gives its counters and any page', { skip }, () => {
+  const rows: PageQuestion['rows'] = Array.from({ length: 300_000 }, (_, i) => ({ status: i % 4 ? 'passed' : 'failed', durationMs: i % 5 ? 10 : 60_001, photo: i % 3 === 0, video: false }));
+  const input = { evals: false, now: 0, rows };
+  assert.throws(() => askPage(input, Infinity), /peste 8 MiB/, 'one record cannot hold it');
+  const range = (from: number, step = 1) => Array.from({ length: 50 }, (_, i) => (from + i) * step);
+  const counts = { queued: 0, running: 0, passed: 225_000, failed: 75_000, error: 0, interrupted: 0, all: 300_000, active: 0, slow: 60_000, video: 0 };
+  assert.deepEqual(askPage(input), { ...counts, total: 300_000, photo: 100_000, pages: 6000, page: 1, places: range(0) });
+  assert.deepEqual(askPage({ ...input, page: 9999 }), { ...counts, total: 300_000, photo: 100_000, pages: 6000, page: 6000, places: range(299_950) });
+  assert.deepEqual(askPage({ ...input, status: 'failed', page: '800' }), { ...counts, total: 75_000, photo: 25_000, pages: 1500, page: 800, places: range(39_950, 4) });
+});
+
+test('the store lists a history over 8 MiB', { skip }, () => {
+  const store = openStore(':memory:');
+  try {
+    // With a filter on reviews each run also sends its reviewers, here 1.6 KB of them.
+    const requiredReviewModels = Array.from({ length: 100 }, (_, i) => `reviewer-${i}`.padEnd(12)) as Run['requiredReviewModels'];
+    const queuedAt = (i: number) => new Date(Date.UTC(2026, 11, 16) + i * 1000).toISOString();
+    for (let i = 0; i < 6000; i++) store.importRun({ id: `r${i}`, casePath: 'cases/a.yaml', title: 'Caz', status: 'passed', queuedAt: queuedAt(i), durationMs: 10, requiredReviewModels });
+    const { runs, total, all, counts, page, pages } = store.listRuns({ review: 'none' });
+    assert.deepEqual([total, all, counts.passed, page, pages], [6000, 6000, 6000, 1, 120]);
+    assert.deepEqual(runs.map(({ id }) => id), Array.from({ length: 50 }, (_, i) => `r${5999 - i}`));
+  } finally {
+    store.close();
+  }
+});
+
+test('answers asked for together are still there after many others', { skip }, (t) => {
+  const question = (now: number) => ({ run: { casePath: 'cases/a.yaml', status: 'running' as const, startedAt: '2026-12-16T10:00:00.000Z' }, now });
+  const fill = (from: number, count: number) => askSlow(Array.from({ length: count }, (_, i) => question(from + i)));
+  // The first lot is over what the memory holds, whatever was in it. After the second it is full again, so the next question makes room.
+  fill(0, 20_001);
+  fill(20_001, 20_000);
+  askSlow([question(-1), question(-2)]);
+  askSlow([question(-3)]);
+  const spawn = t.mock.method(child, 'spawnSync');
+  syncBuiltinESMExports();
+  try {
+    askSlow([question(-1)]);
+    askSlow([question(-2)]);
+    assert.equal(spawn.mock.callCount(), 0);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+});
+
+/** A run whose execute rejects, tried once by the scheduler; its Effect must end within a second. */
+const broken = async (run: Partial<Run>, reject: () => void = () => {}) => {
+  const store = openStore(':memory:');
+  const execute = () => {
+    reject();
+    return Promise.reject(new Error('stop'));
+  };
+  const running: Run = { id: 'a', casePath: 'cases/a.yaml', title: 'Caz', status: 'running', queuedAt: '2026-12-16T10:00:00.000Z', ...run };
+  try {
+    return await Effect.runPromise(attempt(store, running, dir, { targets: [], execute }).pipe(Effect.timeout('1 second')));
+  } finally {
+    store.close();
+  }
+};
+
+test('a run that broke ends even when Rattle cannot tell how long it took', { skip }, async () => {
+  const digest = process.env.TP2_RATTLE_SHA;
+  try {
+    await assert.rejects(broken({}, () => { process.env.TP2_RATTLE_SHA = 'x'; }), /digestul din manifest/);
+  } finally {
+    if (digest === undefined) delete process.env.TP2_RATTLE_SHA;
+    else process.env.TP2_RATTLE_SHA = digest;
+  }
+});
+
+test('a run that broke without a readable start keeps its duration, as null in JSON', { skip }, async () => {
+  const run = await broken({ queuedAt: 'soon' });
+  assert.ok(Number.isNaN(run.durationMs));
+  assert.match(JSON.stringify(run), /"durationMs":null/);
+  assert.deepEqual([run.status, run.blocked, run.error], ['error', true, 'stop']);
 });

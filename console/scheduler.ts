@@ -7,11 +7,15 @@ import type * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import { redact, scanResults } from './result.ts';
 import { screenshotMeta, videos } from './screenshots.ts';
+import { askElapsed, askLoops } from './rattle.ts';
 import { execute, targets } from './runner.ts';
 import { releases } from './run-tags.ts';
 import type { Run, Store } from './store.ts';
 
 type Runner = { targets: string[]; execute: typeof execute };
+
+/** The milliseconds a run took until this end, NaN when its start cannot be read: JSON then keeps the field, as null. */
+export const elapsed = (run: Pick<Run, 'queuedAt' | 'startedAt'>, end: number): number => askElapsed(run, end) ?? Number.NaN;
 
 // An execute that threw leaves the target in an unknown state: the run ends blocked and is not retried.
 function failed(run: Run, error: unknown): Run {
@@ -21,19 +25,20 @@ function failed(run: Run, error: unknown): Run {
     status: 'error',
     blocked: true,
     endedAt: end.toISOString(),
-    durationMs: end.getTime() - Date.parse(run.startedAt ?? run.queuedAt),
+    durationMs: elapsed(run, end.getTime()),
     error: redact(error instanceof Error ? error.message : String(error)),
   };
 }
 
 // The finished run, or the failed one. A run cancelled from the console is aborted and ends through its own cleanup. On
 // shutdown, aborts the run and waits for that cleanup; it stays running in the store and main.ts marks it interrupted.
-const attempt = (store: Store, run: Run, dir: string, runner: Runner) =>
+// failed() asks Rattle, which may throw: inside the Effect that ends the attempt with the error instead of never ending it.
+export const attempt = (store: Store, run: Run, dir: string, runner: Runner) =>
   Effect.callback<Run>((resume) => {
     const controller = new AbortController();
     const watch = setInterval(() => { if (store.get(run.id)?.cancelled) controller.abort(); }, 500);
     const pending = Promise.resolve().then(() => runner.execute(run, dir, controller.signal)).finally(() => clearInterval(watch));
-    pending.then((done) => resume(Effect.succeed(done)), (error) => resume(Effect.succeed(failed(run, error))));
+    pending.then((done) => resume(Effect.succeed(done)), (error) => resume(Effect.sync(() => failed(run, error))));
     return Effect.promise(() => {
       controller.abort();
       return pending.then(() => undefined, () => undefined);
@@ -51,7 +56,7 @@ const backfill = (store: Store, roots: string[], every: Duration.Input) =>
     const batch = store.unindexedTerminalRuns(20);
     // Do filesystem work before acquiring the SQLite write lock, then commit the whole batch once.
     store.setMediaBatch(batch.map(run => [run.id, runMedia(roots, run)]));
-    yield* Effect.sleep(batch.length === 20 ? 0 : every);
+    yield* Effect.sleep(askLoops({ indexed: batch.length, targets: 0 }).behind ? 0 : every);
   });
 
 const nextRun = (store: Store, dir: string, roots: string[], runner: Runner, target: string, every: Duration.Input) =>
@@ -116,4 +121,4 @@ const stamped: typeof execute = async (...args) => {
 };
 
 export const startScheduler = (store: Store, dir: string): Effect.Effect<never, never, never> =>
-  scheduler(store, dir, { targets: targets.length ? [...targets, LOCAL] : [], execute: stamped }, resolve('midscene_run'), '2 seconds');
+  scheduler(store, dir, { targets: askLoops({ indexed: 0, targets: targets.length }).local ? [...targets, LOCAL] : [], execute: stamped }, resolve('midscene_run'), '2 seconds');
