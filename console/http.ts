@@ -19,11 +19,14 @@ import * as HttpServerResponse from 'effect/http/HttpServerResponse';
 import * as UrlParams from 'effect/http/UrlParams';
 import { automationResponse, automationToken, correctionToken } from './automation-api.ts';
 import { isArchived, primeCases } from './categories.ts';
-import { eligibleModels, executionModel, isReviewModel, primeModels } from './models.ts';
-import { CASE_PATH, playwrightSpec } from './playwright-plan.ts';
-import { askCases, askFormCorrection, askLaunches, askMark, askMove, askSender } from './rattle.ts';
+import { offeredModels, REVIEW_MODELS } from './models.ts';
+import { playwrightSpec } from './playwright-plan.ts';
+import {
+  askArchiveKey, askBatch, askCancelled, askCaseRule, askEntries, askExport, askFormCorrection, askLaunchForm, askLot, askMark, askMove, askRerun,
+  askReviewForm, askSender, askSettings, askUnblockForm, type CaseFlaw, type LaunchEntry, type SavedFlaw,
+} from './rattle.ts';
 import { openScreenshot, openVideo, runArtifacts, videos } from './screenshots.ts';
-import { isEval, nextStage, openStore, primeStageModels, runsByCase, scenarioState, scenarioStates, stageModel, type Placement, type Run, type Store } from './store.ts';
+import { isEval, openStore, runsByCase, type Run, type Store } from './store.ts';
 import { css } from './style.ts';
 import { areas, releases } from './run-tags.ts';
 import { kindOf, render, renderRerun, script, tabHref, TEST_URL, type View } from './views.ts';
@@ -318,7 +321,7 @@ const showRerun = Effect.gen(function* () {
   const { id = '' } = yield* HttpRouter.params;
   const run = state.store.get(id);
   if (!run) return HttpServerResponse.text('Rulare inexistentă', { status: 404 });
-  if (!state.targets.length || run.status === 'queued' || run.status === 'running') {
+  if (!askRerun(state.targets.length, run.status)) {
     return HttpServerResponse.text('Reluarea nu este disponibilă', { status: 409 });
   }
   const fragment = renderRerun({
@@ -332,7 +335,6 @@ const showRerun = Effect.gen(function* () {
 // A form is under a hundred bytes per case; 256 KiB fits a selection of ~1000 cases and keeps a client from making the
 // console buffer an unbounded body.
 const MAX_BODY_BYTES = 256 * 1024;
-const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 type Case = View['cases'][number];
 
 // The checks of every console form after the guard's Host and Origin: urlencoded, size, csrf (or the token passed). A
@@ -355,30 +357,71 @@ const readForm = Effect.fnUntraced(function* (request: HttpServerRequest.HttpSer
   return { all, one, names: form.params.map(([name]) => name) };
 });
 
-const SUBMIT_FIELDS = new Set(['csrf', 'requestId', 'casePath', 'model', 'target', 'parentId', 'verifyDb', 'engine', 'playwrightAll', 'mode']);
-const MODES = ['large', 'small', 'full', 'playwright'];
+// Why a form or its cases are refused is Rattle's to say: rattle/rules/04-admit. Here are the words for it.
+type Refusal = readonly [message: string, status: number];
 
-const inactive = (entry: Case, useless: Set<string>, groups: Map<string, Placement>) =>
-  useless.has(entry.path) ? `${entry.path} este marcat inutil.`
-  : isArchived({ ...entry, placement: groups.get(entry.path) ?? entry.placement }) ? `${entry.path} este în Arhivă.`
-  : undefined;
+const FORM_REFUSALS: Record<NonNullable<ReturnType<typeof askLaunchForm>['flaw']>, Refusal> = {
+  // The disabled form in views.ts is not a guard: with no target no run could ever start, Auto included.
+  'no-target': ['Nu există nicio țintă de execuție, deci consola nu pornește rulări.', 409],
+  fields: ['Cererea are un câmp necunoscut.', 400],
+  request: ['Lipsește requestId. Reîncarcă pagina.', 400],
+  model: ['Model necunoscut', 400],
+  target: ['Țintă necunoscută', 400],
+  checks: ['verifyDb acceptă doar true sau false, o singură dată', 400],
+  program: ['Modul se alege doar din pagina consolei.', 403],
+  mode: ['mode acceptă doar large, small, full sau playwright, o singură dată', 400],
+  mixed: ['Un mod nu se amestecă cu engine, playwrightAll sau o reluare.', 400],
+  'mode-model': ['Un mod alege singur modelul: model=auto.', 400],
+  'mode-target': ['full și playwright rulează doar pe app-test, cu verifyDb=true.', 400],
+  engine: ['engine acceptă doar playwright, o singură dată', 400],
+  every: ['playwrightAll=1 cere engine=playwright și ține locul cazurilor; nu se amestecă cu casePath sau cu o reluare.', 400],
+  playwright: ['Playwright rulează fără model (model=auto) și doar pe app-test.', 400],
+};
 
-// The question scenarioStates asks, so a primed answer comes from memory.
-const e2eReady = ({ path, hash, playwright }: Case, history: readonly Run[]) =>
-  askCases([{ path, hash, playwright, runs: runsByCase(history).get(path) ?? [] }])[0].e2eReady;
+const UNKNOWN_CASE: Refusal = ['Caz necunoscut sau invalid', 400];
+const NONE_READY: Refusal = ['Niciun test Playwright nu e gata pe versiunea curentă a cazului.', 409];
+const caseRefusal = (flaw: CaseFlaw, path: string): Refusal => ({
+  unknown: UNKNOWN_CASE,
+  skipped: NONE_READY,
+  local: ['Scenariile locale active rulează cu Playwright, fără model, cu baza izolată.', 409],
+  'not-staged': [`${path} nu e un scenariu de calificare din rădăcina cases/.`, 409],
+  useless: [`${path} este marcat inutil.`, 409],
+  archived: [`${path} este în Arhivă.`, 409],
+  visual: [`${path} este vizual: rulează doar cu Midscene.`, 409],
+  'no-plan': [`${path} nu are test Playwright.`, 409],
+  'too-early': [`${path} trece întâi etapele Midscene mare și mică pe versiunea curentă.`, 409],
+  'other-model': ['Modelul ales nu e modelul din setările cazurilor. Reîncarcă pagina.', 400],
+  unavailable: [`Modelul pentru ${path} nu este disponibil. Modifică setările cazului.`, 409],
+  'needs-large': [`${path} trece întâi etapa mare pe versiunea curentă.`, 409],
+} satisfies Record<CaseFlaw, Refusal>)[flaw];
 
-// Why the case may not run or export as Playwright now, or undefined: only a deterministic case, active and outside the
-// archive, whose Midscene stages passed on its current version. The caller has checked that the catalog has it valid.
-const playwrightRefusal = (entry: Case, history: readonly Run[], useless: Set<string>, groups: Map<string, Placement>) =>
-  entry.playwright === false ? `${entry.path} este vizual: rulează doar cu Midscene.`
-  : entry.playwright !== true ? `${entry.path} nu are test Playwright.`
-  : inactive(entry, useless, groups) ?? (e2eReady(entry, history) ? undefined
-  : `${entry.path} trece întâi etapele Midscene mare și mică pe versiunea curentă.`);
+const LOT_REFUSALS: Record<Exclude<ReturnType<typeof askLot>['flaw'], 'case' | undefined>, Refusal> = {
+  'none-ready': NONE_READY,
+  'no-cases': UNKNOWN_CASE,
+  parents: ['Rularea de reluat e ambiguă', 400],
+  'no-parent': ['Rularea de reluat nu există', 404],
+  'other-case': ['O reluare rulează doar cazul rulării ei', 400],
+  engine: ['O rulare Playwright se reia tot cu Playwright.', 400],
+  checks: ['Playwright verifică mereu baza de date: verifyDb=true.', 400],
+};
 
-// An explicit mode runs only an active root case the catalog stages (playwright true or false).
-const modeRefusal = (entry: Case, useless: Set<string>, groups: Map<string, Placement>) =>
-  entry.playwright === undefined || !CASE_PATH.test(entry.path) ? `${entry.path} nu e un scenariu de calificare din rădăcina cases/.`
-  : inactive(entry, useless, groups);
+// The cases as the launch rules read them, with their saved marks, places and models. One the catalog lacks, or has with
+// an error, is unknown.
+function launchEntries(state: ConsoleState['Service'], paths: readonly string[], catalog: ReadonlyMap<string, Case>): LaunchEntry[] {
+  const { store } = state;
+  const [useless, groups, own, global] = [store.useless(), store.groups(), store.caseModels(), store.defaultModel()];
+  const placed = (entry: Case) => ({ ...entry, placement: groups.get(entry.path) ?? entry.placement });
+  const known = (path: string) => { const entry = catalog.get(path); return entry?.error === undefined ? entry : undefined; };
+  primeCases(paths.flatMap((path) => { const entry = known(path); return entry ? [placed(entry)] : []; }));
+  return paths.map((path) => {
+    const entry = known(path);
+    if (!entry) return { path, hash: '', known: false, useless: false, archived: false };
+    return {
+      path, hash: entry.hash, playwright: entry.playwright, known: true, useless: useless.has(path), archived: isArchived(placed(entry)),
+      global, own: own.get(path),
+    };
+  });
+}
 
 // POST /runs and POST /runs/:id/rerun: csrf, requestId, casePath (repeated), model, target ('' = Auto), parentId,
 // verifyDb (true|false, once; absent: the parent's on a rerun, else true; browser runs only, evaluations get none).
@@ -399,157 +442,72 @@ const submit = Effect.gen(function* () {
   const form = yield* readForm(request, '/runs', mcp ? automationToken(state) : undefined);
   if (HttpServerResponse.isHttpServerResponse(form)) return form;
   const { all, one, names } = form;
-  // The disabled form in views.ts is not a guard: with no target no run could ever start, Auto included.
-  if (!state.targets.length) return yield* list(request, 'Nu există nicio țintă de execuție, deci consola nu pornește rulări.', 409);
-  if (names.some((name) => !SUBMIT_FIELDS.has(name))) return yield* list(request, 'Cererea are un câmp necunoscut.', 400);
-  const requestId = one('requestId');
-  const model = one('model');
-  const target = one('target');
-  const verifyDb = one('verifyDb');
-  const mode = one('mode');
-  // The run keeps large, small or full; mode=playwright is a plain engine=playwright run.
-  const runMode = mode === 'full' || mode === 'large' || mode === 'small' ? mode : undefined;
-  const playwright = one('engine') === 'playwright' || mode === 'playwright';
-  const everyPlaywright = all('playwrightAll').length > 0;
-  if (!requestId || !REQUEST_ID.test(requestId)) return yield* list(request, 'Lipsește requestId. Reîncarcă pagina.', 400);
-  if (!model || (model !== 'auto' && !state.models.includes(model))) return yield* list(request, 'Model necunoscut', 400);
-  if (target === undefined || (target !== '' && !state.targets.includes(target))) return yield* list(request, 'Țintă necunoscută', 400);
-  if (all('verifyDb').length && verifyDb !== 'true' && verifyDb !== 'false') return yield* list(request, 'verifyDb acceptă doar true sau false, o singură dată', 400);
-  if (all('mode').length) {
-    if (fromAdapter(request)) return yield* list(request, 'Modul se alege doar din pagina consolei.', 403);
-    if (!mode || !MODES.includes(mode)) return yield* list(request, 'mode acceptă doar large, small, full sau playwright, o singură dată', 400);
-    if (all('engine').length || all('parentId').length || everyPlaywright || rerunOf !== undefined) {
-      return yield* list(request, 'Un mod nu se amestecă cu engine, playwrightAll sau o reluare.', 400);
-    }
-    if (model !== 'auto') return yield* list(request, 'Un mod alege singur modelul: model=auto.', 400);
-    if ((mode === 'full' || mode === 'playwright') && (target !== TEST_URL || verifyDb !== 'true')) {
-      return yield* list(request, 'full și playwright rulează doar pe app-test, cu verifyDb=true.', 400);
-    }
-  }
-  if (all('engine').length && one('engine') !== 'playwright') return yield* list(request, 'engine acceptă doar playwright, o singură dată', 400);
-  if (everyPlaywright && (one('playwrightAll') !== '1' || !playwright || all('casePath').length || all('parentId').length || rerunOf !== undefined)) {
-    return yield* list(request, 'playwrightAll=1 cere engine=playwright și ține locul cazurilor; nu se amestecă cu casePath sau cu o reluare.', 400);
-  }
-  if (playwright && (model !== 'auto' || target !== TEST_URL)) return yield* list(request, 'Playwright rulează fără model (model=auto) și doar pe app-test.', 400);
-  // This batch's own runs stay out of the stages: a resent form computes what the first send did, never the next stage.
-  const history = state.store.qualificationRuns().filter((run) => run.batchId !== requestId);
-  const useless = state.store.useless();
-  const groups = state.store.groups();
-  const catalog = new Map(state.cases().map((entry) => [entry.path, entry]));
-  // One call for every case this request may ask about; the single questions below then answer from memory.
-  const named = new Set(all('casePath'));
-  scenarioStates([...catalog.values()].filter((entry) => entry.playwright !== undefined && (everyPlaywright || named.has(entry.path))), history);
-  // Every ready case skips one whose Playwright run, a full chain's included, is active on this version: else the busy
-  // check below would refuse the whole batch for one case.
-  const pending = (entry: Case) => history.some((run) => run.engine === 'playwright' && run.casePath === entry.path &&
-    run.hash === entry.hash && (run.status === 'queued' || run.status === 'running'));
-  const cases = everyPlaywright
-    ? state.cases().filter((entry) => !isInvitation(entry.path) && entry.error === undefined && !playwrightRefusal(entry, history, useless, groups) && !pending(entry))
-    : [...new Set(all('casePath'))].map((path) => catalog.get(path));
-  if (everyPlaywright && cases.length === 0) return yield* list(request, 'Niciun test Playwright nu e gata pe versiunea curentă a cazului.', 409);
-  if (cases.length === 0 || !cases.every((entry): entry is Case => entry !== undefined && entry.error === undefined)) return yield* list(request, 'Caz necunoscut sau invalid', 400);
-  const local = cases.filter(entry => isInvitation(entry.path));
-  if (local.length && (model !== 'auto' || verifyDb === 'false' || runMode || local.some(entry => inactive(entry, useless, groups)))) {
-    return yield* list(request, 'Scenariile locale active rulează cu Playwright, fără model, cu baza izolată.', 409);
-  }
-  const refusal = (mode ? cases.filter(entry => !isInvitation(entry.path)).map((entry) => modeRefusal(entry, useless, groups)).find(Boolean) : undefined)
-    ?? (playwright ? cases.filter(entry => !isInvitation(entry.path)).map((entry) => playwrightRefusal(entry, history, useless, groups)).find(Boolean) : undefined);
-  if (refusal) return yield* list(request, refusal, 409);
-  const defaultModel = state.store.defaultModel();
-  const caseModels = state.store.caseModels();
-  const preferred = (entry: Case) => caseModels.get(entry.path) ?? defaultModel;
-  // A case without a Midscene stage (playwright absent, or a Playwright run) keeps the model rules it had before stages.
-  const stages = cases.map((entry) => playwright || entry.playwright === undefined ? undefined
-    : runMode === undefined ? nextStage(scenarioState(entry, history)) : runMode === 'small' ? 'small' : 'large');
-  const placed = (entry: Case) => ({ ...entry, placement: groups.get(entry.path) ?? entry.placement });
-  primeStageModels(state.models, cases.flatMap((entry) => [{ preferred: preferred(entry), entry: placed(entry) }, { preferred: preferred(entry) }]));
-  primeModels(cases.map(({ path }) => ({ path, own: caseModels.get(path) })), state.models, defaultModel);
-  const models = cases.map((entry, index) => {
-    const stage = stages[index];
-    return stage ? stageModel(stage, state.models, preferred(entry), placed(entry))
-      : executionModel(entry.path, state.models, defaultModel, caseModels.get(entry.path));
+  const { flaw, way } = askLaunchForm({
+    names, requests: all('requestId'), models: all('model'), targets: all('target'), checks: all('verifyDb'), modes: all('mode'),
+    engines: all('engine'), everies: all('playwrightAll'), cases: all('casePath').length, parents: all('parentId').length,
+    rerun: rerunOf !== undefined, client: request.headers['x-midscene-client'], offered: state.models, known: state.targets, test: TEST_URL,
   });
-  const chains = runMode === 'full'
-    ? cases.map((entry) => ({ smallModel: stageModel('small', state.models, preferred(entry)), playwright: entry.playwright === true }))
-    : undefined;
-  if (!playwright) {
-    if (model !== 'auto' && models.some((resolved) => resolved !== model)) return yield* list(request, 'Modelul ales nu e modelul din setările cazurilor. Reîncarcă pagina.', 400);
-    // '' or an id the console no longer offers (cases/eval/ always names Haiku); full also needs its small model now.
-    const unavailable = cases.find((entry, index) => !isInvitation(entry.path) && (!state.models.includes(models[index]) || (chains && !state.models.includes(chains[index].smallModel))));
-    if (unavailable) return yield* list(request, `Modelul pentru ${unavailable.path} nu este disponibil. Modifică setările cazului.`, 409);
-  }
+  if (flaw) return yield* list(request, ...FORM_REFUSALS[flaw]);
+  // Rattle has refused a form without one of them.
+  const [requestId, model, target] = [one('requestId')!, one('model')!, one('target')!];
+  // This batch's own runs stay out of the stages: a resent form computes what the first send did, never the next stage.
+  const past = runsByCase(state.store.qualificationRuns().filter((run) => run.batchId !== requestId));
+  const catalog = new Map(state.cases().map((entry) => [entry.path, entry]));
+  const paths = way.every ? [...catalog.keys()] : [...new Set(all('casePath'))];
+  const models = offeredModels(state.models);
+  const answers = askEntries(launchEntries(state, paths, catalog).map((entry) => ({ way, model, entry, models, runs: past.get(entry.path) ?? [] })));
+  // Every ready case leaves out the others; a case that was named has to be ready.
+  const cases = paths.map((path, at) => ({ path, answer: answers[at] })).filter(({ answer }) => !way.every || !answer.flaw);
 
   const parentIds = all('parentId');
-  if (parentIds.length > 1 || (rerunOf !== undefined && parentIds.length === 1 && parentIds[0] !== rerunOf)) return yield* list(request, 'Rularea de reluat e ambiguă', 400);
   const parentId = rerunOf ?? parentIds[0];
-  let checkDb = verifyDb === undefined ? true : verifyDb === 'true';
-  if (parentId !== undefined) {
-    const parent = state.store.get(parentId);
-    if (!parent) return yield* list(request, 'Rularea de reluat nu există', 404);
-    if (cases.some((entry) => entry.path !== parent.casePath)) return yield* list(request, 'O reluare rulează doar cazul rulării ei', 400);
-    if (parent.engine === 'playwright' && !playwright && !isInvitation(parent.casePath)) return yield* list(request, 'O rulare Playwright se reia tot cu Playwright.', 400);
-    if (verifyDb === undefined) checkDb = parent.verifyDb !== false;
-  }
-  if (playwright && !checkDb) return yield* list(request, 'Playwright verifică mereu baza de date: verifyDb=true.', 400);
+  const parent = parentId === undefined ? undefined : state.store.get(parentId);
+  const lot = askLot({
+    way, cases: cases.map(({ path, answer }) => ({ path, flaw: answer.flaw })), parents: parentIds, rerun: rerunOf,
+    parent: parent && { path: parent.casePath, engine: parent.engine, verifyDb: parent.verifyDb },
+  });
+  if (lot.flaw === 'case') return yield* list(request, ...caseRefusal(cases[lot.at].answer.flaw!, cases[lot.at].path));
+  if (lot.flaw) return yield* list(request, ...LOT_REFUSALS[lot.flaw]);
 
   const queuedAt = new Date().toISOString();
-  const runs = cases.map(
-    (entry, index): Run => ({
-      id: runId(requestId, entry.path),
-      casePath: entry.path,
+  const runs = cases.map(({ path, answer }): Run => {
+    const entry = catalog.get(path)!;
+    return {
+      id: runId(requestId, path),
+      casePath: path,
       title: entry.title,
       status: 'queued',
       queuedAt,
-      ...(playwright || isInvitation(entry.path) ? { engine: 'playwright' as const } : { model: models[index] }),
-      ...(stages[index] ? { stage: stages[index] } : {}),
+      ...(answer.engine ? { engine: 'playwright' as const } : { model: answer.model }),
+      ...(answer.stage ? { stage: answer.stage } : {}),
       // The case as it is now, not as it was when the parent ran.
       hash: entry.hash,
       batchId: requestId,
-      ...(isInvitation(entry.path) ? { target: LOCAL } : target ? { target } : {}),
+      ...(isInvitation(path) ? { target: LOCAL } : target ? { target } : {}),
       ...(parentId ? { parentId } : {}),
-      ...(isEval(entry.path) ? {} : { verifyDb: checkDb }),
-      ...(runMode ? { mode: runMode } : {}),
-      ...(chains ? { chain: chains[index] } : {}),
-    }),
-  );
-  // Whether the small stage may start is the launch rule's answer; enqueue asks it again under its lock.
-  if (runMode === 'small') {
-    const past = runsByCase(history);
-    const early = askLaunches(runs.map((run) => ({ run, runs: past.get(run.casePath) ?? [] }))).findIndex(({ refusal, step }) => refusal === 'needs' && step === 'large');
-    if (early >= 0) return yield* list(request, `${runs[early].casePath} trece întâi etapa mare pe versiunea curentă.`, 409);
-  }
+      ...(isEval(path) ? {} : { verifyDb: lot.checks }),
+      // The run keeps large, small or full; mode=playwright is a plain engine=playwright run.
+      ...(way.mode && way.mode !== 'playwright' ? { mode: way.mode } : {}),
+      ...(way.mode === 'full' ? { chain: { smallModel: answer.small, playwright: entry.playwright === true } } : {}),
+    };
+  });
   // The same requestId with other choices (model, verifyDb, target, parent, cases, engine, stage, mode, chain) is another
-  // request under a used key: refuse it before queueing any of it. A run left on Auto gets its target when claimed, so Auto
-  // matches any stored target. A browser run stored before verifyDb existed checked the database: it counts as true. A staged
-  // or Playwright run also keys on the case version its stage was computed for. The runs a full chain added later to the
-  // batch (continuedFrom) are not the form's.
-  const sent = state.store.batch(requestId).filter((run) => run.continuedFrom === undefined);
-  const reused = sent.length > 0 && (sent.length !== runs.length || runs.some((run) => {
-    const stored = sent.find((other) => other.id === run.id);
-    return !stored || stored.model !== run.model || stored.parentId !== run.parentId || (run.target !== undefined && stored.target !== run.target) ||
-      (!isEval(run.casePath) && (stored.verifyDb ?? true) !== run.verifyDb) || stored.engine !== run.engine || stored.stage !== run.stage ||
-      ((run.engine ?? run.stage) !== undefined && stored.hash !== run.hash) || stored.mode !== run.mode ||
-      stored.chain?.smallModel !== run.chain?.smallModel || stored.chain?.playwright !== run.chain?.playwright;
-  }));
-  if (reused) return yield* list(request, 'Formularul a fost trimis deja cu alte alegeri. Reîncarcă pagina.', 409);
-  if (!sent.length) {
-    // A full chain, its continued runs included, runs alone on its case: nothing else starts while one of them is active.
-    const busy = runs.find((run) => history.some((other) => other.casePath === run.casePath &&
-      (other.status === 'queued' || other.status === 'running') && (run.mode === 'full' || other.mode === 'full')));
-    if (busy) return yield* list(request, `${busy.casePath} are deja o rulare în coadă sau în lucru, iar un lanț full nu se suprapune cu alta.`, 409);
-    // enqueue freezes these reviewers on each browser run; one that is no longer available stops the whole form here.
-    const rules = state.store.caseReviews();
-    const global = state.store.autoReviewModels();
-    const stale = runs.find((run) => !isInvitation(run.casePath) && !isEval(run.casePath) && !(rules.get(run.casePath) ?? global).every(isReviewModel));
-    if (stale) {
-      const at = rules.has(stale.casePath) ? '/settings?case=' + encodeURIComponent(stale.casePath) : '/settings';
-      return yield* list(request, 'Un model de verificare nu mai este disponibil. Alege din nou verificatorii.', 409, at);
-    }
-    state.store.enqueue(runs);
+  // request under a used key. enqueue freezes the reviewers on each browser run; one that is no longer available stops the
+  // whole form here.
+  const rules = state.store.caseReviews();
+  const { turn, at, page: next } = askBatch({
+    planned: runs.map((run) => ({ run, reviewers: rules.get(run.casePath), others: past.get(run.casePath) ?? [] })),
+    stored: state.store.batch(requestId), reviewers: state.store.autoReviewModels(), known: REVIEW_MODELS,
+  });
+  if (turn === 'other-choices') return yield* list(request, 'Formularul a fost trimis deja cu alte alegeri. Reîncarcă pagina.', 409);
+  if (turn === 'busy') return yield* list(request, `${runs[at].casePath} are deja o rulare în coadă sau în lucru, iar un lanț full nu se suprapune cu alta.`, 409);
+  if (turn === 'own-reviewer' || turn === 'shared-reviewer') {
+    const page = turn === 'own-reviewer' ? '/settings?case=' + encodeURIComponent(runs[at].casePath) : '/settings';
+    return yield* list(request, 'Un model de verificare nu mai este disponibil. Alege din nou verificatorii.', 409, page);
   }
-  // A full chain goes on past its first run: one case opens its scenario page, several the run list.
-  const back = runMode === 'full' ? (runs.length === 1 ? '/cases?case=' + encodeURIComponent(runs[0].casePath) : '/runs')
-    : runs.length === 1 ? `/runs/${runs[0].id}` : tabHref('/runs', runs.every(run => isEval(run.casePath)));
+  if (turn === 'queue') state.store.enqueue(runs);
+  const back = next === 'scenario' ? '/cases?case=' + encodeURIComponent(runs[0].casePath)
+    : next === 'run' ? `/runs/${runs[0].id}` : tabHref('/runs', next === 'evaluations');
   return HttpServerResponse.redirect(back, { status: 303 });
 });
 
@@ -558,11 +516,9 @@ const unblock = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const form = yield* readForm(request, '/runs');
   if (HttpServerResponse.isHttpServerResponse(form)) return form;
-  const target = form.one('target');
-  if (!target || (target !== LOCAL && !state.targets.includes(target))) return yield* list(request, 'Țintă necunoscută', 400);
-  const id = form.one('runId');
-  if (form.all('runId').length && !id) return yield* list(request, 'Rulare invalidă', 400);
-  state.store.unblock(target, id);
+  const flaw = askUnblockForm(form.all('target'), form.all('runId'), state.targets);
+  if (flaw) return yield* list(request, { target: 'Țintă necunoscută', run: 'Rulare invalidă' }[flaw], 400);
+  state.store.unblock(form.one('target')!, form.one('runId'));
   return HttpServerResponse.redirect('/runs', { status: 303 });
 });
 
@@ -573,9 +529,8 @@ const archive = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const form = yield* readForm(request, '/runs');
   if (HttpServerResponse.isHttpServerResponse(form)) return form;
-  const key = form.one('archiveKey');
-  if (!key || !/^[0-9a-f]{64}$/.test(key)) return yield* list(request, 'Cheie de arhivare lipsă sau invalidă. Reîncarcă pagina.', 400);
-  if (!state.store.archive(key)) return yield* list(request, 'Rulările terminate s-au schimbat între timp. Reîncarcă pagina și arhivează din nou.', 409);
+  if (!askArchiveKey(form.all('archiveKey'))) return yield* list(request, 'Cheie de arhivare lipsă sau invalidă. Reîncarcă pagina.', 400);
+  if (!state.store.archive(form.one('archiveKey')!)) return yield* list(request, 'Rulările terminate s-au schimbat între timp. Reîncarcă pagina și arhivează din nou.', 409);
   return HttpServerResponse.redirect('/runs?archive=1', { status: 303 });
 });
 
@@ -585,84 +540,65 @@ const cancel = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const form = yield* readForm(request, '/runs');
   if (HttpServerResponse.isHttpServerResponse(form)) return form;
-  const batch = form.one('batchId');
-  if (!batch) return yield* list(request, 'Lot lipsă sau invalid. Reîncarcă pagina.', 400);
-  if (!state.store.cancel(batch)) return yield* list(request, 'Lotul s-a terminat sau e deja anulat.', 409);
+  if (!askCancelled(form.all('batchId'))) return yield* list(request, 'Lot lipsă sau invalid. Reîncarcă pagina.', 400);
+  if (!state.store.cancel(form.one('batchId')!)) return yield* list(request, 'Lotul s-a terminat sau e deja anulat.', 409);
   return HttpServerResponse.redirect('/runs', { status: 303 });
 });
 
-const REVIEW_FIELDS = new Set(['csrf', 'runId', 'model', 'detail', 'archive']);
+const REVIEW_REFUSALS = {
+  fields: 'Cererea de verificare are un câmp necunoscut.', runs: 'Alege între 1 și 50 de rulări pentru verificare.',
+  'no-model': 'Alege cel puțin un model pentru verificare.', model: 'Model necunoscut. Alege un model din listă.',
+  flag: 'detail și archive acceptă doar valoarea 1, o singură dată', detail: 'Pe această pagină poți verifica doar rularea deschisă.',
+};
 
 // POST /runs/review: csrf, runId (repeated, 1-50), model (repeated, 1-3), detail=1 (from one run's page), archive=1.
 // Only records the request: no worker starts here, and the client sends no verdict, text or agent.
 const review = Effect.gen(function* () {
   const state = yield* ConsoleState;
   const request = yield* HttpServerRequest.HttpServerRequest;
-  const refuse = (message: string) => list(request, message, 400);
   const form = yield* readForm(request, '/runs');
   if (HttpServerResponse.isHttpServerResponse(form)) return form;
-  const { all, one, names } = form;
-  if (names.some((name) => !REVIEW_FIELDS.has(name))) return yield* refuse('Cererea de verificare are un câmp necunoscut.');
+  const { all, names } = form;
   const ids = [...new Set(all('runId'))];
   const models = [...new Set(all('model'))];
-  if (ids.length === 0 || ids.length > 50) return yield* refuse('Alege între 1 și 50 de rulări pentru verificare.');
-  if (models.length === 0) return yield* refuse('Alege cel puțin un model pentru verificare.');
-  if (!models.every(isReviewModel)) return yield* refuse('Model necunoscut. Alege un model din listă.');
-  if (['detail', 'archive'].some((name) => all(name).length > 0 && one(name) !== '1')) return yield* refuse('detail și archive acceptă doar valoarea 1, o singură dată');
-  const detail = one('detail') === '1';
-  if (detail && ids.length !== 1) return yield* refuse('Pe această pagină poți verifica doar rularea deschisă.');
+  const { flaw, page: next } = askReviewForm({ names, runs: ids.length, models, details: all('detail'), archives: all('archive'), known: REVIEW_MODELS });
+  if (flaw) return yield* list(request, REVIEW_REFUSALS[flaw], 400);
   if (!state.store.requestReviews(ids, models)) {
     return yield* list(request, 'Nicio verificare nouă. Alege teste în browser deja încheiate și modele care nu le-au verificat încă.', 409);
   }
-  const back = detail ? `/runs/${encodeURIComponent(ids[0])}` : one('archive') ? '/runs?archive=1' : '/runs';
+  const back = { run: `/runs/${encodeURIComponent(ids[0])}`, archive: '/runs?archive=1', list: '/runs' }[next];
   return HttpServerResponse.redirect(back, { status: 303 });
 });
 
-// Settings change only from the console page: a request from the MCP adapter, which names itself in this header, is refused.
-const fromAdapter = (request: HttpServerRequest.HttpServerRequest) => request.headers['x-midscene-client'] !== undefined;
+// Settings change only from the console page: a request that names its program in this header, as the MCP adapter does, is refused.
+const isPage = (request: HttpServerRequest.HttpServerRequest) => askSender(request.headers['x-midscene-client']) === 'page';
 const ADAPTER_REFUSED = 'Setările se schimbă doar din pagina consolei.';
 
-// Mode on sends 1..N distinct available reviewers; any other mode sends none.
-const reviewersError = (mode: string, models: readonly string[]) =>
-  mode !== 'on' ? (models.length ? 'Verificatorii se aleg doar cu ON.' : undefined)
-  : models.length === 0 ? 'ON cere cel puțin un verificator.'
-  : new Set(models).size !== models.length ? 'Model trimis de două ori.'
-  : !models.every(isReviewModel) ? 'Model necunoscut. Alege un model din listă.'
-  : undefined;
-
-const SETTINGS_FIELDS = new Set(['csrf', 'intent', 'runModel', 'mode', 'model']);
+const SAVED_REFUSALS: Record<SavedFlaw, string> = {
+  fields: 'Setările au un câmp necunoscut sau trimis de două ori.', intent: 'Setare necunoscută.', mode: 'Alege ON sau OFF.',
+  'not-on': 'Verificatorii se aleg doar cu ON.', 'no-reviewer': 'ON cere cel puțin un verificator.', twice: 'Model trimis de două ori.',
+  reviewer: 'Model necunoscut. Alege un model din listă.', 'run-model': 'Modelul global trebuie să poată rula testele în browser.',
+  back: 'Pagina de întoarcere nu e din consolă.', 'no-case': 'Alege un test în browser.', local: 'Scenariile locale rulează fără model.',
+  evaluation: 'Evaluările rulează doar cu modelul lor, fără verificare.', 'unknown-case': 'Test inexistent sau invalid.',
+};
+const savedForm = ({ models }: ConsoleState['Service'], all: (name: string) => readonly string[], names: readonly string[]) => ({
+  names, intents: all('intent'), runModels: all('runModel'), modes: all('mode'), models: all('model'), known: REVIEW_MODELS, offered: offeredModels(models),
+});
 
 // POST /settings: csrf, intent=auto-review, runModel ('' = automatic, absent keeps the saved one), mode=on|off (absent:
 // on when a model is sent), model (repeated, the reviewers of on). Run model and reviewers are saved together.
 const settings = Effect.gen(function* () {
   const state = yield* ConsoleState;
   const request = yield* HttpServerRequest.HttpServerRequest;
-  if (fromAdapter(request)) return yield* list(request, ADAPTER_REFUSED, 403, '/settings');
-  const refuse = (message: string) => list(request, message, 400, '/settings');
+  if (!isPage(request)) return yield* list(request, ADAPTER_REFUSED, 403, '/settings');
   const form = yield* readForm(request, '/settings');
   if (HttpServerResponse.isHttpServerResponse(form)) return form;
-  const { all, one, names } = form;
-  if (names.some((name) => !SETTINGS_FIELDS.has(name)) || ['intent', 'runModel', 'mode'].some((name) => all(name).length > 1)) {
-    return yield* refuse('Setările au un câmp necunoscut sau trimis de două ori.');
-  }
-  if (one('intent') !== 'auto-review') return yield* refuse('Setare necunoscută.');
-  const models = all('model');
-  const mode = one('mode') ?? (models.length ? 'on' : 'off');
-  if (mode !== 'on' && mode !== 'off') return yield* refuse('Alege ON sau OFF.');
-  const wrong = reviewersError(mode, models);
-  if (wrong) return yield* refuse(wrong);
-  // The global model reaches every browser case without its own: it must run the native ones (any path outside
-  // cases/e2e/ and cases/eval/ gets their list); cases/e2e/ may refuse it.
-  const runModel = one('runModel');
-  if (runModel && !eligibleModels('cases/', state.models).includes(runModel)) return yield* refuse('Modelul global trebuie să poată rula testele în browser.');
-  state.store.setDefaults(runModel === undefined ? state.store.defaultModel() : runModel || undefined, mode === 'on' ? models : []);
+  const { flaw, reviewers, runModel } = askSettings(savedForm(state, form.all, form.names));
+  if (flaw) return yield* list(request, SAVED_REFUSALS[flaw], 400, '/settings');
+  const model = { keep: state.store.defaultModel(), clear: undefined, set: form.one('runModel') }[runModel];
+  state.store.setDefaults(model, reviewers === 'on' ? form.all('model') : []);
   return HttpServerResponse.redirect('/settings?saved=1', { status: 303 });
 });
-
-const CASE_FIELDS = new Set(['csrf', 'intent', 'casePath', 'runModel', 'mode', 'model', 'back']);
-const CASE_MODES = ['on', 'off', 'inherit', 'keep'];
-// A page of the cases list; never another path or origin.
-const BACK = /^\/cases(?:\?[!-~]*)?$/;
 
 // POST /settings/case-review: csrf, intent=case-review, casePath (repeated), runModel (absent keeps each case's, ''
 // inherits the global one, an id requires it), mode=on|off|inherit|keep (keep: each case's reviewers stay), model
@@ -671,39 +607,28 @@ const BACK = /^\/cases(?:\?[!-~]*)?$/;
 const caseReview = Effect.gen(function* () {
   const state = yield* ConsoleState;
   const request = yield* HttpServerRequest.HttpServerRequest;
-  if (fromAdapter(request)) return yield* list(request, ADAPTER_REFUSED, 403, '/settings');
+  if (!isPage(request)) return yield* list(request, ADAPTER_REFUSED, 403, '/settings');
   const form = yield* readForm(request, '/settings');
   if (HttpServerResponse.isHttpServerResponse(form)) return form;
   const { all, one, names } = form;
   const paths = [...new Set(all('casePath'))];
-  const at = paths.length === 1 ? '/settings?case=' + encodeURIComponent(paths[0]) : '/settings';
-  const refuse = (message: string) => list(request, message, 400, at);
-  if (names.some((name) => !CASE_FIELDS.has(name)) || ['intent', 'runModel', 'mode', 'back'].some((name) => all(name).length > 1) ||
-      one('intent') !== 'case-review') return yield* refuse('Regulă invalidă.');
-  const mode = one('mode') ?? '';
-  if (!CASE_MODES.includes(mode)) return yield* refuse('Alege ON, OFF, moștenit sau păstrat.');
-  const models = all('model');
-  const wrong = reviewersError(mode, models);
-  if (wrong) return yield* refuse(wrong);
-  const back = one('back');
-  if (back !== undefined && !BACK.test(back)) return yield* refuse('Pagina de întoarcere nu e din consolă.');
-  if (paths.length === 0) return yield* refuse('Alege un test în browser.');
-  const runModel = one('runModel');
+  const page = paths.length === 1 ? '/settings?case=' + encodeURIComponent(paths[0]) : '/settings';
   const valid = new Set(state.cases().filter((entry) => !entry.error).map((entry) => entry.path));
   const saved = new Set([...state.store.caseModels().keys(), ...state.store.caseReviews().keys()]);
-  const reset = !runModel && (mode === 'inherit' || mode === 'keep');
-  for (const path of paths) {
-    if (isInvitation(path)) return yield* refuse('Scenariile locale rulează fără model.');
-    if (isEval(path)) return yield* refuse('Evaluările rulează doar cu modelul lor, fără verificare.');
-    if (!valid.has(path) && !(reset && saved.has(path))) return yield* refuse('Test inexistent sau invalid.');
-    if (runModel && !eligibleModels(path, state.models).includes(runModel)) return yield* refuse(`Modelul ${runModel} nu poate rula ${path}.`);
+  const { flaw, at, reviewers, runModel, page: next } = askCaseRule({
+    ...savedForm(state, all, names), backs: all('back'), cases: paths.map((path) => ({ path, valid: valid.has(path), saved: saved.has(path) })),
+  });
+  if (flaw) {
+    const own: Partial<Record<SavedFlaw, string>> = {
+      fields: 'Regulă invalidă.', mode: 'Alege ON, OFF, moștenit sau păstrat.', 'run-model': `Modelul ${one('runModel')} nu poate rula ${paths[at]}.`,
+    };
+    return yield* list(request, own[flaw] ?? SAVED_REFUSALS[flaw], 400, page);
   }
   state.store.setPolicies(paths, {
-    runModel: runModel === undefined ? undefined : runModel || null,
-    reviews: mode === 'on' ? models : mode === 'off' ? [] : mode === 'inherit' ? null : undefined,
+    runModel: { keep: undefined, clear: null, set: one('runModel') }[runModel],
+    reviews: { keep: undefined, inherit: null, off: [], on: all('model') }[reviewers],
   });
-  const done = paths.length === 1 && valid.has(paths[0]) ? at + '&saved=1' : '/settings?saved=1';
-  return HttpServerResponse.redirect(back ?? done, { status: 303 });
+  return HttpServerResponse.redirect({ sent: one('back')!, case: page + '&saved=1', settings: '/settings?saved=1' }[next], { status: 303 });
 });
 
 // GET /automation: the read API of the local MCP adapter. Without its header the path answers like an unknown one.
@@ -786,10 +711,11 @@ const exportPlaywright = Effect.gen(function* () {
   const state = yield* ConsoleState;
   const request = yield* HttpServerRequest.HttpServerRequest;
   const path = urlOf(request).searchParams.get('case') ?? '';
-  const entry = state.cases().find((candidate) => candidate.path === path && candidate.error === undefined);
-  if (!entry) return yield* list(request, 'Caz necunoscut sau invalid', 404, '/cases');
-  const refusal = playwrightRefusal(entry, state.store.qualificationRuns(), state.store.useless(), state.store.groups());
-  if (refusal) return yield* list(request, refusal, 409, '/cases');
+  const catalog = new Map(state.cases().map((entry) => [entry.path, entry]));
+  const [entry] = launchEntries(state, [path], catalog);
+  const flaw = askExport(entry, runsByCase(state.store.qualificationRuns()).get(path) ?? []);
+  if (flaw === 'unknown') return yield* list(request, UNKNOWN_CASE[0], 404, '/cases');
+  if (flaw) return yield* list(request, ...caseRefusal(flaw, path), '/cases');
   const file = basename(path).replace(/\.ya?ml$/, '').replace(/[^\w.-]/g, '_') + '.spec.ts';
   return HttpServerResponse.text(playwrightSpec(path, entry.hash), {
     contentType: 'text/plain; charset=utf-8',

@@ -102,8 +102,9 @@ export async function discoverModels(): Promise<string[]> {
   }
 }
 
-const offer = (path: string, models: readonly string[], global?: string, own?: string): Offer =>
-  ({ path, global, own, models: models.map((id) => ({ id, claude: hasImages(id), routed: ROUTES.has(id) })) });
+/** The models as the rules read them. */
+export const offeredModels = (models: readonly string[]): Offer['models'] => models.map((id) => ({ id, claude: hasImages(id), routed: ROUTES.has(id) }));
+const offer = (path: string, models: readonly string[], global?: string, own?: string): Offer => ({ path, global, own, models: offeredModels(models) });
 
 /** The offered models the case at path may run with, in order. 'cases/' is the settings page's global model. */
 export const eligibleModels = (path: string, models: readonly string[]): string[] => [...askOffers([offer(path, models)])[0].eligible];

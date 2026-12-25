@@ -211,11 +211,12 @@ export type Offer = {
   global?: string;
   own?: string;
 };
+const offeredRecord = (to: Request) => ({ id, claude, routed }: Offer['models'][number]) => { to.word(id); to.flag(claude); to.flag(routed); };
 const offer: Rule<Offer, { eligible: string[]; model: string }> = {
   op: 2,
   write: (to, { path, global, own, models }) => {
     to.word(path); to.maybe(global, to.word); to.maybe(own, to.word);
-    to.list(models, ({ id, claude, routed }) => { to.word(id); to.flag(claude); to.flag(routed); });
+    to.list(models, offeredRecord(to));
   },
   read: (reply, { models }) => ({ eligible: models.filter(() => reply.flag()).map(({ id }) => id), model: reply.word() }),
 };
@@ -974,3 +975,300 @@ const markRule: Rule<MarkQuestion, { mark?: 'useless' | 'active'; back: 'run' | 
 };
 /** The state a case gets, absent when the form is refused, and the page to go back to. */
 export const askMark = (input: MarkQuestion) => ask(markRule, [input])[0];
+
+// ---- The forms and the MCP client: rattle/rules/04-admit. The records are in the specs/Read.antt of tp2_admit_wire,
+// tp2_actions_wire and tp2_select_wire. A field of a form comes with all the values it was sent with, so the rule sees one sent twice.
+
+type Values = readonly string[];
+
+const LAUNCH_FLAWS = [undefined, 'no-target', 'fields', 'request', 'model', 'target', 'checks', 'program', 'mode', 'mixed', 'mode-model', 'mode-target',
+  'engine', 'every', 'playwright'] as const;
+const WAY_MODES = [undefined, ...MODES] as const;
+export type LaunchForm = Record<'names' | 'requests' | 'models' | 'targets' | 'checks' | 'modes' | 'engines' | 'everies', Values> & {
+  /** How many casePath and parentId fields the form has. */
+  cases: number;
+  parents: number;
+  rerun: boolean;
+  /** The header with which a program names itself. */
+  client?: string;
+  offered: Values;
+  known: Values;
+  test: string;
+};
+/** How the cases of an accepted form run; every: all the ready ones. */
+export type Way = { playwright: boolean; every: boolean; mode?: (typeof MODES)[number]; verifyDb?: boolean };
+const launchForm: Rule<LaunchForm, { flaw: (typeof LAUNCH_FLAWS)[number]; way: Way }> = {
+  op: 59,
+  write: (to, it) => {
+    [it.names, it.requests, it.models, it.targets, it.checks, it.modes, it.engines, it.everies].forEach(words(to));
+    to.u64(it.cases); to.u64(it.parents); to.flag(it.rerun); to.maybe(it.client, to.word); words(to)(it.offered); words(to)(it.known); to.word(it.test);
+  },
+  read: (reply) => ({
+    flaw: reply.oneOf(LAUNCH_FLAWS),
+    way: { playwright: reply.flag(), every: reply.flag(), mode: reply.oneOf(WAY_MODES), verifyDb: reply.maybe(reply.flag) },
+  }),
+};
+export const askLaunchForm = (input: LaunchForm) => ask(launchForm, [input])[0];
+const wayRecord = (to: Request) => ({ playwright, every, mode, verifyDb }: Way) => {
+  to.flag(playwright); to.flag(every); to.u8(WAY_MODES.indexOf(mode)); to.maybe(verifyDb, to.flag);
+};
+
+const CASE_FLAWS = [undefined, 'unknown', 'skipped', 'local', 'not-staged', 'useless', 'archived', 'visual', 'no-plan', 'too-early', 'other-model',
+  'unavailable', 'needs-large'] as const;
+export type CaseFlaw = Exclude<(typeof CASE_FLAWS)[number], undefined>;
+export type LaunchEntry = {
+  path: string;
+  hash: string;
+  playwright?: boolean;
+  /** In the catalog, with a valid YAML. */
+  known: boolean;
+  useless: boolean;
+  archived: boolean;
+  /** The settings model and the case's own. */
+  global?: string;
+  own?: string;
+};
+const entryRecord = (to: Request) => (it: LaunchEntry) => {
+  to.word(it.path); to.word(it.hash); to.maybe(it.playwright, to.flag); to.flag(it.known); to.flag(it.useless); to.flag(it.archived);
+  to.maybe(it.global, to.word); to.maybe(it.own, to.word);
+};
+export type EntryQuestion = {
+  way: Way;
+  /** auto, or the model every case must already have. */
+  model: string;
+  entry: LaunchEntry;
+  models: Offer['models'];
+  /** The case's own, newest first, without those of this request. */
+  runs: readonly Run[];
+};
+/** engine: it runs without a model; small: the model of the small stage. A model is '' when none is available. */
+export type EntryAnswer = { flaw?: CaseFlaw; engine: boolean; stage?: Stage; model: string; small: string };
+const launchEntry: Rule<EntryQuestion, EntryAnswer> = {
+  op: 60,
+  write: (to, { way, model, entry, models, runs }) => {
+    wayRecord(to)(way); to.word(model); entryRecord(to)(entry);
+    to.list(models, offeredRecord(to));
+    to.list(runs, runRecord(to));
+  },
+  read: (reply) => ({
+    flaw: reply.oneOf(CASE_FLAWS), engine: reply.flag(), stage: reply.oneOf([undefined, 'large', 'small'] as const), model: reply.word(), small: reply.word(),
+  }),
+};
+export const askEntries = (inputs: readonly EntryQuestion[]) => ask(launchEntry, inputs);
+
+const LOT_FLAWS = [undefined, 'none-ready', 'no-cases', 'case', 'parents', 'no-parent', 'other-case', 'engine', 'checks'] as const;
+export type CaseLot = {
+  way: Way;
+  cases: readonly { path: string; flaw?: CaseFlaw }[];
+  parents: Values;
+  rerun?: string;
+  /** The run these two name, when the store has it. */
+  parent?: { path: string; engine?: string; verifyDb?: boolean };
+};
+/** at: the place of the case with a flaw; checks: the runs check the database. */
+const lot: Rule<CaseLot, { flaw: (typeof LOT_FLAWS)[number]; at: number; checks: boolean }> = {
+  op: 61,
+  write: (to, { way, cases, parents, rerun, parent }) => {
+    wayRecord(to)(way); to.list(cases, ({ path, flaw }) => { to.word(path); to.u8(CASE_FLAWS.indexOf(flaw)); });
+    words(to)(parents); to.maybe(rerun, to.word);
+    to.maybe(parent, (it) => { to.word(it.path); to.maybe(it.engine, to.word); to.maybe(it.verifyDb, to.flag); });
+  },
+  read: (reply) => ({ flaw: reply.oneOf(LOT_FLAWS), at: reply.u64(), checks: reply.flag() }),
+};
+export const askLot = (input: CaseLot) => ask(lot, [input])[0];
+
+export type BatchQuestion = {
+  /** others: the runs of the case that are not of this request; reviewers: the case's own, absent when it takes the global ones. */
+  planned: readonly { run: Run; reviewers?: Values; others: readonly Run[] }[];
+  stored: readonly Run[];
+  reviewers: Values;
+  known: Values;
+};
+const sentRecord = (to: Request) => (run: Run) => {
+  to.word(run.id); to.maybe(run.parentId, to.word); to.maybe(run.target, to.word); to.maybe(run.verifyDb, to.flag);
+  to.flag(run.continuedFrom !== undefined); requestRecord(to)(run);
+};
+const BATCH_TURNS = ['queue', 'already-sent', 'other-choices', 'busy', 'own-reviewer', 'shared-reviewer'] as const;
+/** at: the place of the run in the way; page: what follows a launch. */
+const sentBatch: Rule<BatchQuestion, { turn: (typeof BATCH_TURNS)[number]; at: number; page: 'scenario' | 'run' | 'list' | 'evaluations' }> = {
+  op: 62,
+  write: (to, { planned, stored, reviewers, known }) => {
+    to.list(planned, (it) => {
+      sentRecord(to)(it.run); to.maybe(it.reviewers, words(to));
+      to.list(it.others, ({ status, mode }) => { to.word(status); to.maybe(mode, to.word); });
+    });
+    to.list(stored, sentRecord(to)); words(to)(reviewers); words(to)(known);
+  },
+  read: (reply) => ({
+    turn: reply.oneOf(BATCH_TURNS), at: reply.u64(), page: reply.known([undefined, 'scenario', 'run', 'list', 'evaluations'] as const),
+  }),
+};
+export const askBatch = (input: BatchQuestion) => ask(sentBatch, [input])[0];
+
+const rerun: Rule<{ targets: number; status: string }, boolean> = {
+  op: 63, write: (to, it) => { to.u64(it.targets); to.word(it.status); }, read: (reply) => reply.flag(),
+};
+export const askRerun = (targets: number, status: string) => ask(rerun, [{ targets, status }])[0];
+
+const exported: Rule<{ entry: LaunchEntry; runs: readonly Run[] }, CaseFlaw | undefined> = {
+  op: 64, write: (to, { entry, runs }) => { entryRecord(to)(entry); to.list(runs, runRecord(to)); }, read: (reply) => reply.oneOf(CASE_FLAWS),
+};
+/** Why the deterministic plan of a case is not downloaded. */
+export const askExport = (entry: LaunchEntry, runs: readonly Run[]) => ask(exported, [{ entry, runs }])[0];
+
+const unblockForm: Rule<Record<'targets' | 'runs' | 'known', Values>, 'target' | 'run' | undefined> = {
+  op: 65, write: (to, it) => [it.targets, it.runs, it.known].forEach(words(to)), read: (reply) => reply.oneOf([undefined, 'target', 'run'] as const),
+};
+export const askUnblockForm = (targets: Values, runs: Values, known: Values) => ask(unblockForm, [{ targets, runs, known }])[0];
+
+const archiveKey: Rule<Values, boolean> = { op: 66, write: (to, values) => words(to)(values), read: (reply) => reply.flag() };
+/** These values are the one key of the runs to archive. */
+export const askArchiveKey = (values: Values) => ask(archiveKey, [values])[0];
+
+const cancelled: Rule<Values, boolean> = { op: 67, write: (to, values) => words(to)(values), read: (reply) => reply.flag() };
+/** These values name one batch. */
+export const askCancelled = (values: Values) => ask(cancelled, [values])[0];
+
+/** runs: how many distinct ones the form names. */
+export type ReviewForm = Record<'names' | 'models' | 'details' | 'archives' | 'known', Values> & { runs: number };
+const REVIEW_FLAWS = [undefined, 'fields', 'runs', 'no-model', 'model', 'flag', 'detail'] as const;
+const reviewForm: Rule<ReviewForm, { flaw: (typeof REVIEW_FLAWS)[number]; page: 'run' | 'archive' | 'list' }> = {
+  op: 68,
+  write: (to, it) => { words(to)(it.names); to.u64(it.runs); [it.models, it.details, it.archives, it.known].forEach(words(to)); },
+  read: (reply) => ({ flaw: reply.oneOf(REVIEW_FLAWS), page: reply.known([undefined, 'run', 'archive', 'list'] as const) }),
+};
+export const askReviewForm = (input: ReviewForm) => ask(reviewForm, [input])[0];
+
+const SAVED_FLAWS = [undefined, 'fields', 'intent', 'mode', 'not-on', 'no-reviewer', 'twice', 'reviewer', 'run-model', 'back', 'no-case', 'local',
+  'evaluation', 'unknown-case'] as const;
+export type SavedFlaw = Exclude<(typeof SAVED_FLAWS)[number], undefined>;
+/** models: the reviewers; known: those this machine can ask. */
+export type SettingsForm = Record<'names' | 'intents' | 'runModels' | 'modes' | 'models' | 'known', Values> & { offered: Offer['models'] };
+const settingsRecord = (to: Request) => (it: SettingsForm) => {
+  [it.names, it.intents, it.runModels, it.modes, it.models, it.known].forEach(words(to));
+  to.list(it.offered, offeredRecord(to));
+};
+const REVIEWER_CHOICES = [undefined, 'keep', 'inherit', 'off', 'on'] as const;
+const RUN_MODEL_CHOICES = [undefined, 'keep', 'clear', 'set'] as const;
+type ReviewerChoice = Exclude<(typeof REVIEWER_CHOICES)[number], undefined>;
+/** What becomes of the reviewers and of the model. Only a refused form may leave out the reviewers. */
+export type SavedChoices = { runModel: 'keep' | 'clear' | 'set' } &
+  ({ flaw: SavedFlaw; reviewers?: ReviewerChoice } | { flaw?: undefined; reviewers: ReviewerChoice });
+const choicesOf = (reply: Reply, flaw?: SavedFlaw): SavedChoices => {
+  const [reviewers, runModel] = [reply.oneOf(REVIEWER_CHOICES), reply.known(RUN_MODEL_CHOICES)];
+  if (flaw) return { flaw, reviewers, runModel };
+  // Read as no reviewers, it would clear the saved ones.
+  if (!reviewers) throw new Error('Rattle: the reply accepts a form without a choice of reviewers');
+  return { flaw, reviewers, runModel };
+};
+export const settingsForm: Rule<SettingsForm, SavedChoices> = {
+  op: 69, write: (to, it) => settingsRecord(to)(it), read: (reply) => choicesOf(reply, reply.oneOf(SAVED_FLAWS)),
+};
+export const askSettings = (input: SettingsForm) => ask(settingsForm, [input])[0];
+
+/** saved: the case has a model or reviewers of its own. */
+export type CaseRuleForm = SettingsForm & { backs: Values; cases: readonly { path: string; valid: boolean; saved: boolean }[] };
+/** at: the place of the refused case. */
+export const caseRuleForm: Rule<CaseRuleForm, SavedChoices & { at: number; page: 'sent' | 'case' | 'settings' }> = {
+  op: 70,
+  write: (to, it) => {
+    settingsRecord(to)(it); words(to)(it.backs);
+    to.list(it.cases, ({ path, valid, saved }) => { to.word(path); to.flag(valid); to.flag(saved); });
+  },
+  read: (reply) => {
+    const [flaw, at] = [reply.oneOf(SAVED_FLAWS), reply.u64()];
+    return { at, ...choicesOf(reply, flaw), page: reply.known([undefined, 'sent', 'case', 'settings'] as const) };
+  },
+};
+export const askCaseRule = (input: CaseRuleForm) => ask(caseRuleForm, [input])[0];
+
+const question: Rule<{ offset: number; batch?: string }, 'offset' | 'batch' | undefined> = {
+  op: 71,
+  // A number JavaScript does not hold exactly is no offset; Rattle refuses the missing one.
+  write: (to, { offset, batch }) => { to.maybe(Number.isSafeInteger(offset) ? offset : undefined, to.i64); to.maybe(batch, to.word); },
+  read: (reply) => reply.oneOf([undefined, 'offset', 'batch'] as const),
+};
+/** Why the console is not asked for this page of the catalog, or of a batch. */
+export const askQuestion = (offset: number, batch?: string) => ask(question, [{ offset, batch }])[0];
+
+export type StartQuestion = { requestId: string; playwright: boolean; model: boolean; verifyDb?: boolean };
+const start: Rule<StartQuestion, 'request' | 'playwright' | undefined> = {
+  op: 72,
+  write: (to, it) => { to.word(it.requestId); to.flag(it.playwright); to.flag(it.model); to.maybe(it.verifyDb, to.flag); },
+  read: (reply) => reply.oneOf([undefined, 'request', 'playwright'] as const),
+};
+export const askStart = (input: StartQuestion) => ask(start, [input])[0];
+
+/** hit: the case has the searched text. */
+export type ListingQuestion = { zone?: string; group?: string; search: boolean; offset: number; cases: readonly { zone: string; group: string; hit: boolean }[] };
+export const listing: Rule<ListingQuestion, { active: number; count: number; next?: number; places: number[] }> = {
+  op: 73,
+  write: (to, it) => {
+    to.maybe(it.zone, to.word); to.maybe(it.group, to.word); to.flag(it.search); to.u64(it.offset);
+    to.list(it.cases, ({ zone, group, hit }) => { to.word(zone); to.word(group); to.flag(hit); });
+  },
+  read: (reply, { cases }) => {
+    const [active, count, next] = [reply.u64(), reply.u64(), reply.maybe(reply.u64)];
+    const places: number[] = [];
+    while (reply.flag()) places.push(reply.u64());
+    // The caller indexes the catalog with the places, and asks for the next page from `next`, a place among the `count` cases found.
+    if (places.some((at) => at >= cases.length) || (next !== undefined && next >= count)) throw new Error('Rattle: a place outside the catalog in the reply');
+    return { active, count, next, places };
+  },
+};
+/** The places of a page of cases, in the order of the catalog. */
+export const askListing = (input: ListingQuestion) => ask(listing, [input])[0];
+
+const LISTED_NEXT = [undefined, 'large', 'small', 'playwright', 'complete'] as const;
+export type SelectionQuestion = {
+  paths?: Values;
+  all: boolean;
+  zone?: string;
+  group?: string;
+  playwright: boolean;
+  cases: readonly { path: string; zone: string; group: string; playwright?: boolean; next?: (typeof NEXT)[number] }[];
+};
+const MARKS = ['out', 'runs', 'no-plan', 'too-early'] as const;
+/** marks: one for each case of the catalog, in its order. No place travels in the reply, and one mark more or less refuses it. */
+const selected: Rule<SelectionQuestion, { flaw?: 'choice' | 'cases' | 'blocked' | 'none-ready'; marks: (typeof MARKS)[number][] }> = {
+  op: 74,
+  write: (to, it) => {
+    to.maybe(it.paths, words(to)); to.flag(it.all); to.maybe(it.zone, to.word); to.maybe(it.group, to.word); to.flag(it.playwright);
+    to.list(it.cases, (entry) => {
+      to.word(entry.path); to.word(entry.zone); to.word(entry.group); to.maybe(entry.playwright, to.flag); to.u8(LISTED_NEXT.indexOf(entry.next));
+    });
+  },
+  read: (reply, { cases }) => ({
+    flaw: reply.oneOf([undefined, 'choice', 'cases', 'blocked', 'none-ready'] as const), marks: cases.map(() => reply.oneOf(MARKS)),
+  }),
+};
+export const askSelection = (input: SelectionQuestion) => ask(selected, [input])[0];
+
+/** asked: the model that every case must need; staged: the case has stages. */
+export type NeededQuestion = { asked?: string; cases: readonly { path: string; model: string; staged: boolean }[] };
+/** needed: the distinct models of the cases. post: the one to send, or why none is. */
+const neededModels: Rule<NeededQuestion, { post: 'missing' | 'other' | 'auto' | 'one'; needed: string[] }> = {
+  op: 75,
+  write: (to, { asked, cases }) => {
+    to.maybe(asked, to.word); to.list(cases, ({ path, model, staged }) => { to.word(path); to.word(model); to.flag(staged); });
+  },
+  read: (reply) => ({
+    post: reply.known([undefined, 'missing', 'other', 'auto', 'one'] as const), needed: Array.from({ length: reply.u64() }, reply.word),
+  }),
+};
+export const askNeeded = (input: NeededQuestion) => ask(neededModels, [input])[0];
+
+const savedModel: Rule<{ engine: boolean; models: number }, 'engine' | 'one' | 'mixed'> = {
+  op: 76, write: (to, it) => { to.flag(it.engine); to.u64(it.models); }, read: (reply) => reply.known([undefined, 'engine', 'one', 'mixed'] as const),
+};
+/** Which model a saved batch reports; models: how many it has. */
+export const askSavedModel = (engine: boolean, models: number) => ask(savedModel, [{ engine, models }])[0];
+
+const answered: Rule<{ form: boolean; status: number }, 'done' | 'conflict' | 'unknown' | 'refused'> = {
+  op: 77,
+  write: (to, it) => { to.flag(it.form); to.u64(it.status); },
+  read: (reply) => reply.known([undefined, 'done', 'conflict', 'unknown', 'refused'] as const),
+};
+/** What the HTTP status of the console means, for a form and for a page that is read. */
+export const askPosted = (status: number) => ask(answered, [{ form: true, status }])[0];
+export const askRead = (status: number) => ask(answered, [{ form: false, status }])[0];

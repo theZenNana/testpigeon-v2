@@ -1,4 +1,4 @@
-// Offline. The answers of the TypeScript rules at commits 76a550a, e736e80 and bb5bbe6, asked again through the functions the console uses now.
+// Offline. The answers of the TypeScript rules at commits 76a550a, e736e80, bb5bbe6 and f2fef83, asked again through the functions the console uses now.
 // Needs the binary that rattle/run gate installs, and bwrap, as rattle.test.ts does.
 //   pnpm exec tsx --test console/rattle-vectors.test.ts
 import assert from 'node:assert/strict';
@@ -12,15 +12,19 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { rules } from '../rattle/rules/02-queue/tests/replay.ts';
 import { rules as catalogRules } from '../rattle/rules/03-catalog/tests/replay.ts';
+import { rules as admitRules } from '../rattle/rules/04-admit/tests/replay.ts';
 import { install, io as installIo, parseOptions } from '../scripts/install.ts';
-import { correctionToken } from './automation-api.ts';
+import { automationToken, correctionToken } from './automation-api.ts';
 import { catalog } from './catalog.ts';
 import { compareGroups, compareZones, isEval, placement } from './categories.ts';
 import { ConsoleState, consoleRoutes } from './http.ts';
 import { invitations, isInvitation } from './invitations.ts';
+import { batchStatus, caseCorrection, caseReview, listCases, startBatch } from './mcp-client.ts';
 import { eligibleModels, executionModel, isFlowModel, isLiteModel, readRoutes, TRIAGE } from './models.ts';
 import { CASE_PATH, playwrightPlan, playwrightSpec } from './playwright-plan.ts';
-import { askBatches, askClaim, askLaunches, askLots, askPage, askZoneOrder, BINARY, type PageQuestion } from './rattle.ts';
+import {
+  askBatches, askClaim, askEntries, askLaunches, askLaunchForm, askLots, askNeeded, askPage, askPosted, askQuestion, askSelection, askStart, askZoneOrder, BINARY, type PageQuestion,
+} from './rattle.ts';
 import { createRecording } from './record-create.ts';
 import { isCasePath } from './result.ts';
 import { reviewNext } from './reviews.ts';
@@ -36,7 +40,7 @@ import {
 } from './store.ts';
 import type { View } from './views.ts';
 
-const FILES = ['01-calificare', '02-queue', '03-catalog'].map((domain) => fileURLToPath(new URL(`../rattle/rules/${domain}/tests/vectors.jsonl`, import.meta.url)));
+const FILES = ['01-calificare', '02-queue', '03-catalog', '04-admit'].map((domain) => fileURLToPath(new URL(`../rattle/rules/${domain}/tests/vectors.jsonl`, import.meta.url)));
 const COUNTS = {
   isLiteModel: 46, isFlowModel: 47, readRoutes: 1, eligibleModels: 24, executionModel: 312, acceptedDecision: 216, readStageProof: 350, agentVisualProof: 5,
   reviews: 200, modelStage: 46, nextStage: 4, stageModel: 300, scenarioState: 500, card: 250, enqueue: 350, continueFull: 60,
@@ -44,6 +48,7 @@ const COUNTS = {
   reviewers: 40, elapsed: 16, isSlow: 156, pageKind: 175, zoneMatches: 84, listRuns: 255, totals: 40, lots: 98,
   path: 406, catalog: 5, invitations: 20, site: 161, release: 7, runTags: 93, options: 73, install: 39, placement: 404, zoneOrder: 100, groupOrder: 180,
   zones: 30, groups: 40, plan: 290, spec: 64, recording: 136, form: 381,
+  ask: 2333, listCases: 258, startBatch: 350, batchStatus: 46, caseReview: 7, caseCorrection: 7,
 };
 const skip = existsSync(BINARY) || process.env.TP2_REQUIRE_BINARY === '1' ? false : 'lipsește rattle/bin/tp2_core: rulează rattle/run gate';
 const root = mkdtempSync(join(tmpdir(), 'rattle-vectors-'));
@@ -92,6 +97,7 @@ const RULES: Record<keyof typeof COUNTS, (...input: any[]) => unknown> = {
     catalog, compareGroups, compareZones, ConsoleState, consoleRoutes, correctionToken, createRecording, install, installIo, invitations, isArea, isCasePath, isEval,
     isInvitation, isRootCase: CASE_PATH.test, openStore, parseOptions, parseSite, placement, playwrightPlan, playwrightSpec, releases, runTags,
   }),
+  ...admitRules({ automationToken, batchStatus, caseCorrection, caseReview, ConsoleState, consoleRoutes, listCases, openStore, startBatch }),
   // What each lot gives the page, as places in that lot.
   lots: (page, listed) => {
     const { parts, ...shown } = askLots({ page, listed });
@@ -303,6 +309,39 @@ test('a field of another type is refused, never converted', { skip }, () => {
   }
   for (const bad of ['da', null, {}, 1]) assert.throws(() => ask({ chain: { smallModel: 'sub/gpt-5.6-luna', playwright: bad } }), /așteptam da sau nu/);
   for (const bad of [null, 'x', true]) assert.throws(() => ask({ chain: bad }), /așteptam un lanț/);
+});
+
+test('a form or a selection with a field of another type is refused, never converted', { skip }, () => {
+  const ID = '0123abcd-0123-4567-89ab-0123456789ab';
+  const form = { names: ['requestId', 'model', 'target', 'casePath'], requests: [ID], models: ['auto'], targets: ['t'], checks: [], modes: [], engines: [], everies: [],
+    cases: 1, parents: 0, rerun: false, offered: [], known: ['t'], test: 't' };
+  const entry = { way: { playwright: false, every: false }, model: 'auto', models: [], runs: [],
+    entry: { path: 'cases/a.yaml', hash: 'a'.repeat(64), known: true, useless: false, archived: false } };
+  const selection = { all: true, playwright: false, cases: [{ path: 'cases/a.yaml', zone: 'Z', group: 'G' }] };
+  assert.equal(askLaunchForm(form).flaw, undefined);
+  assert.equal(askEntries([entry])[0].flaw, 'unavailable');
+  assert.deepEqual(askSelection(selection), { flaw: undefined, marks: ['runs'] });
+  for (const bad of [['auto'], null, {}, 7, true] as never[]) {
+    const why = JSON.stringify(bad);
+    assert.throws(() => askLaunchForm({ ...form, models: [bad] }), TypeError, `form ${why}`);
+    assert.throws(() => askLaunchForm({ ...form, client: bad }), TypeError, `client ${why}`);
+    assert.throws(() => askEntries([{ ...entry, model: bad }]), TypeError, `entry ${why}`);
+    assert.throws(() => askSelection({ ...selection, zone: bad }), TypeError, `zone ${why}`);
+    assert.throws(() => askStart({ requestId: bad, playwright: false, model: false }), TypeError, `start ${why}`);
+    assert.throws(() => askNeeded({ cases: [{ path: 'a', model: bad, staged: false }] }), TypeError, `needed ${why}`);
+  }
+  // A word outside its list has no number to travel as.
+  for (const bad of ['', 'Full', 'constructor'] as never[]) {
+    assert.throws(() => askEntries([{ ...entry, way: { ...entry.way, mode: bad } }]), `mode ${bad}`);
+    assert.throws(() => askSelection({ ...selection, cases: [{ ...selection.cases[0], next: bad }] }), `next ${bad}`);
+  }
+  for (const bad of ['da', null, {}, 1] as never[]) assert.throws(() => askSelection({ ...selection, all: bad }), TypeError);
+  for (const bad of [NaN, 1.5, -1, 2 ** 53, '303'] as never[]) {
+    assert.throws(() => askPosted(bad), `status ${bad}`);
+    assert.throws(() => askLaunchForm({ ...form, cases: bad }), `cases ${bad}`);
+  }
+  for (const bad of [NaN, Infinity, 1.5, -1, 2 ** 53, '0'] as never[]) assert.equal(askQuestion(bad), 'offset', `offset ${bad}`);
+  assert.equal(askQuestion(0), undefined);
 });
 
 test('a child process finds the program with only the environment runner.ts gives it', { skip }, () => {
