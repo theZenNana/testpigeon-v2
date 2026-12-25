@@ -1,0 +1,46 @@
+-- One answer for each record of a batch.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.tp2_actions_wire.specs use
+    about_archive_key, about_cancel, about_export, about_rerun, about_review, about_rule, about_settings, about_unblock
+from Rattle.tp2_admit_wire.specs.Launch use about_batch, about_entry, about_form, about_lot
+from Rattle.tp2_select_wire.specs use
+    about_listing, about_needed, about_question, about_reply, about_saved, about_selection, about_start
+from Rattle.tp2_wire.specs use enc_u32, get_u32, then
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, leb, ℕ, ◌&&◌, ◌++◌, ◌∷◌
+
+abbrev pub is_op : ℕ → Bool
+is_op op = leb 59 op && leb op 77
+
+-- Closed: the batch needs nothing of what is inside.
+unfoldable pub answer : (op : ℕ) → List ℕ → Option (List ℕ × List ℕ)
+answer op bytes =
+    cond (eqb op 59) (about_form bytes) (
+    cond (eqb op 60) (about_entry bytes) (
+    cond (eqb op 61) (about_lot bytes) (
+    cond (eqb op 62) (about_batch bytes) (
+    cond (eqb op 63) (about_rerun bytes) (
+    cond (eqb op 64) (about_export bytes) (
+    cond (eqb op 65) (about_unblock bytes) (
+    cond (eqb op 66) (about_archive_key bytes) (
+    cond (eqb op 67) (about_cancel bytes) (
+    cond (eqb op 68) (about_review bytes) (
+    cond (eqb op 69) (about_settings bytes) (
+    cond (eqb op 70) (about_rule bytes) (
+    cond (eqb op 71) (about_question bytes) (
+    cond (eqb op 72) (about_start bytes) (
+    cond (eqb op 73) (about_listing bytes) (
+    cond (eqb op 74) (about_selection bytes) (
+    cond (eqb op 75) (about_needed bytes) (
+    cond (eqb op 76) (about_saved bytes) (
+    cond (eqb op 77) (about_reply bytes) (
+    None)))))))))))))))))))
+
+-- Exactly this many records, and no byte after the last one.
+abbrev pub batch_from : (op left : ℕ) → List ℕ → (out : List ℕ) → Option (List ℕ)
+batch_from _ zero [] out = Some out
+batch_from _ zero (_ ∷ _) _ = None
+batch_from op (suc left) bytes out = then (answer op bytes) λ it. batch_from op left it.1 (out ++ it.0)
+
+abbrev pub handle_batch : (op : ℕ) → List ℕ → Option (List ℕ)
+handle_batch op bytes = then (get_u32 bytes) λ it. batch_from op it.0 it.1 (enc_u32 it.0)

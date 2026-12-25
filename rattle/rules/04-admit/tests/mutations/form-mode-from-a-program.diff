@@ -1,0 +1,14 @@
+# expect: form-check_mode.*has goals
+# Only the page of the console chooses a mode. The mutation takes one from a program.
+--- a/rules/04-admit/tp2_admit/src/form.rt
++++ b/rules/04-admit/tp2_admit/src/form.rt
+@@ -133,9 +133,6 @@
+     if it.modes.len() == 0 {
+         return None;
+     }
+-    if it.client.is_some() {
+-        return Some(FormFlaw::Program);
+-    }
+     let Some(mode) = mode_of(&it.modes) else {
+         return Some(FormFlaw::Mode);
+     };

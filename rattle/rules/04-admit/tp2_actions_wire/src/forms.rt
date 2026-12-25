@@ -1,0 +1,226 @@
+//! The operations of the other forms. In a code, 0 means that nothing is wrong.
+
+use crate::read::{entry, review, rule, settings, unblock};
+use tp2_actions::actions::{
+    ReviewFlaw, ReviewPage, UnblockFlaw, can_rerun, check_review, check_unblock, is_archive_key, is_named, page_of,
+};
+use tp2_actions::settings::{
+    Flaw, Reviewers, RulePage, RunModel, check_rule, check_settings, page_after_rule, rule_choice, run_model, shared_choice,
+};
+use tp2_admit::case::{CaseFlaw, check_export};
+use tp2_qualify_wire::runs;
+use tp2_wire::{get_u64, put_bool, put_u8, put_u64, word, words};
+
+ghost { use Rattle.tp2_wire.specs as wire };
+
+/// 63: a run can be started again.
+pub fn about_rerun<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_rerun bytes.now }
+{
+    let (targets, rest) = get_u64(bytes)?;
+    let (status, rest) = word(rest)?;
+    let mut out = Vec::new();
+    put_bool(&mut out, can_rerun(targets, &status));
+    Some((out, rest))
+}
+
+/// What keeps a case out, as the launch says it too.
+pub fn flaw_code(flaw: Option<CaseFlaw>) -> u8
+    ensures { result ≡ specs.flaw_code flaw }
+{
+    match flaw {
+        None => 0,
+        Some(CaseFlaw::Unknown) => 1,
+        Some(CaseFlaw::Skipped) => 2,
+        Some(CaseFlaw::Local) => 3,
+        Some(CaseFlaw::NotStaged) => 4,
+        Some(CaseFlaw::Useless) => 5,
+        Some(CaseFlaw::Archived) => 6,
+        Some(CaseFlaw::Visual) => 7,
+        Some(CaseFlaw::NoPlan) => 8,
+        Some(CaseFlaw::TooEarly) => 9,
+        Some(CaseFlaw::OtherModel) => 10,
+        Some(CaseFlaw::Unavailable) => 11,
+        Some(CaseFlaw::NeedsLarge) => 12,
+    }
+}
+
+/// 64: why the deterministic plan of a case is not downloaded.
+pub fn about_export<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_export bytes.now }
+{
+    let (it, rest) = entry(bytes)?;
+    let (runs, rest) = runs(rest)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, flaw_code(check_export(&it, &runs)));
+    Some((out, rest))
+}
+
+fn unblock_code(flaw: Option<UnblockFlaw>) -> u8
+    ensures { result ≡ specs.unblock_code flaw }
+{
+    match flaw {
+        None => 0,
+        Some(UnblockFlaw::Target) => 1,
+        Some(UnblockFlaw::Run) => 2,
+    }
+}
+
+/// 65: why a form lifts no block.
+pub fn about_unblock<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_unblock bytes.now }
+{
+    let (it, rest) = unblock(bytes)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, unblock_code(check_unblock(&it)));
+    Some((out, rest))
+}
+
+/// 66: these values are the key of the runs to archive.
+pub fn about_archive_key<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_archive_key bytes.now }
+{
+    let (values, rest) = words(bytes)?;
+    let mut out = Vec::new();
+    put_bool(&mut out, is_archive_key(&values));
+    Some((out, rest))
+}
+
+/// 67: these values name one batch to cancel.
+pub fn about_cancel<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_cancel bytes.now }
+{
+    let (values, rest) = words(bytes)?;
+    let mut out = Vec::new();
+    put_bool(&mut out, is_named(&values));
+    Some((out, rest))
+}
+
+fn review_code(flaw: Option<ReviewFlaw>) -> u8
+    ensures { result ≡ specs.review_code flaw }
+{
+    match flaw {
+        None => 0,
+        Some(ReviewFlaw::Fields) => 1,
+        Some(ReviewFlaw::Runs) => 2,
+        Some(ReviewFlaw::NoModel) => 3,
+        Some(ReviewFlaw::Model) => 4,
+        Some(ReviewFlaw::Flag) => 5,
+        Some(ReviewFlaw::Detail) => 6,
+    }
+}
+
+fn review_page_code(page: ReviewPage) -> u8
+    ensures { result ≡ specs.review_page_code page }
+{
+    match page {
+        ReviewPage::Run => 1,
+        ReviewPage::Archive => 2,
+        ReviewPage::List => 3,
+    }
+}
+
+/// 68: why a form asks for no review, then the page it goes back to.
+pub fn about_review<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_review bytes.now }
+{
+    let (it, rest) = review(bytes)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, review_code(check_review(&it)));
+    put_u8(&mut out, review_page_code(page_of(&it)));
+    Some((out, rest))
+}
+
+fn saved_code(flaw: Option<Flaw>) -> u8
+    ensures { result ≡ specs.saved_code flaw }
+{
+    match flaw {
+        None => 0,
+        Some(Flaw::Fields) => 1,
+        Some(Flaw::Intent) => 2,
+        Some(Flaw::Mode) => 3,
+        Some(Flaw::NotOn) => 4,
+        Some(Flaw::NoReviewer) => 5,
+        Some(Flaw::Twice) => 6,
+        Some(Flaw::Reviewer) => 7,
+        Some(Flaw::RunModel) => 8,
+        Some(Flaw::Back) => 9,
+        Some(Flaw::NoCase) => 10,
+        Some(Flaw::Local) => 11,
+        Some(Flaw::Evaluation) => 12,
+        Some(Flaw::UnknownCase) => 13,
+    }
+}
+
+fn reviewers_code(choice: Option<Reviewers>) -> u8
+    ensures { result ≡ specs.reviewers_code choice }
+{
+    match choice {
+        None => 0,
+        Some(Reviewers::Keep) => 1,
+        Some(Reviewers::Inherit) => 2,
+        Some(Reviewers::Off) => 3,
+        Some(Reviewers::On) => 4,
+    }
+}
+
+fn run_model_code(choice: RunModel) -> u8
+    ensures { result ≡ specs.run_model_code choice }
+{
+    match choice {
+        RunModel::Keep => 1,
+        RunModel::Clear => 2,
+        RunModel::Set => 3,
+    }
+}
+
+/// 69: why the choices of all cases are not saved, then what becomes of the reviewers and of the model.
+pub fn about_settings<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_settings bytes.now }
+{
+    let (it, rest) = settings(bytes)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, saved_code(check_settings(&it)));
+    put_u8(&mut out, reviewers_code(shared_choice(&it)));
+    put_u8(&mut out, run_model_code(run_model(&it.run_models)));
+    Some((out, rest))
+}
+
+fn put_place(out: &mut Vec<u8>, flaw: Option<(usize, Flaw)>)
+    ensures { out.new ≡ out.old ++ specs.place_bytes flaw }
+{
+    match flaw {
+        Some((at, flaw)) => {
+            put_u8(out, saved_code(Some(flaw)));
+            put_u64(out, at as u64);
+        }
+        None => {
+            put_u8(out, 0);
+            put_u64(out, 0);
+        }
+    }
+}
+
+fn rule_page_code(page: RulePage) -> u8
+    ensures { result ≡ specs.rule_page_code page }
+{
+    match page {
+        RulePage::Sent => 1,
+        RulePage::Case => 2,
+        RulePage::Settings => 3,
+    }
+}
+
+/// 70: why the choices of these cases are not saved and the place of the refused one, then the same two choices and the page
+/// that follows.
+pub fn about_rule<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_rule bytes.now }
+{
+    let (it, rest) = rule(bytes)?;
+    let mut out = Vec::new();
+    put_place(&mut out, check_rule(&it));
+    put_u8(&mut out, reviewers_code(rule_choice(&it.form)));
+    put_u8(&mut out, run_model_code(run_model(&it.form.run_models)));
+    put_u8(&mut out, rule_page_code(page_after_rule(&it)));
+    Some((out, rest))
+}

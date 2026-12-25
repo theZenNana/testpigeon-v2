@@ -1,0 +1,203 @@
+//! The form that starts runs, before any case is looked at. The first thing wrong refuses it.
+
+use crate::fields::{Kind, are_fields, is_only, is_request_id, sole};
+use crate::{AUTO, FALSE, FULL, LARGE, ONE, PLAYWRIGHT, SMALL, TRUE};
+use tp2_queue::lists::has;
+
+/// Each field has all the values it was sent with.
+#[derive(Drop)]
+pub struct Form {
+    pub names: Vec<Vec<u8>>,
+    pub requests: Vec<Vec<u8>>,
+    pub models: Vec<Vec<u8>>,
+    pub targets: Vec<Vec<u8>>,
+    /// `verifyDb`: whether the runs check the database.
+    pub checks: Vec<Vec<u8>>,
+    pub modes: Vec<Vec<u8>>,
+    pub engines: Vec<Vec<u8>>,
+    /// `playwrightAll`, which stands in for the cases.
+    pub everies: Vec<Vec<u8>>,
+    pub cases: u64,
+    pub parents: u64,
+    /// Sent from the page of a run.
+    pub is_rerun: bool,
+    /// The name of the program that sends it. A browser has none.
+    pub client: Option<Vec<u8>>,
+    pub offered: Vec<Vec<u8>>,
+    pub known: Vec<Vec<u8>>,
+    /// The test target.
+    pub test: Vec<u8>,
+}
+
+/// A stage asked for by name. `Full` starts at the large one and goes through all of them.
+#[derive(Clone, Copy)]
+pub enum Mode {
+    Full,
+    Large,
+    Small,
+    Playwright,
+}
+
+#[derive(Clone, Copy)]
+pub enum FormFlaw {
+    NoTarget,
+    Fields,
+    Request,
+    Model,
+    Target,
+    Checks,
+    /// Only the page of the console may ask for a mode.
+    Program,
+    Mode,
+    Mixed,
+    ModeModel,
+    ModeTarget,
+    Engine,
+    Every,
+    Playwright,
+}
+
+/// How the cases of an accepted form run.
+#[derive(Clone, Copy)]
+pub struct Way {
+    /// The deterministic plan, without a model.
+    pub is_playwright: bool,
+    /// Every case that is ready for it.
+    pub is_every: bool,
+    pub mode: Option<Mode>,
+    /// Missing when the form does not say.
+    pub verify_db: Option<bool>,
+}
+
+fn mode_of(modes: &[Vec<u8>]) -> Option<Mode>
+    ensures { result ≡ specs.mode_of modes.now }
+{
+    if is_only(modes, &FULL) {
+        Some(Mode::Full)
+    } else if is_only(modes, &LARGE) {
+        Some(Mode::Large)
+    } else if is_only(modes, &SMALL) {
+        Some(Mode::Small)
+    } else if is_only(modes, &PLAYWRIGHT) {
+        Some(Mode::Playwright)
+    } else {
+        None
+    }
+}
+
+/// `engine=playwright` and `mode=playwright` ask for the same runs.
+pub fn way_of(it: &Form) -> Way
+    ensures { result ≡ specs.way_of it.now }
+{
+    let mode = mode_of(&it.modes);
+    let verify_db = if is_only(&it.checks, &TRUE) {
+        Some(true)
+    } else if is_only(&it.checks, &FALSE) {
+        Some(false)
+    } else {
+        None
+    };
+    Way {
+        is_playwright: is_only(&it.engines, &PLAYWRIGHT) || matches!(mode, Some(Mode::Playwright)),
+        is_every: it.everies.len() > 0,
+        mode,
+        verify_db,
+    }
+}
+
+/// `auto`, or one of the offered models.
+fn is_model(it: &Form) -> bool
+    ensures { result ≡ specs.is_model it.now }
+{
+    is_only(&it.models, &AUTO) || match sole(&it.models) {
+        Some(model) => model.len() > 0 && has(model, &it.offered),
+        None => false,
+    }
+}
+
+/// An empty target means any of them.
+fn is_target(it: &Form) -> bool
+    ensures { result ≡ specs.is_target it.now }
+{
+    match sole(&it.targets) {
+        Some(target) => target.len() == 0 || has(target, &it.known),
+        None => false,
+    }
+}
+
+/// A mode chooses the stage and the model itself, so it comes alone, from the page of the console. One that reaches the
+/// deterministic plan needs the test target and the database checks.
+fn check_mode(it: &Form) -> Option<FormFlaw>
+    ensures { result ≡ specs.check_mode it.now }
+{
+    if it.modes.len() == 0 {
+        return None;
+    }
+    if it.client.is_some() {
+        return Some(FormFlaw::Program);
+    }
+    let Some(mode) = mode_of(&it.modes) else {
+        return Some(FormFlaw::Mode);
+    };
+    if it.engines.len() > 0 || it.parents > 0 || it.everies.len() > 0 || it.is_rerun {
+        return Some(FormFlaw::Mixed);
+    }
+    if !is_only(&it.models, &AUTO) {
+        return Some(FormFlaw::ModeModel);
+    }
+    let is_checked = is_only(&it.targets, &it.test) && is_only(&it.checks, &TRUE);
+    match mode {
+        Mode::Full | Mode::Playwright => if is_checked { None } else { Some(FormFlaw::ModeTarget) },
+        _ => None,
+    }
+}
+
+/// The deterministic plan runs without a model and only on the test target. `playwrightAll=1` asks for it on every ready case
+/// and names none.
+fn check_engine(it: &Form) -> Option<FormFlaw>
+    ensures { result ≡ specs.check_engine it.now }
+{
+    if it.engines.len() > 0 && !is_only(&it.engines, &PLAYWRIGHT) {
+        return Some(FormFlaw::Engine);
+    }
+    let way = way_of(it);
+    if way.is_every && (!is_only(&it.everies, &ONE) || !way.is_playwright || it.cases > 0 || it.parents > 0 || it.is_rerun) {
+        return Some(FormFlaw::Every);
+    }
+    if way.is_playwright && !(is_only(&it.models, &AUTO) && is_only(&it.targets, &it.test)) {
+        return Some(FormFlaw::Playwright);
+    }
+    None
+}
+
+/// Without a target nothing could ever start, so nothing else is looked at.
+pub fn check_form(it: &Form) -> Option<FormFlaw>
+    ensures { result ≡ specs.check_form it.now }
+{
+    if it.known.len() == 0 {
+        return Some(FormFlaw::NoTarget);
+    }
+    if !are_fields(Kind::Launch, &it.names) {
+        return Some(FormFlaw::Fields);
+    }
+    let is_request = match sole(&it.requests) {
+        Some(id) => is_request_id(id),
+        None => false,
+    };
+    if !is_request {
+        return Some(FormFlaw::Request);
+    }
+    if !is_model(it) {
+        return Some(FormFlaw::Model);
+    }
+    if !is_target(it) {
+        return Some(FormFlaw::Target);
+    }
+    if it.checks.len() > 0 && way_of(it).verify_db.is_none() {
+        return Some(FormFlaw::Checks);
+    }
+    if let Some(flaw) = check_mode(it) {
+        return Some(flaw);
+    }
+    check_engine(it)
+}

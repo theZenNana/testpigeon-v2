@@ -1,0 +1,39 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! What every form of the console shares, and what a launch may start: the form, each of its cases, and all of them together. The
+//! runs it queues and the other forms are in tp2_actions.
+
+pub mod case;
+pub mod fields;
+pub mod form;
+pub mod lot;
+mod tests;
+
+// The fields of the forms.
+const CSRF: [u8; 4] = *b"csrf";
+const MODEL: [u8; 5] = *b"model";
+const REQUEST_ID: [u8; 9] = *b"requestId";
+const CASE_PATH: [u8; 8] = *b"casePath";
+const TARGET: [u8; 6] = *b"target";
+const PARENT_ID: [u8; 8] = *b"parentId";
+const VERIFY_DB: [u8; 8] = *b"verifyDb";
+const ENGINE: [u8; 6] = *b"engine";
+const PLAYWRIGHT_ALL: [u8; 13] = *b"playwrightAll";
+const MODE: [u8; 4] = *b"mode";
+const RUN_ID: [u8; 5] = *b"runId";
+const DETAIL: [u8; 6] = *b"detail";
+const ARCHIVE: [u8; 7] = *b"archive";
+const INTENT: [u8; 6] = *b"intent";
+const RUN_MODEL: [u8; 8] = *b"runModel";
+const BACK: [u8; 4] = *b"back";
+
+// Their values.
+const AUTO: [u8; 4] = *b"auto";
+const TRUE: [u8; 4] = *b"true";
+const FALSE: [u8; 5] = *b"false";
+const ONE: [u8; 1] = *b"1";
+const LARGE: [u8; 5] = *b"large";
+const SMALL: [u8; 5] = *b"small";
+const FULL: [u8; 4] = *b"full";
+const PLAYWRIGHT: [u8; 10] = *b"playwright";

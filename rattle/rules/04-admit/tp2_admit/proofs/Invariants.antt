@@ -1,0 +1,42 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌++◌, ◌+◌, ◌≡◌, ◌≤◌
+from Rattle.tp2_admit.crate.given use
+    case-ids-given, case-is_pending-given, fields-are_fields-given, fields-is_request_id-given, lot-are_all-given,
+    lot-first_flaw-given
+use Rattle.tp2_admit.specs as specs
+
+-- What is left to read gives the same answer as the whole.
+abbrev pub fields-are_fields {𝓁} : fields-are_fields-given {𝓁, _}
+fields-are_fields = record {
+  loop-name = λ now. specs.are_fields now.kind now.name-iterator ≡ specs.are_fields now.args.kind now.args.names.now;
+}
+
+abbrev pub fields-is_request_id {𝓁} : fields-is_request_id-given {𝓁, _}
+fields-is_request_id = record {
+  loop-rest = λ now.
+      (specs.are_id_bytes now.at now.rest.now ≡ specs.are_id_bytes 0 now.args.text.now)
+      × (now.at + length now.rest.now ≤ length now.args.text.now);
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub case-ids {𝓁} : case-ids-given {𝓁, _}
+case-ids = record { loop-it = λ now. now.ids ++ specs.ids now.it-iterator ≡ specs.ids now.args.models.now; }
+
+abbrev pub case-is_pending {𝓁} : case-is_pending-given {𝓁, _}
+case-is_pending = record {
+  loop-run = λ now. specs.is_pending now.case.now now.run-iterator ≡ specs.is_pending now.case.now now.args.runs.now;
+}
+
+abbrev pub lot-first_flaw {𝓁} : lot-first_flaw-given {𝓁, _}
+lot-first_flaw = record {
+  loop-it = λ now.
+      (specs.first_from now.has_mode now.at now.best now.it-iterator ≡ specs.first_flaw now.args.has_mode now.args.cases.now)
+      × (now.at + length now.it-iterator ≤ length now.args.cases.now);
+}
+
+abbrev pub lot-are_all {𝓁} : lot-are_all-given {𝓁, _}
+lot-are_all = record {
+  loop-it = λ now. specs.are_all now.path.now now.it-iterator ≡ specs.are_all now.path.now now.args.cases.now;
+}

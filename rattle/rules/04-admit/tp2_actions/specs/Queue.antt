@@ -1,0 +1,108 @@
+-- The runs of an accepted form against what the store has.
+
+from Prim.Native.Nat use suc
+from Rattle.tp2_admit.specs use is_local, is_refused
+from Rattle.tp2_actions.specs.Words use FULL
+from Rattle.tp2_actions.types use queue-Batch, queue-Other, queue-Page, queue-Planned, queue-Sent, queue-Turn
+from Rattle.tp2_model.specs use is_eval, is_some, names_it, same, same_option
+from Rattle.tp2_qualify.specs use conflicts
+from Rattle.tp2_qualify.types use launch-Chain
+from Rattle.tp2_queue.specs use are_known, is_ended
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, not, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub same_bool : (left right : Bool) → Bool
+same_bool true right = right
+same_bool false right = not right
+
+abbrev pub same_flag : (left right : Option Bool) → Bool
+same_flag None None = true
+same_flag None (Some _) = false
+same_flag (Some _) None = false
+same_flag (Some left) (Some right) = same_bool left right
+
+abbrev pub small_model : Option launch-Chain → Option (List ℕ)
+small_model None = None
+small_model (Some chain) = chain.small_model
+
+abbrev pub goes_on : Option launch-Chain → Option Bool
+goes_on None = None
+goes_on (Some chain) = chain.playwright
+
+abbrev pub same_chain : (left right : Option launch-Chain) → Bool
+same_chain left right = same_option (small_model left) (small_model right) && same_flag (goes_on left) (goes_on right)
+
+abbrev pub is_same : (stored it : queue-Sent) → Bool
+is_same stored it =
+    same_option stored.request.model it.request.model && same_option stored.parent it.parent
+      && (not (is_some it.target) || same_option stored.target it.target)
+      && (is_eval it.request.version.path || same_bool (not (is_refused stored.verify_db)) (not (is_refused it.verify_db)))
+      && same_option stored.request.engine it.request.engine && same_option stored.request.stage it.request.stage
+      && (not (is_some it.request.engine || is_some it.request.stage)
+        || same stored.request.version.hash it.request.version.hash)
+      && same_option stored.request.mode it.request.mode && same_chain stored.request.chain it.request.chain
+
+abbrev pub is_stored : queue-Sent → List queue-Sent → Bool
+is_stored _ [] = false
+is_stored it (old ∷ rest) = (not old.is_continuation && same old.id it.id && is_same old it) || is_stored it rest
+
+abbrev pub are_stored : (stored : List queue-Sent) → List queue-Planned → Bool
+are_stored _ [] = true
+are_stored stored (it ∷ rest) = is_stored it.sent stored && are_stored stored rest
+
+abbrev pub asked : List queue-Sent → ℕ
+asked [] = 0
+asked (it ∷ rest) = cond it.is_continuation (asked rest) (suc (asked rest))
+
+abbrev pub or_empty : Option (List ℕ) → List ℕ
+or_empty None = []
+or_empty (Some mode) = mode
+
+abbrev pub open_modes : List queue-Other → List (List ℕ)
+open_modes [] = []
+open_modes (it ∷ rest) = cond (is_ended it.status) (open_modes rest) (or_empty it.mode ∷ open_modes rest)
+
+abbrev pub first_busy : (at : ℕ) → List queue-Planned → Option ℕ
+first_busy _ [] = None
+first_busy at (it ∷ rest) = cond (conflicts it.sent.request.mode (open_modes it.others)) (Some at) (first_busy (suc at) rest)
+
+abbrev pub reviewers_of : (shared : List (List ℕ)) → (own : Option (List (List ℕ))) → List (List ℕ)
+reviewers_of shared None = shared
+reviewers_of _ (Some own) = own
+
+abbrev pub is_lost : (shared known : List (List ℕ)) → queue-Planned → Bool
+is_lost shared known it =
+    not (is_local it.sent.request.version.path || is_eval it.sent.request.version.path)
+      && not (are_known known (reviewers_of shared it.reviewers))
+
+abbrev pub lost : (at : ℕ) → (own : Option (List (List ℕ))) → queue-Turn
+lost at None = queue-Turn.SharedReviewer at
+lost at (Some _) = queue-Turn.OwnReviewer at
+
+abbrev pub check_reviewers : (shared known : List (List ℕ)) → (at : ℕ) → List queue-Planned → queue-Turn
+check_reviewers _ _ _ [] = queue-Turn.Queue
+check_reviewers shared known at (it ∷ rest) =
+    cond (is_lost shared known it) (lost at it.reviewers) (check_reviewers shared known (suc at) rest)
+
+abbrev pub busy_or : Option ℕ → (other : queue-Turn) → queue-Turn
+busy_or None other = other
+busy_or (Some at) _ = queue-Turn.Busy at
+
+abbrev pub check_batch : queue-Batch → queue-Turn
+check_batch it =
+    cond (ltb 0 (asked it.stored))
+      (cond (eqb (asked it.stored) (length it.planned) && are_stored it.stored it.planned) queue-Turn.AlreadySent
+        queue-Turn.OtherChoices)
+      (busy_or (first_busy 0 it.planned) (check_reviewers it.reviewers it.known 0 it.planned))
+
+abbrev pub are_evaluations : List queue-Planned → Bool
+are_evaluations [] = true
+are_evaluations (it ∷ rest) = is_eval it.sent.request.version.path && are_evaluations rest
+
+abbrev pub list_page : List queue-Planned → queue-Page
+list_page planned = cond (are_evaluations planned) queue-Page.Evaluations queue-Page.List
+
+abbrev pub page_after : List queue-Planned → queue-Page
+page_after [] = queue-Page.Evaluations
+page_after (only ∷ []) = cond (names_it only.sent.request.mode FULL) queue-Page.Scenario queue-Page.Run
+page_after (one ∷ two ∷ rest) = list_page (one ∷ two ∷ rest)

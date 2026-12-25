@@ -1,0 +1,13 @@
+# expect: launch-turn_code.*has goals
+# A request sent again queues nothing. The mutation answers as for a new one.
+--- a/rules/04-admit/tp2_admit_wire/src/launch.rt
++++ b/rules/04-admit/tp2_admit_wire/src/launch.rt
+@@ -139,7 +139,7 @@
+ {
+     match turn {
+         Turn::Queue => (0, 0),
+-        Turn::AlreadySent => (1, 0),
++        Turn::AlreadySent => (0, 0),
+         Turn::OtherChoices => (2, 0),
+         Turn::Busy(at) => (3, at as u64),
+         Turn::OwnReviewer(at) => (4, at as u64),

@@ -1,0 +1,11 @@
+//! One run on the machine code. The rules are proved, and the old answers are in the vectors of the domain.
+
+#[cfg(test)]
+use crate::queue::{Batch, Turn, check_batch};
+
+#[test]
+#[partial]
+fn an_empty_batch() {
+    let batch = Batch { planned: Vec::new(), stored: Vec::new(), reviewers: Vec::new(), known: Vec::new() };
+    assert!(matches!(check_batch(&batch), Turn::Queue));
+}

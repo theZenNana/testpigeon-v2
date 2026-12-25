@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: listCases
+# The zone of the archive lists its own cases. The pair shows them only for a searched text, in the specification and in the code.
+--- a/rules/04-admit/tp2_select/specs/Listing.antt
++++ b/rules/04-admit/tp2_select/specs/Listing.antt
+@@ -20,7 +20,7 @@
+ 
+ abbrev pub is_match : listing-Filter → listing-Shown → Bool
+ is_match filter it =
+-    (filter.is_search || is_archive filter.zone || is_active it.zone) && fits filter.zone it.zone && fits filter.group it.group
++    (filter.is_search || is_active it.zone) && fits filter.zone it.zone && fits filter.group it.group
+       && (not filter.is_search || it.is_hit)
+ 
+ abbrev pub matches : listing-Filter → (at : ℕ) → List listing-Shown → List ℕ
+--- a/rules/04-admit/tp2_select/src/listing.rt
++++ b/rules/04-admit/tp2_select/src/listing.rt
+@@ -51,7 +51,7 @@
+ fn is_match(filter: &Filter, it: &Shown) -> bool
+     ensures { result ≡ specs.is_match filter.now it.now }
+ {
+-    (filter.is_search || is_archive(&filter.zone) || is_active(&it.zone)) && fits(&filter.zone, &it.zone)
++    (filter.is_search || is_active(&it.zone)) && fits(&filter.zone, &it.zone)
+         && fits(&filter.group, &it.group) && (!filter.is_search || it.is_hit)
+ }
+ 

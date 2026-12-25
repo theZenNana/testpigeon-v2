@@ -1,0 +1,40 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.tp2_admit_wire.crate.given use
+    answer-handle_batch-given, read-chosen_cases-given, read-others-given, read-plans-given, read-sents-given
+use Rattle.tp2_admit_wire.specs as specs
+use Rattle.tp2_wire.specs as wire
+
+-- What is left to read gives the same answer as the whole list.
+abbrev pub read-chosen_cases {𝓁} : read-chosen_cases-given {𝓁, _}
+read-chosen_cases = record {
+  loop-left = λ now. wire.items specs.chosen now.left now.rest.now now.done ≡ wire.list specs.chosen now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub read-sents {𝓁} : read-sents-given {𝓁, _}
+read-sents = record {
+  loop-left = λ now. wire.items specs.sent now.left now.rest.now now.done ≡ wire.list specs.sent now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub read-others {𝓁} : read-others-given {𝓁, _}
+read-others = record {
+  loop-left = λ now. wire.items specs.other now.left now.rest.now now.done ≡ wire.list specs.other now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub read-plans {𝓁} : read-plans-given {𝓁, _}
+read-plans = record {
+  loop-left = λ now. wire.items specs.plan now.left now.rest.now now.done ≡ wire.list specs.plan now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}
+
+-- What is written, followed by what is left to write, is the whole answer.
+abbrev pub answer-handle_batch {𝓁} : answer-handle_batch-given {𝓁, _}
+answer-handle_batch = record {
+  records = λ now. specs.batch_from now.op now.left now.rest.now now.out ≡ specs.handle_batch now.args.op now.args.payload.now;
+  records-measure = λ now. now.left;
+}

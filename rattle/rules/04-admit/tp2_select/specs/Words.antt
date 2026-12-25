@@ -1,0 +1,7 @@
+-- The texts the rules name, written byte by byte and not read from the code: a text changed only in `src/` fails its proof.
+
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌
+
+-- `Arhivă`
+abbrev pub ARCHIVE : List ℕ
+ARCHIVE = [ 65, 114, 104, 105, 118, 196, 131 ]

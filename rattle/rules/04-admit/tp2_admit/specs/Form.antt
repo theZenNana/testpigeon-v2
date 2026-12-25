@@ -1,0 +1,103 @@
+-- The form that starts runs, before any case is looked at.
+
+from Rattle.tp2_admit.specs.Fields use are_fields, is_only, is_request_id, sole
+from Rattle.tp2_admit.specs.Words use AUTO, FALSE, FULL, LARGE, ONE, PLAYWRIGHT, SMALL, TRUE
+from Rattle.tp2_admit.types use
+    Checks, Engine, Every, Fields, Launch, Mixed, ModeModel, ModeTarget, NoTarget, Program, Request, form-Form, form-FormFlaw,
+    form-Mode, form-Way
+from Rattle.tp2_model.specs use is_some
+from Rattle.tp2_queue.specs use has
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, cond, eqb, false, length, ltb, not, true, ℕ, ◌&&◌, ◌||◌
+
+abbrev pub mode_of : List (List ℕ) → Option form-Mode
+mode_of modes =
+    cond (is_only modes FULL) (Some form-Mode.Full) (
+    cond (is_only modes LARGE) (Some form-Mode.Large) (
+    cond (is_only modes SMALL) (Some form-Mode.Small) (
+    cond (is_only modes PLAYWRIGHT) (Some form-Mode.Playwright) None)))
+
+abbrev pub is_playwright_mode : Option form-Mode → Bool
+is_playwright_mode None = false
+is_playwright_mode (Some form-Mode.Full) = false
+is_playwright_mode (Some form-Mode.Large) = false
+is_playwright_mode (Some form-Mode.Small) = false
+is_playwright_mode (Some form-Mode.Playwright) = true
+
+abbrev pub checks_of : List (List ℕ) → Option Bool
+checks_of checks = cond (is_only checks TRUE) (Some true) (cond (is_only checks FALSE) (Some false) None)
+
+abbrev pub is_sent : List (List ℕ) → Bool
+is_sent values = ltb 0 (length values)
+
+abbrev pub way_of : form-Form → form-Way
+way_of it = record {
+  is_playwright = is_only it.engines PLAYWRIGHT || is_playwright_mode (mode_of it.modes);
+  is_every = is_sent it.everies;
+  mode = mode_of it.modes;
+  verify_db = checks_of it.checks;
+}
+
+abbrev pub is_offered : (offered : List (List ℕ)) → Option (List ℕ) → Bool
+is_offered _ None = false
+is_offered offered (Some model) = ltb 0 (length model) && has model offered
+
+abbrev pub is_model : form-Form → Bool
+is_model it = is_only it.models AUTO || is_offered it.offered (sole it.models)
+
+abbrev pub is_known_target : (known : List (List ℕ)) → Option (List ℕ) → Bool
+is_known_target _ None = false
+is_known_target known (Some target) = eqb (length target) 0 || has target known
+
+abbrev pub is_target : form-Form → Bool
+is_target it = is_known_target it.known (sole it.targets)
+
+abbrev pub is_checked : form-Form → Option form-FormFlaw
+is_checked it = cond (is_only it.targets it.test && is_only it.checks TRUE) None (Some ModeTarget)
+
+abbrev pub check_checked : form-Form → form-Mode → Option form-FormFlaw
+check_checked it form-Mode.Full = is_checked it
+check_checked _ form-Mode.Large = None
+check_checked _ form-Mode.Small = None
+check_checked it form-Mode.Playwright = is_checked it
+
+abbrev pub check_named_mode : form-Form → Option form-Mode → Option form-FormFlaw
+check_named_mode _ None = Some form-FormFlaw.Mode
+check_named_mode it (Some mode) =
+    cond (is_sent it.engines || ltb 0 it.parents || is_sent it.everies || it.is_rerun) (Some Mixed) (
+    cond (is_only it.models AUTO) (check_checked it mode) (Some ModeModel))
+
+abbrev pub check_mode : form-Form → Option form-FormFlaw
+check_mode it =
+    cond (is_sent it.modes) (cond (is_some it.client) (Some Program) (check_named_mode it (mode_of it.modes))) None
+
+abbrev pub check_engine : form-Form → Option form-FormFlaw
+check_engine it =
+    cond (is_sent it.engines && not (is_only it.engines PLAYWRIGHT)) (Some Engine) (
+    cond ((way_of it).is_every
+        && (not (is_only it.everies ONE) || not (way_of it).is_playwright || ltb 0 it.cases || ltb 0 it.parents || it.is_rerun))
+      (Some Every) (
+    cond ((way_of it).is_playwright && not (is_only it.models AUTO && is_only it.targets it.test))
+      (Some form-FormFlaw.Playwright) None))
+
+abbrev pub is_request : Option (List ℕ) → Bool
+is_request None = false
+is_request (Some id) = is_request_id id
+
+abbrev pub or_flaw : (first second : Option form-FormFlaw) → Option form-FormFlaw
+or_flaw None second = second
+or_flaw (Some first) _ = Some first
+
+abbrev pub is_said : Option Bool → Bool
+is_said None = false
+is_said (Some _) = true
+
+abbrev pub check_form : form-Form → Option form-FormFlaw
+check_form it =
+    cond (not (is_sent it.known)) (Some NoTarget) (
+    cond (not (are_fields Launch it.names)) (Some Fields) (
+    cond (not (is_request (sole it.requests))) (Some Request) (
+    cond (not (is_model it)) (Some form-FormFlaw.Model) (
+    cond (not (is_target it)) (Some form-FormFlaw.Target) (
+    cond (is_sent it.checks && not (is_said (checks_of it.checks))) (Some Checks) (
+    or_flaw (check_mode it) (check_engine it)))))))

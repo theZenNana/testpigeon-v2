@@ -1,0 +1,105 @@
+-- The answer of each operation of a launch. The code 0 means that nothing stands in the way.
+
+from Rattle.tp2_actions.specs use check_batch, page_after
+from Rattle.tp2_actions.types use queue-Page, queue-Turn
+from Rattle.tp2_actions_wire.specs use entry, flaw_code, offered
+from Rattle.tp2_admit.specs use
+    check_case, check_form, check_lot, checks_database, has_engine, model_of, small_of, stage_of, way_of
+from Rattle.tp2_admit.types use case-Ask, case-Entry, form-FormFlaw, form-Mode, form-Way, lot-LotFlaw
+from Rattle.tp2_admit_wire.specs.Read use ask, batch, form, lot
+from Rattle.tp2_model.types use offer-Offered
+from Rattle.tp2_qualify.types use stages-Run, stages-Step
+from Rattle.tp2_qualify_wire.specs use run
+from Rattle.tp2_wire.specs use enc_bool, enc_u64, list, sized, then
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], false, true, ℕ, ◌++◌, ◌∷◌
+
+abbrev pub form_code : Option form-FormFlaw → ℕ
+form_code None = 0
+form_code (Some form-FormFlaw.NoTarget) = 1
+form_code (Some form-FormFlaw.Fields) = 2
+form_code (Some form-FormFlaw.Request) = 3
+form_code (Some form-FormFlaw.Model) = 4
+form_code (Some form-FormFlaw.Target) = 5
+form_code (Some form-FormFlaw.Checks) = 6
+form_code (Some form-FormFlaw.Program) = 7
+form_code (Some form-FormFlaw.Mode) = 8
+form_code (Some form-FormFlaw.Mixed) = 9
+form_code (Some form-FormFlaw.ModeModel) = 10
+form_code (Some form-FormFlaw.ModeTarget) = 11
+form_code (Some form-FormFlaw.Engine) = 12
+form_code (Some form-FormFlaw.Every) = 13
+form_code (Some form-FormFlaw.Playwright) = 14
+
+abbrev pub mode_code : Option form-Mode → ℕ
+mode_code None = 0
+mode_code (Some form-Mode.Full) = 1
+mode_code (Some form-Mode.Large) = 2
+mode_code (Some form-Mode.Small) = 3
+mode_code (Some form-Mode.Playwright) = 4
+
+abbrev pub maybe_bytes : Option Bool → List ℕ
+maybe_bytes None = enc_bool false
+maybe_bytes (Some flag) = enc_bool true ++ enc_bool flag
+
+abbrev pub way_bytes : form-Way → List ℕ
+way_bytes way = enc_bool way.is_playwright ++ enc_bool way.is_every ++ [ mode_code way.mode ] ++ maybe_bytes way.verify_db
+
+abbrev pub about_form : List ℕ → Option (List ℕ × List ℕ)
+about_form bytes = then (form bytes) λ it. Some (form_code (check_form it.0) ∷ way_bytes (way_of it.0), it.1)
+
+abbrev pub step_code : Option stages-Step → ℕ
+step_code None = 0
+step_code (Some stages-Step.Large) = 1
+step_code (Some stages-Step.Small) = 2
+step_code (Some stages-Step.Playwright) = 3
+
+abbrev pub entry_bytes : case-Ask → case-Entry → List offer-Offered → List stages-Run → Option (List ℕ)
+entry_bytes by it models runs =
+    then (sized (model_of (stage_of by it runs) it models)) λ model.
+      then (sized (small_of it models)) λ small.
+        Some ([ flaw_code (check_case by it models runs) ] ++ enc_bool (has_engine by it) ++ [ step_code (stage_of by it runs) ]
+          ++ model ++ small)
+
+abbrev pub about_entry : List ℕ → Option (List ℕ × List ℕ)
+about_entry bytes =
+    then (ask bytes) λ by.
+      then (entry by.1) λ it.
+        then (list offered it.1) λ models.
+          then (list run models.1) λ runs.
+            then (entry_bytes by.0 it.0 models.0 runs.0) λ written. Some (written, runs.1)
+
+abbrev pub lot_code : Option lot-LotFlaw → ℕ × ℕ
+lot_code None = (0, 0)
+lot_code (Some lot-LotFlaw.NoneReady) = (1, 0)
+lot_code (Some lot-LotFlaw.NoCases) = (2, 0)
+lot_code (Some (lot-LotFlaw.Case at)) = (3, at)
+lot_code (Some lot-LotFlaw.Parents) = (4, 0)
+lot_code (Some lot-LotFlaw.NoParent) = (5, 0)
+lot_code (Some lot-LotFlaw.OtherCase) = (6, 0)
+lot_code (Some lot-LotFlaw.Engine) = (7, 0)
+lot_code (Some lot-LotFlaw.Checks) = (8, 0)
+
+abbrev pub placed_bytes : ℕ × ℕ → List ℕ
+placed_bytes code = code.0 ∷ enc_u64 code.1
+
+abbrev pub about_lot : List ℕ → Option (List ℕ × List ℕ)
+about_lot bytes =
+    then (lot bytes) λ it. Some (placed_bytes (lot_code (check_lot it.0)) ++ enc_bool (checks_database it.0), it.1)
+
+abbrev pub turn_code : queue-Turn → ℕ × ℕ
+turn_code queue-Turn.Queue = (0, 0)
+turn_code queue-Turn.AlreadySent = (1, 0)
+turn_code queue-Turn.OtherChoices = (2, 0)
+turn_code (queue-Turn.Busy at) = (3, at)
+turn_code (queue-Turn.OwnReviewer at) = (4, at)
+turn_code (queue-Turn.SharedReviewer at) = (5, at)
+
+abbrev pub page_code : queue-Page → ℕ
+page_code queue-Page.Scenario = 1
+page_code queue-Page.Run = 2
+page_code queue-Page.List = 3
+page_code queue-Page.Evaluations = 4
+
+abbrev pub about_batch : List ℕ → Option (List ℕ × List ℕ)
+about_batch bytes =
+    then (batch bytes) λ it. Some (placed_bytes (turn_code (check_batch it.0)) ++ [ page_code (page_after it.0.planned) ], it.1)

@@ -1,0 +1,123 @@
+-- How the data of the rules is read. The fields come in the order of the structs.
+
+from Rattle.tp2_actions.types use actions-Review, actions-Unblock, settings-Rule, settings-Settings, settings-Target
+from Rattle.tp2_admit.types use case-Entry
+from Rattle.tp2_model.types use offer-Offered
+from Rattle.tp2_qualify.types use stages-Case, stages-Version
+from Rattle.tp2_wire.specs use get_bool, get_u64, list, maybe, then, word
+from RattleGenerated.Prelude use List, Option, Some, ℕ
+
+abbrev pub offered : List ℕ → Option (offer-Offered × List ℕ)
+offered bytes =
+    then (word bytes) λ id.
+      then (get_bool id.1) λ claude.
+        then (get_bool claude.1) λ routed.
+          Some (record {
+            id = id.0;
+            claude = claude.0;
+            routed = routed.0;
+          }, routed.1)
+
+abbrev pub version : List ℕ → Option (stages-Version × List ℕ)
+version bytes =
+    then (word bytes) λ path.
+      then (word path.1) λ hash.
+        Some (record {
+          path = path.0;
+          hash = hash.0;
+        }, hash.1)
+
+abbrev pub case : List ℕ → Option (stages-Case × List ℕ)
+case bytes =
+    then (version bytes) λ the_version.
+      then (maybe get_bool the_version.1) λ playwright.
+        Some (record {
+          version = the_version.0;
+          playwright = playwright.0;
+        }, playwright.1)
+
+abbrev pub entry : List ℕ → Option (case-Entry × List ℕ)
+entry bytes =
+    then (case bytes) λ of.
+      then (get_bool of.1) λ is_known.
+        then (get_bool is_known.1) λ is_useless.
+          then (get_bool is_useless.1) λ is_archived.
+            then (maybe word is_archived.1) λ global.
+              then (maybe word global.1) λ own.
+                Some (record {
+                  case = of.0;
+                  is_known = is_known.0;
+                  is_useless = is_useless.0;
+                  is_archived = is_archived.0;
+                  global = global.0;
+                  own = own.0;
+                }, own.1)
+
+abbrev pub unblock : List ℕ → Option (actions-Unblock × List ℕ)
+unblock bytes =
+    then (list word bytes) λ targets.
+      then (list word targets.1) λ runs.
+        then (list word runs.1) λ known.
+          Some (record {
+            targets = targets.0;
+            runs = runs.0;
+            known = known.0;
+          }, known.1)
+
+abbrev pub review : List ℕ → Option (actions-Review × List ℕ)
+review bytes =
+    then (list word bytes) λ names.
+      then (get_u64 names.1) λ runs.
+        then (list word runs.1) λ models.
+          then (list word models.1) λ details.
+            then (list word details.1) λ archives.
+              then (list word archives.1) λ known.
+                Some (record {
+                  names = names.0;
+                  runs = runs.0;
+                  models = models.0;
+                  details = details.0;
+                  archives = archives.0;
+                  known = known.0;
+                }, known.1)
+
+abbrev pub settings : List ℕ → Option (settings-Settings × List ℕ)
+settings bytes =
+    then (list word bytes) λ names.
+      then (list word names.1) λ intents.
+        then (list word intents.1) λ run_models.
+          then (list word run_models.1) λ modes.
+            then (list word modes.1) λ models.
+              then (list word models.1) λ known.
+                then (list offered known.1) λ the_offered.
+                  Some (record {
+                    names = names.0;
+                    intents = intents.0;
+                    run_models = run_models.0;
+                    modes = modes.0;
+                    models = models.0;
+                    known = known.0;
+                    offered = the_offered.0;
+                  }, the_offered.1)
+
+abbrev pub target : List ℕ → Option (settings-Target × List ℕ)
+target bytes =
+    then (word bytes) λ path.
+      then (get_bool path.1) λ is_valid.
+        then (get_bool is_valid.1) λ is_saved.
+          Some (record {
+            path = path.0;
+            is_valid = is_valid.0;
+            is_saved = is_saved.0;
+          }, is_saved.1)
+
+abbrev pub rule : List ℕ → Option (settings-Rule × List ℕ)
+rule bytes =
+    then (settings bytes) λ the_form.
+      then (list word the_form.1) λ backs.
+        then (list target backs.1) λ cases.
+          Some (record {
+            form = the_form.0;
+            backs = backs.0;
+            cases = cases.0;
+          }, cases.1)

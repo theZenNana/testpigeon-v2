@@ -1,0 +1,181 @@
+-- How the data of the rules is read. The fields come in the order of the structs.
+
+from Rattle.tp2_actions.types use queue-Batch, queue-Other, queue-Planned, queue-Sent
+from Rattle.tp2_admit.types use case-Ask, case-CaseFlaw, form-Form, form-Mode, form-Way, lot-Chosen, lot-Lot, lot-Parent
+from Rattle.tp2_qualify_wire.specs use request
+from Rattle.tp2_wire.specs use get_bool, get_u64, get_u8, list, maybe, then, word
+from RattleGenerated.Prelude use List, None, Option, Some, cond, eqb, ltb, ℕ
+
+abbrev pub mode_of : (code : ℕ) → Option form-Mode
+mode_of code =
+    cond (eqb code 1) (Some form-Mode.Full) (
+    cond (eqb code 2) (Some form-Mode.Large) (
+    cond (eqb code 3) (Some form-Mode.Small) (
+    cond (eqb code 4) (Some form-Mode.Playwright) (
+    None))))
+
+-- An unknown code refuses the record.
+abbrev pub mode : List ℕ → Option (Option form-Mode × List ℕ)
+mode bytes = then (get_u8 bytes) λ code. cond (ltb 4 code.0) None (Some (mode_of code.0, code.1))
+
+abbrev pub flaw_of : (code : ℕ) → Option case-CaseFlaw
+flaw_of code =
+    cond (eqb code 1) (Some case-CaseFlaw.Unknown) (
+    cond (eqb code 2) (Some case-CaseFlaw.Skipped) (
+    cond (eqb code 3) (Some case-CaseFlaw.Local) (
+    cond (eqb code 4) (Some case-CaseFlaw.NotStaged) (
+    cond (eqb code 5) (Some case-CaseFlaw.Useless) (
+    cond (eqb code 6) (Some case-CaseFlaw.Archived) (
+    cond (eqb code 7) (Some case-CaseFlaw.Visual) (
+    cond (eqb code 8) (Some case-CaseFlaw.NoPlan) (
+    cond (eqb code 9) (Some case-CaseFlaw.TooEarly) (
+    cond (eqb code 10) (Some case-CaseFlaw.OtherModel) (
+    cond (eqb code 11) (Some case-CaseFlaw.Unavailable) (
+    cond (eqb code 12) (Some case-CaseFlaw.NeedsLarge) (
+    None))))))))))))
+
+-- An unknown code refuses the record.
+abbrev pub flaw : List ℕ → Option (Option case-CaseFlaw × List ℕ)
+flaw bytes = then (get_u8 bytes) λ code. cond (ltb 12 code.0) None (Some (flaw_of code.0, code.1))
+
+abbrev pub form : List ℕ → Option (form-Form × List ℕ)
+form bytes =
+    then (list word bytes) λ names.
+    then (list word names.1) λ requests.
+    then (list word requests.1) λ models.
+    then (list word models.1) λ targets.
+    then (list word targets.1) λ checks.
+    then (list word checks.1) λ modes.
+    then (list word modes.1) λ engines.
+    then (list word engines.1) λ everies.
+    then (get_u64 everies.1) λ cases.
+    then (get_u64 cases.1) λ parents.
+    then (get_bool parents.1) λ is_rerun.
+    then (maybe word is_rerun.1) λ client.
+    then (list word client.1) λ the_offered.
+    then (list word the_offered.1) λ known.
+    then (word known.1) λ test.
+    Some (record {
+      names = names.0;
+      requests = requests.0;
+      models = models.0;
+      targets = targets.0;
+      checks = checks.0;
+      modes = modes.0;
+      engines = engines.0;
+      everies = everies.0;
+      cases = cases.0;
+      parents = parents.0;
+      is_rerun = is_rerun.0;
+      client = client.0;
+      offered = the_offered.0;
+      known = known.0;
+      test = test.0;
+    }, test.1)
+
+abbrev pub way : List ℕ → Option (form-Way × List ℕ)
+way bytes =
+    then (get_bool bytes) λ is_playwright.
+      then (get_bool is_playwright.1) λ is_every.
+        then (mode is_every.1) λ the_mode.
+          then (maybe get_bool the_mode.1) λ verify_db.
+            Some (record {
+              is_playwright = is_playwright.0;
+              is_every = is_every.0;
+              mode = the_mode.0;
+              verify_db = verify_db.0;
+            }, verify_db.1)
+
+abbrev pub ask : List ℕ → Option (case-Ask × List ℕ)
+ask bytes =
+    then (way bytes) λ the_way.
+      then (word the_way.1) λ model.
+        Some (record {
+          way = the_way.0;
+          model = model.0;
+        }, model.1)
+
+abbrev pub chosen : List ℕ → Option (lot-Chosen × List ℕ)
+chosen bytes =
+    then (word bytes) λ path.
+      then (flaw path.1) λ the_flaw.
+        Some (record {
+          path = path.0;
+          flaw = the_flaw.0;
+        }, the_flaw.1)
+
+abbrev pub parent : List ℕ → Option (lot-Parent × List ℕ)
+parent bytes =
+    then (word bytes) λ path.
+      then (maybe word path.1) λ engine.
+        then (maybe get_bool engine.1) λ verify_db.
+          Some (record {
+            path = path.0;
+            engine = engine.0;
+            verify_db = verify_db.0;
+          }, verify_db.1)
+
+abbrev pub lot : List ℕ → Option (lot-Lot × List ℕ)
+lot bytes =
+    then (way bytes) λ the_way.
+      then (list chosen the_way.1) λ cases.
+        then (list word cases.1) λ parents.
+          then (maybe word parents.1) λ rerun.
+            then (maybe parent rerun.1) λ from.
+              Some (record {
+                way = the_way.0;
+                cases = cases.0;
+                parents = parents.0;
+                rerun = rerun.0;
+                parent = from.0;
+              }, from.1)
+
+abbrev pub sent : List ℕ → Option (queue-Sent × List ℕ)
+sent bytes =
+    then (word bytes) λ id.
+      then (maybe word id.1) λ from.
+        then (maybe word from.1) λ the_target.
+          then (maybe get_bool the_target.1) λ verify_db.
+            then (get_bool verify_db.1) λ is_continuation.
+              then (request is_continuation.1) λ asked.
+                Some (record {
+                  id = id.0;
+                  parent = from.0;
+                  target = the_target.0;
+                  verify_db = verify_db.0;
+                  is_continuation = is_continuation.0;
+                  request = asked.0;
+                }, asked.1)
+
+abbrev pub other : List ℕ → Option (queue-Other × List ℕ)
+other bytes =
+    then (word bytes) λ status.
+      then (maybe word status.1) λ the_mode.
+        Some (record {
+          status = status.0;
+          mode = the_mode.0;
+        }, the_mode.1)
+
+abbrev pub plan : List ℕ → Option (queue-Planned × List ℕ)
+plan bytes =
+    then (sent bytes) λ the_sent.
+      then (maybe (list word) the_sent.1) λ reviewers.
+        then (list other reviewers.1) λ others.
+          Some (record {
+            sent = the_sent.0;
+            reviewers = reviewers.0;
+            others = others.0;
+          }, others.1)
+
+abbrev pub batch : List ℕ → Option (queue-Batch × List ℕ)
+batch bytes =
+    then (list plan bytes) λ planned.
+      then (list sent planned.1) λ stored.
+        then (list word stored.1) λ reviewers.
+          then (list word reviewers.1) λ known.
+            Some (record {
+              planned = planned.0;
+              stored = stored.0;
+              reviewers = reviewers.0;
+              known = known.0;
+            }, known.1)

@@ -23,6 +23,12 @@ Everything starts from `rattle/run`.
 | `rules/03-catalog/tp2_forms/` | the forms of the cases page: moves, corrections, marks |
 | `rules/03-catalog/tp2_paths_wire/` | operations 37-45: reads the records, calls the rules, writes the replies |
 | `rules/03-catalog/tp2_catalog_wire/` | operations 46-58, and the batches of 37-58 |
+| `rules/04-admit/tp2_admit/` | the fields every form shares, and a launch: its form, each case, all the cases together; also why a case is not exported |
+| `rules/04-admit/tp2_actions/` | the runs of a launch against the store, then the other forms: reruns, unblocking, archiving, cancelling, reviews, settings, the rule of a case |
+| `rules/04-admit/tp2_select/` | the MCP client: pages of cases, selection, the start of a batch |
+| `rules/04-admit/tp2_select_wire/` | operations 71-77: reads the records, calls the rules, writes the replies |
+| `rules/04-admit/tp2_actions_wire/` | operations 63-70: reads the records, calls the rules, writes the replies |
+| `rules/04-admit/tp2_admit_wire/` | operations 59-62, and the batches of 59-77 |
 | `rules/NN-*/tests/` | reference vectors and mutations |
 | `core/manifest.sha256` | digest of the binary the console accepts |
 | `core/mutations.tsv` | what killed each mutation in the last run |
@@ -94,8 +100,27 @@ In a crate, `src/` is the code, `specs/` is the promise, `lemmas/` holds the law
 | Who sends a correction | 56 | `tp2_forms/src/forms.rt` | `http.ts` |
 | Why the form of a correction is refused | 57 | `tp2_forms/src/forms.rt` | `http.ts` |
 | Whether a case may be marked, and the page to go back to | 58 | `tp2_forms/src/forms.rt` | `http.ts` |
+| Why a launch form is refused, and how its cases run | 59 | `tp2_admit/src/form.rt` | `http.ts` |
+| Why a case of the form does not start, or its stage and models | 60 | `tp2_admit/src/case.rt` | `http.ts` |
+| Why the cases of the form do not start together, and whether they check the database | 61 | `tp2_admit/src/lot.rt` | `http.ts` |
+| Whether the form was already sent, and what stops the queue | 62 | `tp2_actions/src/queue.rt` | `http.ts` |
+| Whether a run can be started again from its page | 63 | `tp2_actions/src/actions.rt` | `http.ts` |
+| Why the Playwright test of a case is not exported | 64 | `tp2_admit/src/case.rt` | `http.ts` |
+| Why the form that lifts a block is refused | 65 | `tp2_actions/src/actions.rt` | `http.ts` |
+| Whether the key of the archive form holds | 66 | `tp2_actions/src/actions.rt` | `http.ts` |
+| Whether the cancel form names one batch | 67 | `tp2_actions/src/actions.rt` | `http.ts` |
+| Why a request for reviews is refused, and the page to go back to | 68 | `tp2_actions/src/actions.rt` | `http.ts` |
+| Why the settings are refused, and what they save | 69 | `tp2_actions/src/settings.rt` | `http.ts` |
+| Why the rule of a case is refused, and what it saves | 70 | `tp2_actions/src/settings.rt` | `http.ts` |
+| Why a page of the catalog or of a batch is not asked for | 71 | `tp2_select/src/batch.rt` | `mcp-client.ts` |
+| Why a batch is refused before the console is asked | 72 | `tp2_select/src/batch.rt` | `mcp-client.ts` |
+| The cases of one page of the catalog | 73 | `tp2_select/src/listing.rt` | `mcp-client.ts` |
+| Which cases a selection starts | 74 | `tp2_select/src/selection.rt` | `mcp-client.ts` |
+| The model a batch is sent with | 75 | `tp2_select/src/batch.rt` | `mcp-client.ts` |
+| The model a saved batch reports | 76 | `tp2_select/src/batch.rt` | `mcp-client.ts` |
+| What an HTTP status of the console means | 77 | `tp2_select/src/batch.rt` | `mcp-client.ts` |
 
-The fields of each request are in the encoder with the same op code in `console/rattle.ts` and in `specs/Read.antt` of the crate that reads it: `tp2_qualify_wire`, `tp2_queue_wire`, `tp2_history_wire`, `tp2_paths_wire` or `tp2_catalog_wire`. Refusal texts, HTML, SQL and file reading stay in TypeScript.
+The fields of each request are in the encoder with the same op code in `console/rattle.ts` and in `specs/Read.antt` of the crate that reads it: `tp2_qualify_wire`, `tp2_queue_wire`, `tp2_history_wire`, `tp2_paths_wire`, `tp2_catalog_wire`, `tp2_admit_wire`, `tp2_actions_wire` or `tp2_select_wire`. Refusal texts, HTML, SQL and file reading stay in TypeScript.
 
 ## Transitional: what TypeScript still decides, and until when
 
@@ -103,12 +128,18 @@ The fields of each request are in the encoder with the same op code in `console/
 - The `invitation` and `archived` flags of operation 7, and the `invitation` flag of operations 14 and 26, are answers of operations 38 and 46. TypeScript only carries them from one call to the next, and the rules that receive them do not check them again. No slice is planned for this.
 - What a scenario of `invitations.ts` reports, `result()` with its checkpoints: moves in slice 7 (B7). Its titles, its test files and the names of its workers are tables in TypeScript, picked by the answer of operation 38.
 - YAML is parsed in TypeScript. Operations 49 and 50 receive an outline: the keys, the number of cases and the text of every string. The schema of each node is checked in TypeScript after operation 50. No slice is planned for them.
-- `e2eReady` in `console/mcp-client.ts`: the MCP client only sees the catalog received over HTTP, so it recomputes from `playwright` and `next` what operation 7 already says. Moves in slice 4 (B4). The console itself, `http.ts` included, takes `e2eReady` from Rattle.
+- The free text search of `listCases` in `console/mcp-client.ts`: Rattle has no Romanian lower case, so TypeScript says which cases hold the text and operation 73 receives a flag for each. No slice is planned for it.
+- The `archived` and `useless` flags of operation 60 and the `valid` and `saved` flags of operation 70 come from the store, from operation 46 and from the YAML check. The rules that receive them do not check them again. No slice is planned for this.
+- Three choices of `startBatch` in `console/mcp-client.ts`. `!info.target` refuses the batch when the console has no test target, before operations 74 and 75. `playwright ? []` gives operation 75 no cases for `engine: playwright`, which runs without a model, so it answers `auto`. `verifyDb ?? true` is the adapter's default: the form it posts always says whether the database is checked, and operation 59 reads that as a choice. No slice is planned for them.
+- `!way.every || !answer.flaw` in `submit` of `console/http.ts`: with `playwrightAll=1` TypeScript leaves out the cases to which operation 60 gave a flaw, and operation 61 receives only the ready ones. Cases named in the form all go to operation 61 with their flaws, and it refuses them. No slice is planned for it.
+- `askQuestion` in `console/rattle.ts` sends an offset that is not a safe integer (a fraction, `NaN`, 2^53 or more) to operation 71 as a missing one, `None`, because the protocol cannot carry it. The refusal itself comes from Rattle, which accepts no missing offset. No slice is planned for it.
+
+The decoders decide nothing, but they refuse a reply that the rules cannot give. In `console/rattle.ts`, operations 69 and 70 throw when a form is accepted without a choice of reviewers, and operation 73 throws when a place is outside the catalog it was asked about. `console/rattle-replies.test.ts` hands them such replies.
 
 - SQL still holds the storage, the `BEGIN IMMEDIATE` locks and the indexes. It narrows the rows a rule reads by status, target, model, case and archive; a test in `console/rattle-vectors.test.ts` compares the narrowed claims and batches with the rules on every row. The free text search (`q`, with the Romanian `fold()`) and the model and target filters of the history stay in SQL and are covered by the `listRuns` vectors.
 - Five queries in `store.ts` change a row directly by its status: a run saves its end only while it is `running` (`finishRunning`), the oldest queued review is claimed, a running review ends, and after a restart running runs and running reviews are interrupted. The unique index `runs_target_busy` also refuses a second busy run on a target. The `queue`, `finishReview` and `beginRecording` vectors cover them. No slice is planned for them.
 - Three small checks around the calls. `isStaged` in `enqueue` picks the runs whose case history is read before operation 14. `finishReview` asks operation 25 about a retry only when the review ended with `error`. `scheduler.ts` asks the store for 20 finished runs at a time, the same number as `LOT` in `tp2_queue/src/schedule.rt`, which operation 29 compares with; change both together. No slice is planned for them.
-- `views.ts` and `mcp-client.ts` compare the chosen zone with the name of the archive to pick the list they show. Which case is in the archive is the answer of operation 46. The one in `mcp-client.ts` moves in slice 4 (B4); no slice is planned for the one in `views.ts`.
+- `views.ts` compares the chosen zone with the name of the archive to pick the list it shows. Which case is in the archive is the answer of operation 46. No slice is planned for it.
 
 ## Properties proved separately
 
@@ -119,11 +150,11 @@ In `tp2_qualify/specs/Properties.antt`:
 - `newer_failure_returns_to_large`: a newer failure at the large stage sends the case back to it.
 - `stage_model_is_offered`: the model chosen for a stage is one of the offered ones.
 
-`lemmas/Laws.antt` in each crate fixes the boundaries: 0.5 is already enough for Gemini, the value just below requires Opus, -0 is 0, operation 59 does not exist. Those of `02-queue` also say that a held target takes no run, a cancelled run never goes on, a second error of a reviewer stays, an evaluation is never too slow, every run is on one of the two tabs, a page lists at most 50 runs, and a history cut into lots counts and lists the same runs as the whole one. Those of `03-catalog` say that `..` is never in the path of a case, a ref never starts with `-`, a case that a person moved stays there, a step without a node never runs, and a recording without steps publishes nothing.
+`lemmas/Laws.antt` in each crate fixes the boundaries: 0.5 is already enough for Gemini, the value just below requires Opus, -0 is 0, operation 78 does not exist. Those of `02-queue` also say that a held target takes no run, a cancelled run never goes on, a second error of a reviewer stays, an evaluation is never too slow, every run is on one of the two tabs, a page lists at most 50 runs, and a history cut into lots counts and lists the same runs as the whole one. Those of `03-catalog` say that `..` is never in the path of a case, a ref never starts with `-`, a case that a person moved stays there, a step without a node never runs, and a recording without steps publishes nothing. Those of `04-admit` say that a program never chooses a mode, a case missing from the catalog never starts, a used request never queues again, a selection of everything leaves the archive out, and a case without a model stops its batch.
 
 ## Protocol
 
-A frame is `[length u32][number u64][operation u8][payload]`, little-endian, and the length counts everything after it. The payload of operations 1-58 is `[count u32][records]`. A string is prefixed by its u32 length, an optional field by a 0 or 1 flag, a list by its element count. A score, or the second of a video, travels as IEEE-754 bits. Durations and moments are signed 64-bit milliseconds.
+A frame is `[length u32][number u64][operation u8][payload]`, little-endian, and the length counts everything after it. The payload of operations 1-77 is `[count u32][records]`. A string is prefixed by its u32 length, an optional field by a 0 or 1 flag, a list by its element count. A score, or the second of a video, travels as IEEE-754 bits. Durations and moments are signed 64-bit milliseconds.
 
 The program answers frames until input closes. It exits with 0 on a clean end, 1 on an interrupted read or write, and 2 on a refused request: over 8 MiB, unknown operation, malformed record, trailing bytes. `core/specs/Lib.antt` states exactly what was read and written in each case, and the proof holds on the machine code.
 
@@ -135,7 +166,7 @@ A history over 4 MiB of request does not go in one frame. `askPage` cuts it into
 
 ## Reference vectors and mutations
 
-`rules/01-calificare/tests/vectors.jsonl` holds 2711 answers given by the old TypeScript rules, produced by `generate.ts` before they were deleted. `rules/02-queue/tests/vectors.jsonl` holds another 2148, from the console at commit `e736e80`, and `rules/03-catalog/tests/vectors.jsonl` another 2429, from commit `bb5bbe6`. No file is regenerated from the current code. `console/rattle-vectors.test.ts` compares them with the binary. The `replay.ts` of `02-queue` and `03-catalog` plays an input on the console, the same way for the generator and for the test.
+`rules/01-calificare/tests/vectors.jsonl` holds 2711 answers given by the old TypeScript rules, produced by `generate.ts` before they were deleted. `rules/02-queue/tests/vectors.jsonl` holds another 2148, from the console at commit `e736e80`, and `rules/03-catalog/tests/vectors.jsonl` another 2429, from commit `bb5bbe6`, and `rules/04-admit/tests/vectors.jsonl` another 3001, from commit `f2fef83`. No file is regenerated from the current code. `console/rattle-vectors.test.ts` compares them with the binary. The `replay.ts` of `02-queue`, `03-catalog` and `04-admit` plays an input on the console, the same way for the generator and for the test.
 
 There are two kinds of mutation. A `*.diff` breaks a file in `src/` and must fail at proof time, with the name given in `# expect:`. A `*.pair.diff` breaks the code and the specification the same way, so the proof passes and only the vectors can stop it. Every rule file has at least one simple mutation.
 

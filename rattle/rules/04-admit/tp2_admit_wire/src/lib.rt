@@ -1,0 +1,12 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Operations 59-62, those of a launch, and the batches of 59-77. The other forms are read in tp2_actions_wire, the MCP client in
+//! tp2_select_wire.
+
+mod answer;
+mod launch;
+mod read;
+mod tests;
+
+pub use answer::{handle_batch, is_op};

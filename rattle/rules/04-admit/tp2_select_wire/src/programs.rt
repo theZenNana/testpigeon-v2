@@ -1,0 +1,220 @@
+//! The operations of the MCP client. In a code, 0 means that nothing is wrong.
+
+use crate::read::{cases, catalog, filter, needs, selection};
+use tp2_select::batch::{Choice, QuestionFlaw, Reply, Saved, StartFlaw, check_question, check_start, choose, needed, reply, saved};
+use tp2_select::listing::{active, is_on_page, matches, next_page};
+use tp2_select::selection::{Flaw, Mark, check_selection, marks};
+use tp2_wire::{get_bool, get_u64, maybe_bool, maybe_i64, maybe_word, put_bool, put_cell, put_u8, put_u64, word};
+
+ghost { use Rattle.tp2_wire.specs as wire };
+
+fn question_code(flaw: Option<QuestionFlaw>) -> u8
+    ensures { result ≡ specs.question_code flaw }
+{
+    match flaw {
+        None => 0,
+        Some(QuestionFlaw::Offset) => 1,
+        Some(QuestionFlaw::Batch) => 2,
+    }
+}
+
+/// 71: why a page of the catalog or of a batch is not asked for.
+pub fn about_question<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_question bytes.now }
+{
+    let (offset, rest) = maybe_i64(bytes)?;
+    let (batch, rest) = maybe_word(rest)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, question_code(check_question(offset, &batch)));
+    Some((out, rest))
+}
+
+fn start_code(flaw: Option<StartFlaw>) -> u8
+    ensures { result ≡ specs.start_code flaw }
+{
+    match flaw {
+        None => 0,
+        Some(StartFlaw::Request) => 1,
+        Some(StartFlaw::Playwright) => 2,
+    }
+}
+
+/// 72: why a batch is not started, before the console is asked anything.
+pub fn about_start<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_start bytes.now }
+{
+    let (request, rest) = word(bytes)?;
+    let (is_playwright, rest) = get_bool(rest)?;
+    let (has_model, rest) = get_bool(rest)?;
+    let (verify_db, rest) = maybe_bool(rest)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, start_code(check_start(&request, is_playwright, has_model, verify_db)));
+    Some((out, rest))
+}
+
+/// The matches on the page, each after a yes. The caller ends them with a no.
+fn put_page(out: &mut Vec<u8>, offset: u64, places: &[usize])
+    ensures { out.new ≡ out.old ++ specs.page_bytes offset 0 places.now }
+{
+    let mut at = 0;
+    for place in places {
+        if is_on_page(offset, at) {
+            put_bool(out, true);
+            put_u64(out, *place as u64);
+        }
+        at += 1;
+    }
+}
+
+fn put_next(out: &mut Vec<u8>, next: Option<u64>)
+    ensures { out.new ≡ out.old ++ specs.next_bytes next }
+{
+    match next {
+        Some(next) => {
+            put_bool(out, true);
+            put_u64(out, next);
+        }
+        None => put_bool(out, false),
+    }
+}
+
+/// 73: how many cases are active and how many match, where the next page starts, and the places of this one.
+pub fn about_listing<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_listing bytes.now }
+{
+    let (filter, rest) = filter(bytes)?;
+    let (cases, rest) = catalog(rest)?;
+    let places = matches(&filter, &cases);
+    let mut out = Vec::new();
+    put_u64(&mut out, active(&cases) as u64);
+    put_u64(&mut out, places.len() as u64);
+    put_next(&mut out, next_page(filter.offset, places.len()));
+    put_page(&mut out, filter.offset, &places);
+    put_bool(&mut out, false);
+    Some((out, rest))
+}
+
+fn flaw_code(flaw: Option<Flaw>) -> u8
+    ensures { result ≡ specs.flaw_code flaw }
+{
+    match flaw {
+        None => 0,
+        Some(Flaw::Choice) => 1,
+        Some(Flaw::Cases) => 2,
+        Some(Flaw::Blocked) => 3,
+        Some(Flaw::NoneReady) => 4,
+    }
+}
+
+fn mark_code(mark: Mark) -> u8
+    ensures { result ≡ specs.mark_code mark }
+{
+    match mark {
+        Mark::NotChosen => 0,
+        Mark::Runs => 1,
+        Mark::NoPlan => 2,
+        Mark::TooEarly => 3,
+    }
+}
+
+fn put_marks(out: &mut Vec<u8>, marks: &[Mark])
+    ensures { out.new ≡ out.old ++ specs.marks_bytes marks.now }
+{
+    for it in marks {
+        put_u8(out, mark_code(*it));
+    }
+}
+
+/// 74: why nothing starts, then one mark for each case of the catalog.
+pub fn about_selection<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_selection bytes.now }
+{
+    let (by, rest) = selection(bytes)?;
+    let (cases, rest) = cases(rest)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, flaw_code(check_selection(&by, &cases)));
+    put_marks(&mut out, &marks(&by, &cases));
+    Some((out, rest))
+}
+
+fn choice_code(choice: Choice) -> u8
+    ensures { result ≡ specs.choice_code choice }
+{
+    match choice {
+        Choice::Missing => 1,
+        Choice::Other => 2,
+        Choice::Auto => 3,
+        Choice::One => 4,
+    }
+}
+
+/// These texts one after another, or nothing when one of them is too long for the format.
+fn cells(texts: &[Vec<u8>]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.cells texts.now }
+{
+    let mut out = Vec::new();
+    for text in texts {
+        if !put_cell(&mut out, text) {
+            return None;
+        }
+    }
+    Some(out)
+}
+
+/// 75: which model is posted, then the models that the chosen cases need.
+pub fn about_needed<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_needed bytes.now }
+{
+    let (asked, rest) = maybe_word(bytes)?;
+    let (cases, rest) = needs(rest)?;
+    let models = needed(&cases);
+    let written = cells(&models)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, choice_code(choose(&asked, &cases, &models)));
+    put_u64(&mut out, models.len() as u64);
+    out.extend_from_slice(&written);
+    Some((out, rest))
+}
+
+fn saved_code(saved: Saved) -> u8
+    ensures { result ≡ specs.saved_code saved }
+{
+    match saved {
+        Saved::Engine => 1,
+        Saved::One => 2,
+        Saved::Mixed => 3,
+    }
+}
+
+/// 76: the model that a saved batch reports.
+pub fn about_saved<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_saved bytes.now }
+{
+    let (has_engine, rest) = get_bool(bytes)?;
+    let (models, rest) = get_u64(rest)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, saved_code(saved(has_engine, models)));
+    Some((out, rest))
+}
+
+fn reply_code(reply: Reply) -> u8
+    ensures { result ≡ specs.reply_code reply }
+{
+    match reply {
+        Reply::Done => 1,
+        Reply::Conflict => 2,
+        Reply::Unknown => 3,
+        Reply::Refused => 4,
+    }
+}
+
+/// 77: what the HTTP status of the console means.
+pub fn about_reply<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_reply bytes.now }
+{
+    let (is_form, rest) = get_bool(bytes)?;
+    let (status, rest) = get_u64(rest)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, reply_code(reply(is_form, status)));
+    Some((out, rest))
+}

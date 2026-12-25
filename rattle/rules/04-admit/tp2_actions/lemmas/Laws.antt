@@ -1,0 +1,18 @@
+-- What the queue and the settings guarantee, beyond each function on its own.
+
+from Rattle.tp2_actions.specs.Queue use asked, check_batch
+from Rattle.tp2_actions.specs.Settings use check_target, leaves_none
+from Rattle.tp2_actions.types use queue-Batch, queue-Turn, settings-Flaw, settings-Reviewers, settings-Settings, settings-Target
+from Rattle.tp2_admit.specs use is_local
+from Rattle.tp2_model.specs use is_eval
+from RattleGenerated.Prelude use Some, false, ltb, ◌≡◌
+
+-- A request id queues runs once.
+pub used_request_never_queues : (it : queue-Batch) → check_batch it ≡ queue-Turn.Queue → ltb 0 (asked it.stored) ≡ false
+used_request_never_queues it queues = grind
+
+-- A case that is gone takes no reviewers of its own.
+pub gone_case_takes_no_reviewers : (form : settings-Settings) (choice : settings-Reviewers) (it : settings-Target)
+    → it.is_valid ≡ false → leaves_none choice ≡ false → is_local it.path ≡ false → is_eval it.path ≡ false
+    → check_target form choice it ≡ Some settings-Flaw.UnknownCase
+gone_case_takes_no_reviewers form choice it gone chosen browser scenario = grind

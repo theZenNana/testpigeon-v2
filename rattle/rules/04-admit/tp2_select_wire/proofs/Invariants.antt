@@ -1,0 +1,48 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌++◌, ◌+◌, ◌≡◌, ◌≤◌
+from Rattle.tp2_select_wire.crate.given use
+    programs-cells-given, programs-put_marks-given, programs-put_page-given, read-cases-given, read-catalog-given,
+    read-needs-given
+use Rattle.tp2_select_wire.specs as specs
+use Rattle.tp2_wire.specs as wire
+
+-- What is left to read gives the same answer as the whole list.
+abbrev pub read-catalog {𝓁} : read-catalog-given {𝓁, _}
+read-catalog = record {
+  loop-left = λ now. wire.items specs.shown now.left now.rest.now now.done ≡ wire.list specs.shown now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub read-cases {𝓁} : read-cases-given {𝓁, _}
+read-cases = record {
+  loop-left = λ now. wire.items specs.listed now.left now.rest.now now.done ≡ wire.list specs.listed now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub read-needs {𝓁} : read-needs-given {𝓁, _}
+read-needs = record {
+  loop-left = λ now. wire.items specs.need now.left now.rest.now now.done ≡ wire.list specs.need now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}
+
+-- What is written, followed by what is left to write, is the whole answer.
+abbrev pub programs-put_page {𝓁} : programs-put_page-given {𝓁, _}
+programs-put_page = record {
+  loop-place = λ now.
+      (now.out.old ++ specs.page_bytes now.offset now.at now.place-iterator
+          ≡ now.args.out.old ++ specs.page_bytes now.offset 0 now.args.places.now)
+      × (now.out.new ≡ now.args.out.new)
+      × (now.at + length now.place-iterator ≤ length now.args.places.now);
+}
+
+abbrev pub programs-put_marks {𝓁} : programs-put_marks-given {𝓁, _}
+programs-put_marks = record {
+  loop-it = λ now.
+      (now.out.old ++ specs.marks_bytes now.it-iterator ≡ now.args.out.old ++ specs.marks_bytes now.args.marks.now)
+      × (now.out.new ≡ now.args.out.new);
+}
+
+abbrev pub programs-cells {𝓁} : programs-cells-given {𝓁, _}
+programs-cells = record { loop-text = λ now. specs.cells_from now.out now.text-iterator ≡ specs.cells now.args.texts.now; }

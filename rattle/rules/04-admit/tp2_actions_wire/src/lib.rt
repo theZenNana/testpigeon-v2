@@ -1,0 +1,14 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Operations 63-70, those of the other forms: each reads a record, calls its rule and writes the answer. The batches are in
+//! tp2_admit_wire.
+
+mod forms;
+mod read;
+mod tests;
+
+pub use forms::{
+    about_archive_key, about_cancel, about_export, about_rerun, about_review, about_rule, about_settings, about_unblock, flaw_code,
+};
+pub use read::{entry, offers};

@@ -1,0 +1,60 @@
+-- A batch started or read by a program.
+
+from Rattle.tp2_admit.specs use is_local, is_request_id
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_queue.specs use has
+from Rattle.tp2_select.types use
+    batch-Choice, batch-Need, batch-QuestionFlaw, batch-Reply, batch-Saved, batch-StartFlaw
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, not, true, ℕ, ℤ, ◌&&◌, ◌++◌, ◌∷◌, ◌||◌
+from RattleIntegers.Integer use leb_ℤ, pos
+
+abbrev pub is_offset : Option ℤ → Bool
+is_offset None = false
+is_offset (Some offset) = leb_ℤ (pos 0) offset
+
+abbrev pub check_id : Option (List ℕ) → Option batch-QuestionFlaw
+check_id None = None
+check_id (Some batch) = cond (is_request_id batch) None (Some batch-QuestionFlaw.Batch)
+
+abbrev pub check_question : Option ℤ → Option (List ℕ) → Option batch-QuestionFlaw
+check_question offset batch = cond (not (is_offset offset)) (Some batch-QuestionFlaw.Offset) (check_id batch)
+
+abbrev pub is_skipped : Option Bool → Bool
+is_skipped None = false
+is_skipped (Some verify_db) = not verify_db
+
+abbrev pub check_start : (request : List ℕ) → (playwright modeled : Bool) → (verify_db : Option Bool) → Option batch-StartFlaw
+check_start request playwright modeled verify_db =
+    cond (not (is_request_id request)) (Some batch-StartFlaw.Request) (
+    cond (playwright && (modeled || is_skipped verify_db)) (Some batch-StartFlaw.Playwright) None)
+
+abbrev pub needed : (models : List (List ℕ)) → List batch-Need → List (List ℕ)
+needed models [] = models
+needed models (it ∷ rest) =
+    needed (cond (not (is_local it.path) && not (has it.model models)) (models ++ [ it.model ]) models) rest
+
+abbrev pub has_stages : List batch-Need → Bool
+has_stages [] = false
+has_stages (it ∷ rest) = it.has_stages || has_stages rest
+
+abbrev pub is_sole : (model : List ℕ) → List (List ℕ) → Bool
+is_sole _ [] = false
+is_sole model (only ∷ []) = same only model
+is_sole _ (_ ∷ _ ∷ _) = false
+
+abbrev pub choose_for : (asked : Option (List ℕ)) → List batch-Need → List (List ℕ) → batch-Choice
+choose_for None cases models = cond (eqb (length models) 1 && not (has_stages cases)) batch-Choice.One batch-Choice.Auto
+choose_for (Some asked) _ models = cond (is_sole asked models) batch-Choice.One batch-Choice.Other
+
+abbrev pub choose : (asked : Option (List ℕ)) → List batch-Need → List (List ℕ) → batch-Choice
+choose asked cases models = cond (has [] models) batch-Choice.Missing (choose_for asked cases models)
+
+abbrev pub saved : (engine : Bool) → (models : ℕ) → batch-Saved
+saved engine models = cond engine batch-Saved.Engine (cond (eqb models 1) batch-Saved.One batch-Saved.Mixed)
+
+abbrev pub reply : (form : Bool) → (status : ℕ) → batch-Reply
+reply form status =
+    cond form
+      (cond (eqb status 303) batch-Reply.Done (cond (eqb status 409) batch-Reply.Conflict batch-Reply.Refused))
+      (cond (eqb status 200) batch-Reply.Done (cond (eqb status 404) batch-Reply.Unknown batch-Reply.Refused))

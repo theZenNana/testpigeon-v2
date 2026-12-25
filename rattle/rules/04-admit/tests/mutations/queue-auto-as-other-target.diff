@@ -1,0 +1,13 @@
+# expect: queue-is_same.*has goals
+# A run for any target got one when it started. The mutation takes that for another choice.
+--- a/rules/04-admit/tp2_actions/src/queue.rt
++++ b/rules/04-admit/tp2_actions/src/queue.rt
+@@ -95,7 +95,7 @@
+     let is_checked = !matches!(stored.verify_db, Some(false)) == !matches!(it.verify_db, Some(false));
+     let has_version = new.engine.is_some() || new.stage.is_some();
+     same_option(&old.model, &new.model) && same_option(&stored.parent, &it.parent)
+-        && (it.target.is_none() || same_option(&stored.target, &it.target)) && (is_eval(&new.version.path) || is_checked)
++        && same_option(&stored.target, &it.target) && (is_eval(&new.version.path) || is_checked)
+         && same_option(&old.engine, &new.engine) && same_option(&old.stage, &new.stage)
+         && (!has_version || same(&old.version.hash, &new.version.hash)) && same_option(&old.mode, &new.mode)
+         && same_chain(&old.chain, &new.chain)

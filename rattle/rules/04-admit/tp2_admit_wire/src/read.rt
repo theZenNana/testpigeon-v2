@@ -1,0 +1,257 @@
+//! Reads the data of the rules. The fields come in the order of the structs.
+
+use tp2_actions::queue::{Batch, Other, Planned, Sent};
+use tp2_admit::case::{Ask, CaseFlaw};
+use tp2_admit::form::{Form, Mode, Way};
+use tp2_admit::lot::{Chosen, Lot, Parent};
+use tp2_qualify_wire::request;
+use tp2_select_wire::maybe_words;
+use tp2_wire::{get_bool, get_u32, get_u64, get_u8, maybe_bool, maybe_word, word, words};
+
+ghost { use Rattle.tp2_wire.specs as wire };
+
+fn mode_of(code: u8) -> Option<Mode>
+    ensures { result ≡ specs.mode_of code }
+{
+    match code {
+        1 => Some(Mode::Full),
+        2 => Some(Mode::Large),
+        3 => Some(Mode::Small),
+        4 => Some(Mode::Playwright),
+        _ => None,
+    }
+}
+
+/// The mode of a form. 0 is none, and an unknown code refuses the record.
+fn mode<'a>(bytes: &'a [u8]) -> Option<(Option<Mode>, &'a [u8])>
+    ensures { wire.val result ≡ specs.mode bytes.now }
+{
+    let (code, rest) = get_u8(bytes)?;
+    if code > 4 { None } else { Some((mode_of(code), rest)) }
+}
+
+fn flaw_of(code: u8) -> Option<CaseFlaw>
+    ensures { result ≡ specs.flaw_of code }
+{
+    match code {
+        1 => Some(CaseFlaw::Unknown),
+        2 => Some(CaseFlaw::Skipped),
+        3 => Some(CaseFlaw::Local),
+        4 => Some(CaseFlaw::NotStaged),
+        5 => Some(CaseFlaw::Useless),
+        6 => Some(CaseFlaw::Archived),
+        7 => Some(CaseFlaw::Visual),
+        8 => Some(CaseFlaw::NoPlan),
+        9 => Some(CaseFlaw::TooEarly),
+        10 => Some(CaseFlaw::OtherModel),
+        11 => Some(CaseFlaw::Unavailable),
+        12 => Some(CaseFlaw::NeedsLarge),
+        _ => None,
+    }
+}
+
+/// What keeps a case out. 0 is none, and an unknown code refuses the record.
+fn flaw<'a>(bytes: &'a [u8]) -> Option<(Option<CaseFlaw>, &'a [u8])>
+    ensures { wire.val result ≡ specs.flaw bytes.now }
+{
+    let (code, rest) = get_u8(bytes)?;
+    if code > 12 { None } else { Some((flaw_of(code), rest)) }
+}
+
+pub fn form<'a>(bytes: &'a [u8]) -> Option<(Form, &'a [u8])>
+    ensures { wire.val result ≡ specs.form bytes.now }
+{
+    let (names, rest) = words(bytes)?;
+    let (requests, rest) = words(rest)?;
+    let (models, rest) = words(rest)?;
+    let (targets, rest) = words(rest)?;
+    let (checks, rest) = words(rest)?;
+    let (modes, rest) = words(rest)?;
+    let (engines, rest) = words(rest)?;
+    let (everies, rest) = words(rest)?;
+    let (cases, rest) = get_u64(rest)?;
+    let (parents, rest) = get_u64(rest)?;
+    let (is_rerun, rest) = get_bool(rest)?;
+    let (client, rest) = maybe_word(rest)?;
+    let (offered, rest) = words(rest)?;
+    let (known, rest) = words(rest)?;
+    let (test, rest) = word(rest)?;
+    let it = Form {
+        names,
+        requests,
+        models,
+        targets,
+        checks,
+        modes,
+        engines,
+        everies,
+        cases,
+        parents,
+        is_rerun,
+        client,
+        offered,
+        known,
+        test,
+    };
+    Some((it, rest))
+}
+
+fn way<'a>(bytes: &'a [u8]) -> Option<(Way, &'a [u8])>
+    ensures { wire.val result ≡ specs.way bytes.now }
+{
+    let (is_playwright, rest) = get_bool(bytes)?;
+    let (is_every, rest) = get_bool(rest)?;
+    let (mode, rest) = mode(rest)?;
+    let (verify_db, rest) = maybe_bool(rest)?;
+    Some((Way { is_playwright, is_every, mode, verify_db }, rest))
+}
+
+pub fn ask<'a>(bytes: &'a [u8]) -> Option<(Ask, &'a [u8])>
+    ensures { wire.val result ≡ specs.ask bytes.now }
+{
+    let (way, rest) = way(bytes)?;
+    let (model, rest) = word(rest)?;
+    Some((Ask { way, model }, rest))
+}
+
+fn chosen<'a>(bytes: &'a [u8]) -> Option<(Chosen, &'a [u8])>
+    ensures { wire.val result ≡ specs.chosen bytes.now }
+{
+    let (path, rest) = word(bytes)?;
+    let (flaw, rest) = flaw(rest)?;
+    Some((Chosen { path, flaw }, rest))
+}
+
+fn chosen_cases<'a>(bytes: &'a [u8]) -> Option<(Vec<Chosen>, &'a [u8])>
+    ensures { wire.val result ≡ wire.list specs.chosen bytes.now }
+{
+    let (count, start) = get_u32(bytes)?;
+    let mut left = count;
+    let mut rest = start;
+    let mut done = Vec::new();
+    while left > 0 {
+        let (it, after) = chosen(rest)?;
+        done.push(it);
+        rest = after;
+        left -= 1;
+    }
+    Some((done, rest))
+}
+
+fn parent<'a>(bytes: &'a [u8]) -> Option<(Parent, &'a [u8])>
+    ensures { wire.val result ≡ specs.parent bytes.now }
+{
+    let (path, rest) = word(bytes)?;
+    let (engine, rest) = maybe_word(rest)?;
+    let (verify_db, rest) = maybe_bool(rest)?;
+    Some((Parent { path, engine, verify_db }, rest))
+}
+
+fn maybe_parent<'a>(bytes: &'a [u8]) -> Option<(Option<Parent>, &'a [u8])>
+    ensures { wire.val result ≡ wire.maybe specs.parent bytes.now }
+{
+    let (is_there, rest) = get_bool(bytes)?;
+    if !is_there {
+        return Some((None, rest));
+    }
+    let (it, rest) = parent(rest)?;
+    Some((Some(it), rest))
+}
+
+pub fn lot<'a>(bytes: &'a [u8]) -> Option<(Lot, &'a [u8])>
+    ensures { wire.val result ≡ specs.lot bytes.now }
+{
+    let (way, rest) = way(bytes)?;
+    let (cases, rest) = chosen_cases(rest)?;
+    let (parents, rest) = words(rest)?;
+    let (rerun, rest) = maybe_word(rest)?;
+    let (parent, rest) = maybe_parent(rest)?;
+    Some((Lot { way, cases, parents, rerun, parent }, rest))
+}
+
+fn sent<'a>(bytes: &'a [u8]) -> Option<(Sent, &'a [u8])>
+    ensures { wire.val result ≡ specs.sent bytes.now }
+{
+    let (id, rest) = word(bytes)?;
+    let (parent, rest) = maybe_word(rest)?;
+    let (target, rest) = maybe_word(rest)?;
+    let (verify_db, rest) = maybe_bool(rest)?;
+    let (is_continuation, rest) = get_bool(rest)?;
+    let (request, rest) = request(rest)?;
+    Some((Sent { id, parent, target, verify_db, is_continuation, request }, rest))
+}
+
+fn sents<'a>(bytes: &'a [u8]) -> Option<(Vec<Sent>, &'a [u8])>
+    ensures { wire.val result ≡ wire.list specs.sent bytes.now }
+{
+    let (count, start) = get_u32(bytes)?;
+    let mut left = count;
+    let mut rest = start;
+    let mut done = Vec::new();
+    while left > 0 {
+        let (it, after) = sent(rest)?;
+        done.push(it);
+        rest = after;
+        left -= 1;
+    }
+    Some((done, rest))
+}
+
+fn other<'a>(bytes: &'a [u8]) -> Option<(Other, &'a [u8])>
+    ensures { wire.val result ≡ specs.other bytes.now }
+{
+    let (status, rest) = word(bytes)?;
+    let (mode, rest) = maybe_word(rest)?;
+    Some((Other { status, mode }, rest))
+}
+
+fn others<'a>(bytes: &'a [u8]) -> Option<(Vec<Other>, &'a [u8])>
+    ensures { wire.val result ≡ wire.list specs.other bytes.now }
+{
+    let (count, start) = get_u32(bytes)?;
+    let mut left = count;
+    let mut rest = start;
+    let mut done = Vec::new();
+    while left > 0 {
+        let (it, after) = other(rest)?;
+        done.push(it);
+        rest = after;
+        left -= 1;
+    }
+    Some((done, rest))
+}
+
+fn plan<'a>(bytes: &'a [u8]) -> Option<(Planned, &'a [u8])>
+    ensures { wire.val result ≡ specs.plan bytes.now }
+{
+    let (sent, rest) = sent(bytes)?;
+    let (reviewers, rest) = maybe_words(rest)?;
+    let (others, rest) = others(rest)?;
+    Some((Planned { sent, reviewers, others }, rest))
+}
+
+fn plans<'a>(bytes: &'a [u8]) -> Option<(Vec<Planned>, &'a [u8])>
+    ensures { wire.val result ≡ wire.list specs.plan bytes.now }
+{
+    let (count, start) = get_u32(bytes)?;
+    let mut left = count;
+    let mut rest = start;
+    let mut done = Vec::new();
+    while left > 0 {
+        let (it, after) = plan(rest)?;
+        done.push(it);
+        rest = after;
+        left -= 1;
+    }
+    Some((done, rest))
+}
+
+pub fn batch<'a>(bytes: &'a [u8]) -> Option<(Batch, &'a [u8])>
+    ensures { wire.val result ≡ specs.batch bytes.now }
+{
+    let (planned, rest) = plans(bytes)?;
+    let (stored, rest) = sents(rest)?;
+    let (reviewers, rest) = words(rest)?;
+    let (known, rest) = words(rest)?;
+    Some((Batch { planned, stored, reviewers, known }, rest))
+}

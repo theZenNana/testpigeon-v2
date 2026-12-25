@@ -1,0 +1,13 @@
+# expect: actions-check_review.*has goals
+# A form asks for reviews of at most 50 runs. The mutation takes one more.
+--- a/rules/04-admit/tp2_actions/src/actions.rt
++++ b/rules/04-admit/tp2_actions/src/actions.rt
+@@ -97,7 +97,7 @@
+     if !are_fields(Kind::Review, &it.names) {
+         return Some(ReviewFlaw::Fields);
+     }
+-    if it.runs == 0 || it.runs > 50 {
++    if it.runs == 0 || it.runs > 51 {
+         return Some(ReviewFlaw::Runs);
+     }
+     if it.models.len() == 0 {

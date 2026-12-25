@@ -1,0 +1,159 @@
+-- Whether one case may start in the way a form asks for, with which stage and which model.
+
+from Rattle.tp2_admit.specs.Words use AUTO, PLAYWRIGHT
+from Rattle.tp2_admit.types use case-Ask, case-CaseFlaw, case-Entry, form-Mode
+from Rattle.tp2_model.specs use execution_model, is_hash, is_root_case, is_some, names_it, same
+from Rattle.tp2_model.types use offer-Offered
+from Rattle.tp2_paths.specs use mode_of
+from Rattle.tp2_paths.types use invitations-Mode
+from Rattle.tp2_qualify.specs use e2e_ready, is_set, next_stage, stage_model, state
+from Rattle.tp2_qualify.types use stages-Case, stages-Run, stages-Step
+from Rattle.tp2_queue.specs use has, is_ended
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, not, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub or_shared : (own shared : Option (List ℕ)) → Option (List ℕ)
+or_shared None shared = shared
+or_shared (Some own) _ = Some own
+
+abbrev pub preferred : case-Entry → Option (List ℕ)
+preferred it = or_shared it.own it.global
+
+abbrev pub ids : List offer-Offered → List (List ℕ)
+ids [] = []
+ids (it ∷ rest) = it.id ∷ ids rest
+
+abbrev pub check_active : case-Entry → Option case-CaseFlaw
+check_active it =
+    cond it.is_useless (Some case-CaseFlaw.Useless) (cond it.is_archived (Some case-CaseFlaw.Archived) None)
+
+abbrev pub or_else : (first second : Option case-CaseFlaw) → Option case-CaseFlaw
+or_else None second = second
+or_else (Some first) _ = Some first
+
+abbrev pub check_stages : case-Entry → List stages-Run → Option case-CaseFlaw
+check_stages it runs = cond (e2e_ready it.case (state it.case.version true runs)) None (Some case-CaseFlaw.TooEarly)
+
+abbrev pub check_plan_of : case-Entry → List stages-Run → (playwright : Option Bool) → Option case-CaseFlaw
+check_plan_of _ _ None = Some case-CaseFlaw.NoPlan
+check_plan_of _ _ (Some false) = Some case-CaseFlaw.Visual
+check_plan_of it runs (Some true) = or_else (check_active it) (check_stages it runs)
+
+abbrev pub check_plan : case-Entry → List stages-Run → Option case-CaseFlaw
+check_plan it runs = check_plan_of it runs it.case.playwright
+
+abbrev pub check_export : case-Entry → List stages-Run → Option case-CaseFlaw
+check_export it runs = cond it.is_known (check_plan it runs) (Some case-CaseFlaw.Unknown)
+
+abbrev pub is_open_plan : stages-Case → stages-Run → Bool
+is_open_plan case run =
+    names_it run.engine PLAYWRIGHT && same run.path case.version.path && names_it run.hash case.version.hash
+      && not (is_ended run.status)
+
+abbrev pub is_pending : stages-Case → List stages-Run → Bool
+is_pending _ [] = false
+is_pending case (run ∷ rest) = is_open_plan case run || is_pending case rest
+
+abbrev pub is_refused : Option Bool → Bool
+is_refused None = false
+is_refused (Some verify_db) = not verify_db
+
+-- A mode that asks for a model stage.
+abbrev pub is_model_mode : Option form-Mode → Bool
+is_model_mode None = false
+is_model_mode (Some form-Mode.Full) = true
+is_model_mode (Some form-Mode.Large) = true
+is_model_mode (Some form-Mode.Small) = true
+is_model_mode (Some form-Mode.Playwright) = false
+
+abbrev pub is_flaw : Option case-CaseFlaw → Bool
+is_flaw None = false
+is_flaw (Some _) = true
+
+abbrev pub is_local_launch : case-Ask → case-Entry → Bool
+is_local_launch ask it =
+    same ask.model AUTO && not (is_refused ask.way.verify_db) && not (is_model_mode ask.way.mode) && not (is_flaw (check_active it))
+
+abbrev pub has_mode : Option form-Mode → Bool
+has_mode None = false
+has_mode (Some _) = true
+
+abbrev pub is_staged : Option Bool → Bool
+is_staged None = false
+is_staged (Some _) = true
+
+abbrev pub is_scenario : Option invitations-Mode → Bool
+is_scenario None = false
+is_scenario (Some _) = true
+
+abbrev pub is_local : (path : List ℕ) → Bool
+is_local path = is_scenario (mode_of path)
+
+abbrev pub named_stage : Option form-Mode → (next : stages-Step) → stages-Step
+named_stage None next = next
+named_stage (Some form-Mode.Full) _ = stages-Step.Large
+named_stage (Some form-Mode.Large) _ = stages-Step.Large
+named_stage (Some form-Mode.Small) _ = stages-Step.Small
+named_stage (Some form-Mode.Playwright) _ = stages-Step.Large
+
+abbrev pub stage_of : case-Ask → case-Entry → List stages-Run → Option stages-Step
+stage_of ask it runs =
+    cond (ask.way.is_playwright || not (is_staged it.case.playwright)) None
+      (Some (named_stage ask.way.mode (next_stage (state it.case.version (is_set it.case.playwright) runs).next)))
+
+abbrev pub model_of : Option stages-Step → case-Entry → List offer-Offered → List ℕ
+model_of None it models = execution_model it.case.version.path models it.global it.own
+model_of (Some step) it models = stage_model step it.case it.is_archived (ids models) (preferred it)
+
+abbrev pub small_of : case-Entry → List offer-Offered → List ℕ
+small_of it models = stage_model stages-Step.Small it.case it.is_archived (ids models) (preferred it)
+
+abbrev pub is_full : Option form-Mode → Bool
+is_full None = false
+is_full (Some form-Mode.Full) = true
+is_full (Some form-Mode.Large) = false
+is_full (Some form-Mode.Small) = false
+is_full (Some form-Mode.Playwright) = false
+
+abbrev pub is_small : Option form-Mode → Bool
+is_small None = false
+is_small (Some form-Mode.Full) = false
+is_small (Some form-Mode.Large) = false
+is_small (Some form-Mode.Small) = true
+is_small (Some form-Mode.Playwright) = false
+
+abbrev pub is_large_step : stages-Step → Bool
+is_large_step stages-Step.Large = true
+is_large_step stages-Step.Small = false
+is_large_step stages-Step.Playwright = false
+
+abbrev pub is_early : case-Ask → case-Entry → List stages-Run → Bool
+is_early ask it runs =
+    is_small ask.way.mode && is_hash it.case.version.hash && is_large_step (next_stage (state it.case.version true runs).next)
+
+abbrev pub check_models : case-Ask → case-Entry → List offer-Offered → List stages-Run → Option case-CaseFlaw
+check_models ask it models runs =
+    let model = model_of (stage_of ask it runs) it models in
+    cond (not (same ask.model AUTO) && not (same model ask.model)) (Some case-CaseFlaw.OtherModel) (
+    cond (not (has model (ids models)) || (is_full ask.way.mode && not (has (small_of it models) (ids models))))
+      (Some case-CaseFlaw.Unavailable) (
+    cond (is_early ask it runs) (Some case-CaseFlaw.NeedsLarge) None))
+
+abbrev pub check_mode_of : case-Ask → case-Entry → Option case-CaseFlaw
+check_mode_of ask it =
+    cond (has_mode ask.way.mode)
+      (cond (is_staged it.case.playwright && is_root_case it.case.version.path) (check_active it) (Some case-CaseFlaw.NotStaged)) None
+
+abbrev pub check_browser : case-Ask → case-Entry → List offer-Offered → List stages-Run → Option case-CaseFlaw
+check_browser ask it models runs =
+    or_else (check_mode_of ask it) (cond ask.way.is_playwright (check_plan it runs) (check_models ask it models runs))
+
+abbrev pub check_case : case-Ask → case-Entry → List offer-Offered → List stages-Run → Option case-CaseFlaw
+check_case ask it models runs =
+    let local = is_local it.case.version.path in
+    cond (not it.is_known) (Some case-CaseFlaw.Unknown) (
+    cond (ask.way.is_every && (local || is_pending it.case runs)) (Some case-CaseFlaw.Skipped) (
+    cond local (cond (is_local_launch ask it) None (Some case-CaseFlaw.Local)) (check_browser ask it models runs)))
+
+abbrev pub has_engine : case-Ask → case-Entry → Bool
+has_engine ask it = ask.way.is_playwright || is_local it.case.version.path

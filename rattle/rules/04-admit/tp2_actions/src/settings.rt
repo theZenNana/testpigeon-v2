@@ -1,0 +1,300 @@
+//! The saved models and reviewers: those of all cases, and those of the chosen ones. A refused form saves nothing.
+
+use crate::{AUTO_REVIEW, CASES, CASES_PAGE, CASE_REVIEW, INHERIT, KEEP, OFF, ON};
+use tp2_admit::fields::{Kind, are_fields, is_only, sole};
+use tp2_model::names::{is_eval, same};
+use tp2_model::offer::{Offered, eligible};
+use tp2_paths::invitations::mode_of;
+use tp2_paths::text::after;
+use tp2_queue::lists::{are_known, has};
+
+/// Each field has all the values it was sent with.
+#[derive(Drop)]
+pub struct Settings {
+    pub names: Vec<Vec<u8>>,
+    pub intents: Vec<Vec<u8>>,
+    pub run_models: Vec<Vec<u8>>,
+    pub modes: Vec<Vec<u8>>,
+    /// The reviewers.
+    pub models: Vec<Vec<u8>>,
+    /// The reviewers this machine can ask.
+    pub known: Vec<Vec<u8>>,
+    pub offered: Vec<Offered>,
+}
+
+/// A chosen case.
+#[derive(Drop)]
+pub struct Target {
+    pub path: Vec<u8>,
+    /// The catalog has it and its YAML has no error.
+    pub is_valid: bool,
+    /// It has a model or reviewers of its own.
+    pub is_saved: bool,
+}
+
+/// The same fields for the chosen cases, and the page to go back to.
+#[derive(Drop)]
+pub struct Rule {
+    pub form: Settings,
+    pub backs: Vec<Vec<u8>>,
+    pub cases: Vec<Target>,
+}
+
+#[derive(Clone, Copy)]
+pub enum Flaw {
+    Fields,
+    Intent,
+    Mode,
+    /// Reviewers sent with a choice that has none.
+    NotOn,
+    NoReviewer,
+    Twice,
+    Reviewer,
+    RunModel,
+    Back,
+    NoCase,
+    Local,
+    Evaluation,
+    UnknownCase,
+}
+
+/// What becomes of the reviewers.
+#[derive(Clone, Copy)]
+pub enum Reviewers {
+    Keep,
+    /// The case takes those of all cases.
+    Inherit,
+    Off,
+    On,
+}
+
+/// What becomes of the saved model.
+#[derive(Clone, Copy)]
+pub enum RunModel {
+    Keep,
+    Clear,
+    Set,
+}
+
+/// A field left out keeps the saved model. An empty one clears it.
+pub fn run_model(values: &[Vec<u8>]) -> RunModel
+    ensures { result ≡ specs.run_model values.now }
+{
+    match sole(values) {
+        Some(model) => if model.len() == 0 { RunModel::Clear } else { RunModel::Set },
+        None => RunModel::Keep,
+    }
+}
+
+fn are_distinct(models: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.are_distinct models.now }
+{
+    let mut rest = models;
+    while let [first, others @ ..] = rest {
+        if has(first, others) {
+            return false;
+        }
+        rest = others;
+    }
+    true
+}
+
+/// `on` takes one or more reviewers, each known and sent once. Any other choice takes none.
+fn check_reviewers(choice: Reviewers, models: &[Vec<u8>], known: &[Vec<u8>]) -> Option<Flaw>
+    ensures { result ≡ specs.check_chosen choice models.now known.now }
+{
+    if !matches!(choice, Reviewers::On) {
+        return if models.len() > 0 { Some(Flaw::NotOn) } else { None };
+    }
+    if models.len() == 0 {
+        return Some(Flaw::NoReviewer);
+    }
+    if !are_distinct(models) {
+        return Some(Flaw::Twice);
+    }
+    if are_known(models, known) { None } else { Some(Flaw::Reviewer) }
+}
+
+/// The model is offered and may run a case at this path.
+fn can_run(path: &[u8], id: &[u8], offered: &[Offered]) -> bool
+    ensures { result ≡ specs.can_run path.now id.now offered.now }
+{
+    for it in offered {
+        if same(&it.id, id) && eligible(path, it) {
+            return true;
+        }
+    }
+    false
+}
+
+/// No model asked for, or one that may run a case at this path.
+fn fits(path: &[u8], form: &Settings) -> bool
+    ensures { result ≡ specs.fits path.now form.now }
+{
+    match sole(&form.run_models) {
+        Some(model) => model.len() == 0 || can_run(path, model, &form.offered),
+        None => true,
+    }
+}
+
+/// The choice of the settings of all cases. When it is not sent, the reviewers sent make it `on`.
+pub fn shared_choice(it: &Settings) -> Option<Reviewers>
+    ensures { result ≡ specs.shared_choice it.now }
+{
+    if it.modes.len() == 0 {
+        return Some(if it.models.len() > 0 { Reviewers::On } else { Reviewers::Off });
+    }
+    if is_only(&it.modes, &ON) {
+        return Some(Reviewers::On);
+    }
+    if is_only(&it.modes, &OFF) { Some(Reviewers::Off) } else { None }
+}
+
+/// The model of all cases must be able to run the native ones; a ported case may still refuse it.
+pub fn check_settings(it: &Settings) -> Option<Flaw>
+    ensures { result ≡ specs.check_settings it.now }
+{
+    if !are_fields(Kind::Settings, &it.names) || it.intents.len() > 1 || it.run_models.len() > 1 || it.modes.len() > 1 {
+        return Some(Flaw::Fields);
+    }
+    if !is_only(&it.intents, &AUTO_REVIEW) {
+        return Some(Flaw::Intent);
+    }
+    let Some(choice) = shared_choice(it) else {
+        return Some(Flaw::Mode);
+    };
+    if let Some(flaw) = check_reviewers(choice, &it.models, &it.known) {
+        return Some(flaw);
+    }
+    if fits(&CASES, it) { None } else { Some(Flaw::RunModel) }
+}
+
+/// The choice for the chosen cases, which is always sent.
+pub fn rule_choice(it: &Settings) -> Option<Reviewers>
+    ensures { result ≡ specs.rule_choice it.now }
+{
+    if is_only(&it.modes, &INHERIT) {
+        return Some(Reviewers::Inherit);
+    }
+    if is_only(&it.modes, &KEEP) {
+        return Some(Reviewers::Keep);
+    }
+    if it.modes.len() == 0 { None } else { shared_choice(it) }
+}
+
+/// The list of cases, with any query of printable bytes. Never another page or another site.
+fn is_back(page: &[u8]) -> bool
+    ensures { result ≡ specs.is_back page.now }
+{
+    let Some(rest) = after(&CASES_PAGE, page) else {
+        return false;
+    };
+    match rest {
+        [] => true,
+        [63, query @ ..] => are_printable(query),
+        _ => false,
+    }
+}
+
+fn are_printable(text: &[u8]) -> bool
+    ensures { result ≡ specs.are_printable text.now }
+{
+    for byte in text {
+        if *byte < 33 || *byte > 126 {
+            return false;
+        }
+    }
+    true
+}
+
+/// Nothing is chosen for the case any more: no model of its own, no reviewers of its own.
+fn is_reset(form: &Settings, choice: Reviewers) -> bool
+    ensures { result ≡ specs.is_reset form.now choice }
+{
+    !matches!(run_model(&form.run_models), RunModel::Set) && matches!(choice, Reviewers::Inherit | Reviewers::Keep)
+}
+
+/// A browser case of the catalog that the model may run. One that is gone may only have its saved choices reset.
+fn check_target(form: &Settings, choice: Reviewers, it: &Target) -> Option<Flaw>
+    ensures { result ≡ specs.check_target form.now choice it.now }
+{
+    if mode_of(&it.path).is_some() {
+        return Some(Flaw::Local);
+    }
+    if is_eval(&it.path) {
+        return Some(Flaw::Evaluation);
+    }
+    if !it.is_valid && !(is_reset(form, choice) && it.is_saved) {
+        return Some(Flaw::UnknownCase);
+    }
+    if fits(&it.path, form) { None } else { Some(Flaw::RunModel) }
+}
+
+/// The first chosen case that is refused, and why.
+fn check_targets(form: &Settings, choice: Reviewers, cases: &[Target]) -> Option<(usize, Flaw)>
+    ensures { result ≡ specs.check_targets form.now choice 0 cases.now }
+{
+    let mut at = 0;
+    for it in cases {
+        if let Some(flaw) = check_target(form, choice, it) {
+            return Some((at, flaw));
+        }
+        at += 1;
+    }
+    None
+}
+
+/// Everything about the form itself, before its cases.
+fn check_rule_form(it: &Rule, choice: Reviewers) -> Option<Flaw>
+    ensures { result ≡ specs.check_rule_form it.now choice }
+{
+    if let Some(flaw) = check_reviewers(choice, &it.form.models, &it.form.known) {
+        return Some(flaw);
+    }
+    if let Some(back) = sole(&it.backs) {
+        if !is_back(back) {
+            return Some(Flaw::Back);
+        }
+    }
+    if it.cases.len() == 0 { Some(Flaw::NoCase) } else { None }
+}
+
+/// One write for all the chosen cases, or none. The place is that of the refused case, 0 for the form itself.
+pub fn check_rule(it: &Rule) -> Option<(usize, Flaw)>
+    ensures { result ≡ specs.check_rule it.now }
+{
+    let form = &it.form;
+    let is_twice = form.run_models.len() > 1 || form.modes.len() > 1 || it.backs.len() > 1;
+    if !are_fields(Kind::Rule, &form.names) || is_twice || !is_only(&form.intents, &CASE_REVIEW) {
+        return Some((0, Flaw::Fields));
+    }
+    let Some(choice) = rule_choice(form) else {
+        return Some((0, Flaw::Mode));
+    };
+    if let Some(flaw) = check_rule_form(it, choice) {
+        return Some((0, flaw));
+    }
+    check_targets(form, choice, &it.cases)
+}
+
+/// The page that follows a saved rule.
+#[derive(Clone, Copy)]
+pub enum RulePage {
+    /// The one the form asked for.
+    Sent,
+    /// The settings of the only case.
+    Case,
+    Settings,
+}
+
+pub fn page_after_rule(it: &Rule) -> RulePage
+    ensures { result ≡ specs.page_after_rule it.now }
+{
+    if it.backs.len() > 0 {
+        return RulePage::Sent;
+    }
+    match it.cases.as_slice() {
+        [only] => if only.is_valid { RulePage::Case } else { RulePage::Settings },
+        _ => RulePage::Settings,
+    }
+}

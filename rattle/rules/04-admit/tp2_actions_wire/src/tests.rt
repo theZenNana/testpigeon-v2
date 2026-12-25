@@ -1,0 +1,12 @@
+//! One run on the machine code. The rules are proved, and the old answers are in the vectors of the domain.
+
+#[cfg(test)]
+use crate::{about_cancel, about_rerun};
+
+#[test]
+#[partial]
+fn a_batch_and_a_status() {
+    let (out, rest) = about_cancel(&[1, 0, 0, 0, 1, 0, 0, 0, 97, 7]).unwrap();
+    assert!(out == [1] && rest == [7]);
+    assert!(about_rerun(&[1, 0, 0, 0, 0, 0, 0, 0, 9]).is_none());
+}

@@ -1,0 +1,118 @@
+-- The answer of each operation of the other forms. The code 0 means that nothing is wrong.
+
+from Rattle.tp2_actions.specs use
+    can_rerun, check_review, check_rule, check_settings, check_unblock, is_archive_key, is_named, page_after_rule,
+    page_of, rule_choice, run_model, shared_choice
+from Rattle.tp2_actions.types use
+    actions-ReviewFlaw, actions-ReviewPage, actions-UnblockFlaw, settings-Flaw, settings-Reviewers, settings-RulePage,
+    settings-RunModel
+from Rattle.tp2_actions_wire.specs.Read use entry, review, rule, settings, unblock
+from Rattle.tp2_admit.specs use check_export
+from Rattle.tp2_admit.types use case-CaseFlaw
+from Rattle.tp2_qualify_wire.specs use run
+from Rattle.tp2_wire.specs use enc_bool, enc_u64, get_u64, list, then, word
+from RattleGenerated.Prelude use List, None, Option, Some, [], ℕ, ◌++◌, ◌∷◌
+
+abbrev pub about_rerun : List ℕ → Option (List ℕ × List ℕ)
+about_rerun bytes =
+    then (get_u64 bytes) λ targets. then (word targets.1) λ status. Some (enc_bool (can_rerun targets.0 status.0), status.1)
+
+-- What keeps a case out, as the launch says it too.
+abbrev pub flaw_code : Option case-CaseFlaw → ℕ
+flaw_code None = 0
+flaw_code (Some case-CaseFlaw.Unknown) = 1
+flaw_code (Some case-CaseFlaw.Skipped) = 2
+flaw_code (Some case-CaseFlaw.Local) = 3
+flaw_code (Some case-CaseFlaw.NotStaged) = 4
+flaw_code (Some case-CaseFlaw.Useless) = 5
+flaw_code (Some case-CaseFlaw.Archived) = 6
+flaw_code (Some case-CaseFlaw.Visual) = 7
+flaw_code (Some case-CaseFlaw.NoPlan) = 8
+flaw_code (Some case-CaseFlaw.TooEarly) = 9
+flaw_code (Some case-CaseFlaw.OtherModel) = 10
+flaw_code (Some case-CaseFlaw.Unavailable) = 11
+flaw_code (Some case-CaseFlaw.NeedsLarge) = 12
+
+abbrev pub about_export : List ℕ → Option (List ℕ × List ℕ)
+about_export bytes = then (entry bytes) λ it. then (list run it.1) λ runs. Some ([ flaw_code (check_export it.0 runs.0) ], runs.1)
+
+abbrev pub unblock_code : Option actions-UnblockFlaw → ℕ
+unblock_code None = 0
+unblock_code (Some actions-UnblockFlaw.Target) = 1
+unblock_code (Some actions-UnblockFlaw.Run) = 2
+
+abbrev pub about_unblock : List ℕ → Option (List ℕ × List ℕ)
+about_unblock bytes = then (unblock bytes) λ it. Some ([ unblock_code (check_unblock it.0) ], it.1)
+
+abbrev pub about_archive_key : List ℕ → Option (List ℕ × List ℕ)
+about_archive_key bytes = then (list word bytes) λ values. Some (enc_bool (is_archive_key values.0), values.1)
+
+abbrev pub about_cancel : List ℕ → Option (List ℕ × List ℕ)
+about_cancel bytes = then (list word bytes) λ values. Some (enc_bool (is_named values.0), values.1)
+
+abbrev pub review_code : Option actions-ReviewFlaw → ℕ
+review_code None = 0
+review_code (Some actions-ReviewFlaw.Fields) = 1
+review_code (Some actions-ReviewFlaw.Runs) = 2
+review_code (Some actions-ReviewFlaw.NoModel) = 3
+review_code (Some actions-ReviewFlaw.Model) = 4
+review_code (Some actions-ReviewFlaw.Flag) = 5
+review_code (Some actions-ReviewFlaw.Detail) = 6
+
+abbrev pub review_page_code : actions-ReviewPage → ℕ
+review_page_code actions-ReviewPage.Run = 1
+review_page_code actions-ReviewPage.Archive = 2
+review_page_code actions-ReviewPage.List = 3
+
+abbrev pub about_review : List ℕ → Option (List ℕ × List ℕ)
+about_review bytes =
+    then (review bytes) λ it. Some ([ review_code (check_review it.0), review_page_code (page_of it.0) ], it.1)
+
+abbrev pub saved_code : Option settings-Flaw → ℕ
+saved_code None = 0
+saved_code (Some settings-Flaw.Fields) = 1
+saved_code (Some settings-Flaw.Intent) = 2
+saved_code (Some settings-Flaw.Mode) = 3
+saved_code (Some settings-Flaw.NotOn) = 4
+saved_code (Some settings-Flaw.NoReviewer) = 5
+saved_code (Some settings-Flaw.Twice) = 6
+saved_code (Some settings-Flaw.Reviewer) = 7
+saved_code (Some settings-Flaw.RunModel) = 8
+saved_code (Some settings-Flaw.Back) = 9
+saved_code (Some settings-Flaw.NoCase) = 10
+saved_code (Some settings-Flaw.Local) = 11
+saved_code (Some settings-Flaw.Evaluation) = 12
+saved_code (Some settings-Flaw.UnknownCase) = 13
+
+abbrev pub reviewers_code : Option settings-Reviewers → ℕ
+reviewers_code None = 0
+reviewers_code (Some settings-Reviewers.Keep) = 1
+reviewers_code (Some settings-Reviewers.Inherit) = 2
+reviewers_code (Some settings-Reviewers.Off) = 3
+reviewers_code (Some settings-Reviewers.On) = 4
+
+abbrev pub run_model_code : settings-RunModel → ℕ
+run_model_code settings-RunModel.Keep = 1
+run_model_code settings-RunModel.Clear = 2
+run_model_code settings-RunModel.Set = 3
+
+abbrev pub about_settings : List ℕ → Option (List ℕ × List ℕ)
+about_settings bytes =
+    then (settings bytes) λ it.
+      Some ([ saved_code (check_settings it.0), reviewers_code (shared_choice it.0), run_model_code (run_model it.0.run_models) ], it.1)
+
+abbrev pub place_bytes : Option (ℕ × settings-Flaw) → List ℕ
+place_bytes None = 0 ∷ enc_u64 0
+place_bytes (Some it) = saved_code (Some it.1) ∷ enc_u64 it.0
+
+abbrev pub rule_page_code : settings-RulePage → ℕ
+rule_page_code settings-RulePage.Sent = 1
+rule_page_code settings-RulePage.Case = 2
+rule_page_code settings-RulePage.Settings = 3
+
+abbrev pub about_rule : List ℕ → Option (List ℕ × List ℕ)
+about_rule bytes =
+    then (rule bytes) λ it.
+      Some (place_bytes (check_rule it.0)
+          ++ [ reviewers_code (rule_choice it.0.form), run_model_code (run_model it.0.form.run_models), rule_page_code (page_after_rule it.0) ],
+        it.1)

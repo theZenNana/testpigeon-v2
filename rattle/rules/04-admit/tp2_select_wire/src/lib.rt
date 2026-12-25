@@ -1,0 +1,12 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Operations 71-77, those of the MCP client: each reads a record, calls its rule and writes the answer. The batches are in
+//! tp2_admit_wire.
+
+mod programs;
+mod read;
+mod tests;
+
+pub use programs::{about_listing, about_needed, about_question, about_reply, about_saved, about_selection, about_start};
+pub use read::maybe_words;

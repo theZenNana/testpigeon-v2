@@ -1,0 +1,17 @@
+-- What the protocol guarantees, beyond each function on its own.
+
+from Rattle.tp2_actions.types use settings-Flaw
+from Rattle.tp2_actions_wire.specs.Forms use about_rule, about_settings, saved_code
+from RattleGenerated.Prelude use None, Some, [], eqb, false, ◌≡◌
+from std.Path use refl
+
+-- The code 0 saves the form, so no flaw may have it.
+pub flaw_is_never_accepted : (flaw : settings-Flaw) → eqb (saved_code (Some flaw)) 0 ≡ false
+flaw_is_never_accepted flaw = grind
+
+-- An empty record saves nothing: it is refused, never read as an empty form.
+pub empty_settings_are_refused : about_settings [] ≡ None
+empty_settings_are_refused = refl
+
+pub empty_rule_is_refused : about_rule [] ≡ None
+empty_rule_is_refused = refl

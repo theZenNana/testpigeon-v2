@@ -1,0 +1,9 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.tp2_select.specs.Lemmas.Laws use
+    accepted_list_is_ready, all_leaves_the_archive, missing_model_stops_the_batch, plain_list_hides_the_archive
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)

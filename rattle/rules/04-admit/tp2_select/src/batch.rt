@@ -1,0 +1,165 @@
+//! A batch started or read by a program: the ids it sends, the model that is posted, and what the console answered.
+
+use tp2_admit::fields::is_request_id;
+use tp2_model::names::same;
+use tp2_paths::invitations::mode_of;
+use tp2_queue::lists::has;
+
+#[derive(Clone, Copy)]
+pub enum QuestionFlaw {
+    Offset,
+    Batch,
+}
+
+/// How many items to skip is an exact number from 0 up, and a batch has the id of the request that started it. Without a batch
+/// the question is about the catalog.
+pub fn check_question(offset: Option<i64>, batch: &Option<Vec<u8>>) -> Option<QuestionFlaw>
+    ensures { result ≡ specs.check_question offset batch.now }
+{
+    let is_offset = match offset {
+        Some(offset) => offset >= 0,
+        None => false,
+    };
+    if !is_offset {
+        return Some(QuestionFlaw::Offset);
+    }
+    match batch {
+        Some(batch) => if is_request_id(batch) { None } else { Some(QuestionFlaw::Batch) },
+        None => None,
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum StartFlaw {
+    Request,
+    /// The deterministic stage has no model to confirm and always checks the database.
+    Playwright,
+}
+
+/// Looked at before the console is asked anything.
+pub fn check_start(request: &[u8], is_playwright: bool, has_model: bool, verify_db: Option<bool>) -> Option<StartFlaw>
+    ensures { result ≡ specs.check_start request.now is_playwright has_model verify_db }
+{
+    if !is_request_id(request) {
+        return Some(StartFlaw::Request);
+    }
+    if is_playwright && (has_model || matches!(verify_db, Some(false))) { Some(StartFlaw::Playwright) } else { None }
+}
+
+/// A chosen case that runs with a model.
+#[derive(Drop)]
+pub struct Need {
+    pub path: Vec<u8>,
+    /// Empty when no model is available for it.
+    pub model: Vec<u8>,
+    pub has_stages: bool,
+}
+
+/// The model posted for the batch.
+#[derive(Clone, Copy)]
+pub enum Choice {
+    /// A case has no available model.
+    Missing,
+    /// The model asked for is not the one that every case needs.
+    Other,
+    /// The console takes the model of each case.
+    Auto,
+    /// The only model needed.
+    One,
+}
+
+/// The distinct models of the cases, in their order. A local scenario has none.
+pub fn needed(cases: &[Need]) -> Vec<Vec<u8>>
+    ensures { result ≡ specs.needed [] cases.now }
+{
+    let mut models = Vec::new();
+    for it in cases {
+        if mode_of(&it.path).is_none() && !has(&it.model, &models) {
+            let mut model = Vec::new();
+            model.extend_from_slice(&it.model);
+            models.push(model);
+        }
+    }
+    models
+}
+
+fn has_stages(cases: &[Need]) -> bool
+    ensures { result ≡ specs.has_stages cases.now }
+{
+    for it in cases {
+        if it.has_stages {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_sole(model: &[u8], models: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.is_sole model.now models.now }
+{
+    match models {
+        [only] => same(only, model),
+        _ => false,
+    }
+}
+
+/// `models`: the needed ones. A case with stages posts no model of its own accord: the console picks the stage, so that a request
+/// sent again stays the same request after the stage has passed.
+pub fn choose(asked: &Option<Vec<u8>>, cases: &[Need], models: &[Vec<u8>]) -> Choice
+    ensures { result ≡ specs.choose asked.now cases.now models.now }
+{
+    if has(&[], models) {
+        return Choice::Missing;
+    }
+    if let Some(asked) = asked {
+        return if is_sole(asked, models) { Choice::One } else { Choice::Other };
+    }
+    if models.len() == 1 && !has_stages(cases) { Choice::One } else { Choice::Auto }
+}
+
+/// The model that a saved batch reports.
+#[derive(Clone, Copy)]
+pub enum Saved {
+    /// None, for the deterministic stage.
+    Engine,
+    One,
+    Mixed,
+}
+
+pub fn saved(has_engine: bool, models: u64) -> Saved
+    ensures { result ≡ specs.saved has_engine models }
+{
+    if has_engine {
+        return Saved::Engine;
+    }
+    if models == 1 { Saved::One } else { Saved::Mixed }
+}
+
+#[derive(Clone, Copy)]
+pub enum Reply {
+    Done,
+    /// A form that meets other choices or another version.
+    Conflict,
+    /// A batch the console does not know.
+    Unknown,
+    Refused,
+}
+
+/// A form that was accepted redirects, and a page that was read comes back whole. Everything else is a refusal.
+pub fn reply(is_form: bool, status: u64) -> Reply
+    ensures { result ≡ specs.reply is_form status }
+{
+    if is_form {
+        match status {
+            303 => Reply::Done,
+            409 => Reply::Conflict,
+            _ => Reply::Refused,
+        }
+    } else {
+        match status {
+            200 => Reply::Done,
+            404 => Reply::Unknown,
+            _ => Reply::Refused,
+        }
+    }
+}

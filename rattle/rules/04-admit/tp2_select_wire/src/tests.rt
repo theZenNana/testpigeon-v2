@@ -1,0 +1,13 @@
+//! One run on the machine code. The rules are proved, and the old answers are in the vectors of the domain.
+
+#[cfg(test)]
+use crate::{about_question, about_reply};
+
+#[test]
+#[partial]
+fn a_page_and_a_status() {
+    let (out, rest) = about_question(&[1, 0, 0, 0, 0, 0, 0, 0, 0, 0]).unwrap();
+    assert!(out == [0] && rest.len() == 0);
+    let (out, rest) = about_reply(&[1, 47, 1, 0, 0, 0, 0, 0, 0, 7]).unwrap();
+    assert!(out == [1] && rest == [7]);
+}

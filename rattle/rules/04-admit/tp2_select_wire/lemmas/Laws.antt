@@ -1,0 +1,17 @@
+-- What the protocol guarantees, beyond each function on its own.
+
+from Rattle.tp2_select_wire.specs.Programs use about_reply, about_selection
+from Rattle.tp2_select_wire.specs.Read use next
+from RattleGenerated.Prelude use None, [], ◌≡◌, ◌∷◌
+from std.Path use refl
+
+-- A stage without a name is refused, never read as a missing one.
+pub unknown_stage_is_refused : next [ 5 ] ≡ None
+unknown_stage_is_refused = refl
+
+-- An empty record chooses nothing: it is refused.
+pub empty_selection_is_refused : about_selection [] ≡ None
+empty_selection_is_refused = refl
+
+pub empty_reply_is_refused : about_reply [] ≡ None
+empty_reply_is_refused = refl

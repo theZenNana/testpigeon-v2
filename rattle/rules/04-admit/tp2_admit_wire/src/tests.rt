@@ -1,0 +1,11 @@
+//! One run on the machine code. The rules are proved, and the old answers are in the vectors of the domain.
+
+#[cfg(test)]
+use crate::handle_batch;
+
+#[test]
+#[partial]
+fn exact_batch() {
+    assert!(handle_batch(67, &[2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 97]).unwrap() == [2, 0, 0, 0, 0, 1]);
+    assert!(handle_batch(67, &[1, 0, 0, 0, 0, 0, 0, 0, 7]).is_none() && handle_batch(67, &[1, 0, 0, 0]).is_none());
+}

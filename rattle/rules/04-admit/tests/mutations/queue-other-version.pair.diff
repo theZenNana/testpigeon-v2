@@ -1,0 +1,29 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: ask
+# A run chosen by the history of a version is another one on another version. The pair forgets the version, in the specification and in the code.
+--- a/rules/04-admit/tp2_actions/specs/Queue.antt
++++ b/rules/04-admit/tp2_actions/specs/Queue.antt
+@@ -38,8 +38,6 @@
+       && (not (is_some it.target) || same_option stored.target it.target)
+       && (is_eval it.request.version.path || same_bool (not (is_refused stored.verify_db)) (not (is_refused it.verify_db)))
+       && same_option stored.request.engine it.request.engine && same_option stored.request.stage it.request.stage
+-      && (not (is_some it.request.engine || is_some it.request.stage)
+-        || same stored.request.version.hash it.request.version.hash)
+       && same_option stored.request.mode it.request.mode && same_chain stored.request.chain it.request.chain
+ 
+ abbrev pub is_stored : queue-Sent → List queue-Sent → Bool
+--- a/rules/04-admit/tp2_actions/src/queue.rt
++++ b/rules/04-admit/tp2_actions/src/queue.rt
+@@ -93,11 +93,10 @@
+     let old = &stored.request;
+     let new = &it.request;
+     let is_checked = !matches!(stored.verify_db, Some(false)) == !matches!(it.verify_db, Some(false));
+-    let has_version = new.engine.is_some() || new.stage.is_some();
+     same_option(&old.model, &new.model) && same_option(&stored.parent, &it.parent)
+         && (it.target.is_none() || same_option(&stored.target, &it.target)) && (is_eval(&new.version.path) || is_checked)
+         && same_option(&old.engine, &new.engine) && same_option(&old.stage, &new.stage)
+-        && (!has_version || same(&old.version.hash, &new.version.hash)) && same_option(&old.mode, &new.mode)
++        && same_option(&old.mode, &new.mode)
+         && same_chain(&old.chain, &new.chain)
+ }
+ 

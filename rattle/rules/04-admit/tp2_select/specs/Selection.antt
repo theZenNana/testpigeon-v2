@@ -1,0 +1,84 @@
+-- Which cases a batch takes.
+
+from Prim.Native.Nat use suc
+from Rattle.tp2_model.specs use is_some, same
+from Rattle.tp2_notes.specs use is_blank
+from Rattle.tp2_queue.specs use has
+from Rattle.tp2_select.specs.Listing use is_active
+from Rattle.tp2_select.types use selection-Flaw, selection-Listed, selection-Mark, selection-Next, selection-Selection
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, not, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub is_named_zone : (zone group : Option (List ℕ)) → Bool
+is_named_zone None group = not (is_some group)
+is_named_zone (Some zone) _ = not (is_blank zone)
+
+abbrev pub is_one : (listed all zoned : Bool) → Bool
+is_one listed all zoned = cond listed (not all && not zoned) (cond all (not zoned) zoned)
+
+abbrev pub is_one_way : selection-Selection → Bool
+is_one_way it = is_named_zone it.zone it.group && is_one (is_some it.paths) it.is_all (is_some it.zone)
+
+abbrev pub is_in_group : (group : Option (List ℕ)) → selection-Listed → Bool
+is_in_group None _ = true
+is_in_group (Some group) it = same it.group group
+
+abbrev pub is_in : (zone group : Option (List ℕ)) → selection-Listed → Bool
+is_in None _ _ = false
+is_in (Some zone) group it = same it.zone zone && is_in_group group it
+
+abbrev pub is_named_in : (paths : Option (List (List ℕ))) → selection-Selection → selection-Listed → Bool
+is_named_in None by it = is_in by.zone by.group it
+is_named_in (Some paths) _ it = has it.path paths
+
+abbrev pub is_chosen : selection-Selection → selection-Listed → Bool
+is_chosen by it = cond by.is_all (is_active it.zone) (is_named_in by.paths by it)
+
+abbrev pub is_planned : Option Bool → Bool
+is_planned None = false
+is_planned (Some playwright) = playwright
+
+abbrev pub is_after_models : Option selection-Next → Bool
+is_after_models None = false
+is_after_models (Some selection-Next.Large) = false
+is_after_models (Some selection-Next.Small) = false
+is_after_models (Some selection-Next.Playwright) = true
+is_after_models (Some selection-Next.Complete) = true
+
+abbrev pub mark : selection-Selection → selection-Listed → selection-Mark
+mark by it =
+    cond (not (is_chosen by it)) selection-Mark.NotChosen (
+    cond (not by.is_playwright) selection-Mark.Runs (
+    cond (not (is_planned it.playwright)) selection-Mark.NoPlan (
+    cond (is_after_models it.next) selection-Mark.Runs selection-Mark.TooEarly)))
+
+abbrev pub marks : selection-Selection → List selection-Listed → List selection-Mark
+marks _ [] = []
+marks by (it ∷ rest) = mark by it ∷ marks by rest
+
+abbrev pub chosen : List selection-Mark → ℕ
+chosen [] = 0
+chosen (selection-Mark.NotChosen ∷ rest) = chosen rest
+chosen (selection-Mark.Runs ∷ rest) = suc (chosen rest)
+chosen (selection-Mark.NoPlan ∷ rest) = suc (chosen rest)
+chosen (selection-Mark.TooEarly ∷ rest) = suc (chosen rest)
+
+abbrev pub ready : List selection-Mark → ℕ
+ready [] = 0
+ready (selection-Mark.NotChosen ∷ rest) = ready rest
+ready (selection-Mark.Runs ∷ rest) = suc (ready rest)
+ready (selection-Mark.NoPlan ∷ rest) = ready rest
+ready (selection-Mark.TooEarly ∷ rest) = ready rest
+
+abbrev pub is_as_long : (paths : Option (List (List ℕ))) → (count : ℕ) → Bool
+is_as_long None _ = true
+is_as_long (Some paths) count = eqb count (length paths)
+
+abbrev pub check_marks : selection-Selection → List selection-Mark → Option selection-Flaw
+check_marks by them =
+    cond (eqb (chosen them) 0 || not (is_as_long by.paths (chosen them))) (Some selection-Flaw.Cases) (
+    cond (is_some by.paths && ltb (ready them) (chosen them)) (Some selection-Flaw.Blocked) (
+    cond (eqb (ready them) 0) (Some selection-Flaw.NoneReady) None))
+
+abbrev pub check_selection : selection-Selection → List selection-Listed → Option selection-Flaw
+check_selection by cases = cond (not (is_one_way by)) (Some selection-Flaw.Choice) (check_marks by (marks by cases))

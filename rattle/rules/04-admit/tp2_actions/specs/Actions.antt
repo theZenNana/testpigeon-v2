@@ -1,0 +1,54 @@
+-- The small forms of the run list.
+
+from Rattle.tp2_admit.specs use are_fields, is_only, sole
+from Rattle.tp2_actions.specs.Words use LOCAL, ONE
+from Rattle.tp2_actions.types use
+    actions-Review, actions-ReviewFlaw, actions-ReviewPage, actions-Unblock, actions-UnblockFlaw
+from Rattle.tp2_admit.types use fields-Kind
+from Rattle.tp2_model.specs use is_hash, same
+from Rattle.tp2_queue.specs use are_known, has, is_ended
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, cond, eqb, false, length, ltb, not, ℕ, ◌&&◌, ◌||◌
+
+abbrev pub can_rerun : (targets : ℕ) → (status : List ℕ) → Bool
+can_rerun targets status = ltb 0 targets && is_ended status
+
+abbrev pub is_free_target : (known : List (List ℕ)) → Option (List ℕ) → Bool
+is_free_target _ None = false
+is_free_target known (Some target) = ltb 0 (length target) && (same target LOCAL || has target known)
+
+abbrev pub is_filled : Option (List ℕ) → Bool
+is_filled None = false
+is_filled (Some value) = ltb 0 (length value)
+
+abbrev pub is_named : List (List ℕ) → Bool
+is_named values = is_filled (sole values)
+
+abbrev pub check_unblock : actions-Unblock → Option actions-UnblockFlaw
+check_unblock it =
+    cond (not (is_free_target it.known (sole it.targets))) (Some actions-UnblockFlaw.Target) (
+    cond (eqb (length it.runs) 0 || is_named it.runs) None (Some actions-UnblockFlaw.Run))
+
+abbrev pub is_key : Option (List ℕ) → Bool
+is_key None = false
+is_key (Some key) = is_hash key
+
+abbrev pub is_archive_key : List (List ℕ) → Bool
+is_archive_key values = is_key (sole values)
+
+abbrev pub is_flag : List (List ℕ) → Bool
+is_flag values = eqb (length values) 0 || is_only values ONE
+
+abbrev pub check_review : actions-Review → Option actions-ReviewFlaw
+check_review it =
+    cond (not (are_fields fields-Kind.Review it.names)) (Some actions-ReviewFlaw.Fields) (
+    cond (eqb it.runs 0 || ltb 50 it.runs) (Some actions-ReviewFlaw.Runs) (
+    cond (eqb (length it.models) 0) (Some actions-ReviewFlaw.NoModel) (
+    cond (not (are_known it.known it.models)) (Some actions-ReviewFlaw.Model) (
+    cond (not (is_flag it.details) || not (is_flag it.archives)) (Some actions-ReviewFlaw.Flag) (
+    cond (ltb 0 (length it.details) && not (eqb it.runs 1)) (Some actions-ReviewFlaw.Detail) None)))))
+
+abbrev pub page_of : actions-Review → actions-ReviewPage
+page_of it =
+    cond (ltb 0 (length it.details)) actions-ReviewPage.Run (
+    cond (ltb 0 (length it.archives)) actions-ReviewPage.Archive actions-ReviewPage.List)

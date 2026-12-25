@@ -1,0 +1,13 @@
+# expect: forms-run_model_code.*has goals
+# An empty model clears the saved one. The mutation says that it sets one.
+--- a/rules/04-admit/tp2_actions_wire/src/forms.rt
++++ b/rules/04-admit/tp2_actions_wire/src/forms.rt
+@@ -169,7 +169,7 @@
+ {
+     match choice {
+         RunModel::Keep => 1,
+-        RunModel::Clear => 2,
++        RunModel::Clear => 3,
+         RunModel::Set => 3,
+     }
+ }

@@ -11,6 +11,7 @@ rattle_binary(
         "//rules/01-calificare/tp2_qualify_wire",
         "//rules/02-queue/tp2_queue_wire",
         "//rules/03-catalog/tp2_catalog_wire",
+        "//rules/04-admit/tp2_admit_wire",
         "@rattle//library/std",
     ],
 )

@@ -1,0 +1,30 @@
+-- What a program is promised, beyond each function on its own.
+
+from Rattle.tp2_model.specs use is_some
+from Rattle.tp2_queue.specs use has
+from Rattle.tp2_select.specs.Batch use choose
+from Rattle.tp2_select.specs.Listing use is_active, is_archive, is_match
+from Rattle.tp2_select.specs.Selection use check_selection, chosen, is_chosen, marks, ready
+from Rattle.tp2_select.types use
+    batch-Choice, batch-Need, listing-Filter, listing-Shown, selection-Listed, selection-Selection
+from RattleGenerated.Prelude use List, None, Option, [], false, ltb, true, ℕ, ◌≡◌
+
+-- Every active case never means an archived one.
+pub all_leaves_the_archive : (by : selection-Selection) (it : selection-Listed)
+    → by.is_all ≡ true → is_active it.zone ≡ false → is_chosen by it ≡ false
+all_leaves_the_archive by it all archived = grind
+
+-- The plain list does not show an archived case.
+pub plain_list_hides_the_archive : (filter : listing-Filter) (it : listing-Shown)
+    → filter.is_search ≡ false → is_archive filter.zone ≡ false → is_active it.zone ≡ false → is_match filter it ≡ false
+plain_list_hides_the_archive filter it plain other archived = grind
+
+-- A list of paths starts in full or not at all.
+pub accepted_list_is_ready : (by : selection-Selection) (cases : List selection-Listed)
+    → is_some by.paths ≡ true → check_selection by cases ≡ None → ltb (ready (marks by cases)) (chosen (marks by cases)) ≡ false
+accepted_list_is_ready by cases listed accepted = grind
+
+-- One case without an available model stops the batch, even when a model is asked for.
+pub missing_model_stops_the_batch : (asked : Option (List ℕ)) (cases : List batch-Need) (models : List (List ℕ))
+    → has [] models ≡ true → choose asked cases models ≡ batch-Choice.Missing
+missing_model_stops_the_batch asked cases models missing = grind

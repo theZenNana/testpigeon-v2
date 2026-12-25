@@ -1,0 +1,246 @@
+//! The runs of an accepted form against what the store has: the same request sent again, a full chain at work, a reviewer that is
+//! gone. The caller queues all of them or none.
+
+use crate::FULL;
+use tp2_model::names::{is_eval, same};
+use tp2_model::proof::{names_it, same_option};
+use tp2_paths::invitations::mode_of;
+use tp2_qualify::launch::{Chain, Request, conflicts};
+use tp2_queue::lists::are_known;
+use tp2_queue::status::is_ended;
+
+/// A run as a request asked for it.
+#[derive(Drop)]
+pub struct Sent {
+    pub id: Vec<u8>,
+    pub parent: Option<Vec<u8>>,
+    pub target: Option<Vec<u8>>,
+    /// Missing in an evaluation, and in a run older than the choice, which checked the database.
+    pub verify_db: Option<bool>,
+    /// A full chain added it to the batch later; no form asked for it.
+    pub is_continuation: bool,
+    pub request: Request,
+}
+
+/// Another run of the case.
+#[derive(Drop)]
+pub struct Other {
+    pub status: Vec<u8>,
+    pub mode: Option<Vec<u8>>,
+}
+
+#[derive(Drop)]
+pub struct Planned {
+    pub sent: Sent,
+    /// The case's own reviewers. Missing when it takes those of all cases.
+    pub reviewers: Option<Vec<Vec<u8>>>,
+    /// The runs of the case, without those of this request.
+    pub others: Vec<Other>,
+}
+
+#[derive(Drop)]
+pub struct Batch {
+    pub planned: Vec<Planned>,
+    /// What the store has under this request id.
+    pub stored: Vec<Sent>,
+    pub reviewers: Vec<Vec<u8>>,
+    /// The reviewers this machine can ask.
+    pub known: Vec<Vec<u8>>,
+}
+
+#[derive(Clone, Copy)]
+pub enum Turn {
+    /// The id was used for other choices.
+    OtherChoices,
+    AlreadySent,
+    /// The run at this place meets a full chain, or is one and meets another run.
+    Busy(usize),
+    /// A reviewer of the run at this place is gone: one of its case.
+    OwnReviewer(usize),
+    /// One of all cases.
+    SharedReviewer(usize),
+    Queue,
+}
+
+fn same_flag(left: Option<bool>, right: Option<bool>) -> bool
+    ensures { result ≡ specs.same_flag left right }
+{
+    match (left, right) {
+        (Some(left), Some(right)) => left == right,
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+/// A chain that is missing is like one that says nothing.
+fn same_chain(left: &Option<Chain>, right: &Option<Chain>) -> bool
+    ensures { result ≡ specs.same_chain left.now right.now }
+{
+    match (left, right) {
+        (Some(left), Some(right)) => {
+            same_option(&left.small_model, &right.small_model) && same_flag(left.playwright, right.playwright)
+        }
+        (Some(only), None) | (None, Some(only)) => only.small_model.is_none() && only.playwright.is_none(),
+        (None, None) => true,
+    }
+}
+
+/// The version counts only for a run with a stage or an engine, which was chosen by the history of that version. A run for any
+/// target got one when it started. An evaluation checks no database.
+fn is_same(stored: &Sent, it: &Sent) -> bool
+    ensures { result ≡ specs.is_same stored.now it.now }
+{
+    let old = &stored.request;
+    let new = &it.request;
+    let is_checked = !matches!(stored.verify_db, Some(false)) == !matches!(it.verify_db, Some(false));
+    let has_version = new.engine.is_some() || new.stage.is_some();
+    same_option(&old.model, &new.model) && same_option(&stored.parent, &it.parent)
+        && (it.target.is_none() || same_option(&stored.target, &it.target)) && (is_eval(&new.version.path) || is_checked)
+        && same_option(&old.engine, &new.engine) && same_option(&old.stage, &new.stage)
+        && (!has_version || same(&old.version.hash, &new.version.hash)) && same_option(&old.mode, &new.mode)
+        && same_chain(&old.chain, &new.chain)
+}
+
+/// The store has this run under the same id, with the same choices.
+fn is_stored(it: &Sent, stored: &[Sent]) -> bool
+    ensures { result ≡ specs.is_stored it.now stored.now }
+{
+    for old in stored {
+        if !old.is_continuation && same(&old.id, &it.id) && is_same(old, it) {
+            return true;
+        }
+    }
+    false
+}
+
+fn are_stored(planned: &[Planned], stored: &[Sent]) -> bool
+    ensures { result ≡ specs.are_stored stored.now planned.now }
+{
+    for it in planned {
+        if !is_stored(&it.sent, stored) {
+            return false;
+        }
+    }
+    true
+}
+
+/// How many of these runs a form asked for.
+fn asked(stored: &[Sent]) -> usize
+    ensures value { result ≡ specs.asked stored.now }
+    ensures bound { result ≤ length stored.now }
+{
+    let mut count = 0;
+    for it in stored {
+        if !it.is_continuation {
+            count += 1;
+        }
+    }
+    count
+}
+
+/// The modes of the runs that wait or work. A run without a mode has an empty one.
+fn open_modes(others: &[Other]) -> Vec<Vec<u8>>
+    ensures { result ≡ specs.open_modes others.now }
+{
+    let mut modes = Vec::new();
+    for it in others {
+        if !is_ended(&it.status) {
+            let mut mode = Vec::new();
+            if let Some(name) = &it.mode {
+                mode.extend_from_slice(name);
+            }
+            modes.push(mode);
+        }
+    }
+    modes
+}
+
+fn first_busy(planned: &[Planned]) -> Option<usize>
+    ensures { result ≡ specs.first_busy 0 planned.now }
+{
+    let mut at = 0;
+    for it in planned {
+        if conflicts(&it.sent.request.mode, &open_modes(&it.others)) {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// Only a failure in the browser is reviewed: not a local scenario, not an evaluation.
+fn is_lost(it: &Planned, shared: &[Vec<u8>], known: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.is_lost shared.now known.now it.now }
+{
+    let path = &it.sent.request.version.path;
+    if mode_of(path).is_some() || is_eval(path) {
+        return false;
+    }
+    match &it.reviewers {
+        Some(own) => !are_known(own, known),
+        None => !are_known(shared, known),
+    }
+}
+
+/// A saved reviewer that this machine can no longer ask stops the form, instead of reviewing with fewer models.
+fn check_reviewers(planned: &[Planned], shared: &[Vec<u8>], known: &[Vec<u8>]) -> Turn
+    ensures { result ≡ specs.check_reviewers shared.now known.now 0 planned.now }
+{
+    let mut at = 0;
+    for it in planned {
+        if is_lost(it, shared, known) {
+            return if it.reviewers.is_some() { Turn::OwnReviewer(at) } else { Turn::SharedReviewer(at) };
+        }
+        at += 1;
+    }
+    Turn::Queue
+}
+
+/// A request sent again with the same choices queues nothing new. With other choices it is refused. A new one waits for the full
+/// chains of its cases.
+pub fn check_batch(it: &Batch) -> Turn
+    ensures { result ≡ specs.check_batch it.now }
+{
+    let sent = asked(&it.stored);
+    if sent > 0 {
+        let is_again = sent == it.planned.len() && are_stored(&it.planned, &it.stored);
+        return if is_again { Turn::AlreadySent } else { Turn::OtherChoices };
+    }
+    match first_busy(&it.planned) {
+        Some(at) => Turn::Busy(at),
+        None => check_reviewers(&it.planned, &it.reviewers, &it.known),
+    }
+}
+
+/// The page that follows a launch.
+#[derive(Clone, Copy)]
+pub enum Page {
+    /// The scenario of the only case.
+    Scenario,
+    /// The only run.
+    Run,
+    List,
+    /// The list, on the tab of the evaluations.
+    Evaluations,
+}
+
+fn are_evaluations(planned: &[Planned]) -> bool
+    ensures { result ≡ specs.are_evaluations planned.now }
+{
+    for it in planned {
+        if !is_eval(&it.sent.request.version.path) {
+            return false;
+        }
+    }
+    true
+}
+
+/// A full chain goes on past its first run, so it opens the scenario and not that run.
+pub fn page_after(planned: &[Planned]) -> Page
+    ensures { result ≡ specs.page_after planned.now }
+{
+    match planned {
+        [only] => if names_it(&only.sent.request.mode, &FULL) { Page::Scenario } else { Page::Run },
+        _ => if are_evaluations(planned) { Page::Evaluations } else { Page::List },
+    }
+}

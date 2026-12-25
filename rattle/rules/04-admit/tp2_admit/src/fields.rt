@@ -1,0 +1,103 @@
+//! What every form shares: which fields it may have, and values sent exactly once. A value sent twice counts as none.
+
+use crate::{
+    ARCHIVE, BACK, CASE_PATH, CSRF, DETAIL, ENGINE, INTENT, MODE, MODEL, PARENT_ID, PLAYWRIGHT_ALL, REQUEST_ID, RUN_ID, RUN_MODEL,
+    TARGET, VERIFY_DB,
+};
+use tp2_model::names::same;
+
+#[derive(Clone, Copy)]
+pub enum Kind {
+    /// Starts runs.
+    Launch,
+    /// Asks for reviews of finished runs.
+    Review,
+    /// The model and the reviewers of every case.
+    Settings,
+    /// The model and the reviewers of the chosen cases.
+    Rule,
+}
+
+fn is_launch_field(name: &[u8]) -> bool
+    ensures { result ≡ specs.is_launch_field name.now }
+{
+    same(name, &REQUEST_ID) || same(name, &CASE_PATH) || same(name, &TARGET) || same(name, &PARENT_ID) || same(name, &VERIFY_DB)
+        || same(name, &ENGINE) || same(name, &PLAYWRIGHT_ALL) || same(name, &MODE)
+}
+
+/// Every form carries its token and may name models. The rest depends on the form.
+fn is_field(kind: Kind, name: &[u8]) -> bool
+    ensures { result ≡ specs.is_field kind name.now }
+{
+    if same(name, &CSRF) || same(name, &MODEL) {
+        return true;
+    }
+    match kind {
+        Kind::Launch => is_launch_field(name),
+        Kind::Review => same(name, &RUN_ID) || same(name, &DETAIL) || same(name, &ARCHIVE),
+        Kind::Settings => same(name, &INTENT) || same(name, &RUN_MODEL) || same(name, &MODE),
+        Kind::Rule => {
+            same(name, &INTENT) || same(name, &RUN_MODEL) || same(name, &MODE) || same(name, &CASE_PATH) || same(name, &BACK)
+        }
+    }
+}
+
+/// The form has no field it does not know. One unknown field refuses all of it.
+pub fn are_fields(kind: Kind, names: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.are_fields kind names.now }
+{
+    for name in names {
+        if !is_field(kind, name) {
+            return false;
+        }
+    }
+    true
+}
+
+/// The value of a field sent exactly once.
+pub fn sole<'a>(values: &'a [Vec<u8>]) -> Option<&'a [u8]>
+    ensures { specs.seen result ≡ specs.sole values.now }
+{
+    match values {
+        [value] => Some(value),
+        _ => None,
+    }
+}
+
+/// The field was sent exactly once, with this value.
+pub fn is_only(values: &[Vec<u8>], text: &[u8]) -> bool
+    ensures { result ≡ specs.is_only values.now text.now }
+{
+    match sole(values) {
+        Some(value) => same(value, text),
+        None => false,
+    }
+}
+
+fn is_id_byte(at: usize, byte: u8) -> bool
+    ensures { result ≡ specs.is_id_byte at byte }
+{
+    if at == 8 || at == 13 || at == 18 || at == 23 {
+        return byte == 45;
+    }
+    (byte >= 97 && byte <= 102) || (byte >= 48 && byte <= 57)
+}
+
+/// The id of a request, which is also the id of its batch: a UUID in lowercase digits, of any version.
+pub fn is_request_id(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_request_id text.now }
+{
+    if text.len() != 36 {
+        return false;
+    }
+    let mut at = 0;
+    let mut rest = text;
+    while let [byte, after @ ..] = rest {
+        if !is_id_byte(at, *byte) {
+            return false;
+        }
+        at += 1;
+        rest = after;
+    }
+    true
+}

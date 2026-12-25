@@ -1,0 +1,163 @@
+//! All the cases of a form together, and the run it repeats. A flaw found early in one case comes before a later one in another.
+
+use crate::PLAYWRIGHT;
+use crate::case::CaseFlaw;
+use crate::form::Way;
+use tp2_model::names::same;
+use tp2_model::proof::names_it;
+use tp2_paths::invitations::mode_of;
+
+/// A chosen case and what keeps it out, the answer about that case alone.
+#[derive(Drop)]
+pub struct Chosen {
+    pub path: Vec<u8>,
+    pub flaw: Option<CaseFlaw>,
+}
+
+/// The run that is repeated.
+#[derive(Drop)]
+pub struct Parent {
+    pub path: Vec<u8>,
+    pub engine: Option<Vec<u8>>,
+    /// Missing in a run older than the choice, which checked the database.
+    pub verify_db: Option<bool>,
+}
+
+#[derive(Drop)]
+pub struct Lot {
+    pub way: Way,
+    pub cases: Vec<Chosen>,
+    /// The values of `parentId`.
+    pub parents: Vec<Vec<u8>>,
+    /// The run whose page sent the form.
+    pub rerun: Option<Vec<u8>>,
+    /// The run these two name, when the store has it.
+    pub parent: Option<Parent>,
+}
+
+#[derive(Clone, Copy)]
+pub enum LotFlaw {
+    NoneReady,
+    NoCases,
+    /// What keeps out the case at this place.
+    Case(usize),
+    Parents,
+    NoParent,
+    OtherCase,
+    Engine,
+    Checks,
+}
+
+/// When a flaw is looked for. All the cases pass one check before any of them meets the next.
+fn turn_of(has_mode: bool, flaw: CaseFlaw) -> u8
+    ensures { result ≡ specs.turn_of has_mode flaw }
+{
+    match flaw {
+        CaseFlaw::Unknown | CaseFlaw::Skipped => 1,
+        CaseFlaw::Local => 2,
+        CaseFlaw::NotStaged => 3,
+        CaseFlaw::Useless | CaseFlaw::Archived => if has_mode { 3 } else { 4 },
+        CaseFlaw::Visual | CaseFlaw::NoPlan | CaseFlaw::TooEarly => 4,
+        CaseFlaw::OtherModel => 5,
+        CaseFlaw::Unavailable => 6,
+        CaseFlaw::NeedsLarge => 7,
+    }
+}
+
+/// The place and the turn of the flaw met first.
+fn first_flaw(has_mode: bool, cases: &[Chosen]) -> Option<(usize, u8)>
+    ensures { result ≡ specs.first_flaw has_mode cases.now }
+{
+    let mut best = None;
+    let mut at = 0;
+    for it in cases {
+        if let Some(flaw) = it.flaw {
+            let turn = turn_of(has_mode, flaw);
+            let is_sooner = match best {
+                Some((_, least)) => turn < least,
+                None => true,
+            };
+            if is_sooner {
+                best = Some((at, turn));
+            }
+        }
+        at += 1;
+    }
+    best
+}
+
+fn are_all(path: &[u8], cases: &[Chosen]) -> bool
+    ensures { result ≡ specs.are_all path.now cases.now }
+{
+    for it in cases {
+        if !same(&it.path, path) {
+            return false;
+        }
+    }
+    true
+}
+
+/// The form's own choice, else the one of the run it repeats, else yes.
+pub fn checks_database(it: &Lot) -> bool
+    ensures { result ≡ specs.checks_database it.now }
+{
+    match it.way.verify_db {
+        Some(verify_db) => verify_db,
+        None => match &it.parent {
+            Some(parent) => !matches!(parent.verify_db, Some(false)),
+            None => true,
+        },
+    }
+}
+
+/// The form names at most one run, the one whose page sent it.
+fn is_one_parent(it: &Lot) -> bool
+    ensures { result ≡ specs.is_one_parent it.now }
+{
+    match it.parents.as_slice() {
+        [] => true,
+        [parent] => match &it.rerun {
+            Some(rerun) => same(parent, rerun),
+            None => true,
+        },
+        _ => false,
+    }
+}
+
+/// A repeated run keeps its case. One of a deterministic plan stays one, except for a local scenario, which is always so.
+fn check_parent(it: &Lot) -> Option<LotFlaw>
+    ensures { result ≡ specs.check_parent it.now }
+{
+    if !is_one_parent(it) {
+        return Some(LotFlaw::Parents);
+    }
+    if it.rerun.is_none() && it.parents.len() == 0 {
+        return None;
+    }
+    let Some(parent) = &it.parent else {
+        return Some(LotFlaw::NoParent);
+    };
+    if !are_all(&parent.path, &it.cases) {
+        return Some(LotFlaw::OtherCase);
+    }
+    if names_it(&parent.engine, &PLAYWRIGHT) && !it.way.is_playwright && mode_of(&parent.path).is_none() {
+        return Some(LotFlaw::Engine);
+    }
+    None
+}
+
+/// The first thing wrong with the lot: with its cases, then with the run it repeats.
+pub fn check_lot(it: &Lot) -> Option<LotFlaw>
+    ensures { result ≡ specs.check_lot it.now }
+{
+    if it.cases.len() == 0 {
+        return Some(if it.way.is_every { LotFlaw::NoneReady } else { LotFlaw::NoCases });
+    }
+    if let Some((at, _)) = first_flaw(it.way.mode.is_some(), &it.cases) {
+        return Some(LotFlaw::Case(at));
+    }
+    if let Some(flaw) = check_parent(it) {
+        return Some(flaw);
+    }
+    if it.way.is_playwright && !checks_database(it) { Some(LotFlaw::Checks) } else { None }
+}

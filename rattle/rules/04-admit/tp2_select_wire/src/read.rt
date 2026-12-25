@@ -1,0 +1,138 @@
+//! Reads the data of the rules. The fields come in the order of the structs.
+
+use tp2_select::batch::Need;
+use tp2_select::listing::{Filter, Shown};
+use tp2_select::selection::{Listed, Next, Selection};
+use tp2_wire::{get_bool, get_u32, get_u64, get_u8, maybe_bool, maybe_word, word, words};
+
+ghost { use Rattle.tp2_wire.specs as wire };
+
+/// A list that may be missing, which is not the same as an empty one.
+pub fn maybe_words<'a>(bytes: &'a [u8]) -> Option<(Option<Vec<Vec<u8>>>, &'a [u8])>
+    ensures { wire.val result ≡ wire.maybe (wire.list wire.word) bytes.now }
+{
+    let (is_there, rest) = get_bool(bytes)?;
+    if !is_there {
+        return Some((None, rest));
+    }
+    let (it, rest) = words(rest)?;
+    Some((Some(it), rest))
+}
+
+fn next_of(code: u8) -> Option<Next>
+    ensures { result ≡ specs.next_of code }
+{
+    match code {
+        1 => Some(Next::Large),
+        2 => Some(Next::Small),
+        3 => Some(Next::Playwright),
+        4 => Some(Next::Complete),
+        _ => None,
+    }
+}
+
+/// The stage a case still misses. 0 is none, and an unknown code refuses the record.
+fn next<'a>(bytes: &'a [u8]) -> Option<(Option<Next>, &'a [u8])>
+    ensures { wire.val result ≡ specs.next bytes.now }
+{
+    let (code, rest) = get_u8(bytes)?;
+    if code > 4 { None } else { Some((next_of(code), rest)) }
+}
+
+pub fn filter<'a>(bytes: &'a [u8]) -> Option<(Filter, &'a [u8])>
+    ensures { wire.val result ≡ specs.filter bytes.now }
+{
+    let (zone, rest) = maybe_word(bytes)?;
+    let (group, rest) = maybe_word(rest)?;
+    let (is_search, rest) = get_bool(rest)?;
+    let (offset, rest) = get_u64(rest)?;
+    Some((Filter { zone, group, is_search, offset }, rest))
+}
+
+fn shown<'a>(bytes: &'a [u8]) -> Option<(Shown, &'a [u8])>
+    ensures { wire.val result ≡ specs.shown bytes.now }
+{
+    let (zone, rest) = word(bytes)?;
+    let (group, rest) = word(rest)?;
+    let (is_hit, rest) = get_bool(rest)?;
+    Some((Shown { zone, group, is_hit }, rest))
+}
+
+pub fn catalog<'a>(bytes: &'a [u8]) -> Option<(Vec<Shown>, &'a [u8])>
+    ensures { wire.val result ≡ wire.list specs.shown bytes.now }
+{
+    let (count, start) = get_u32(bytes)?;
+    let mut left = count;
+    let mut rest = start;
+    let mut done = Vec::new();
+    while left > 0 {
+        let (it, after) = shown(rest)?;
+        done.push(it);
+        rest = after;
+        left -= 1;
+    }
+    Some((done, rest))
+}
+
+pub fn selection<'a>(bytes: &'a [u8]) -> Option<(Selection, &'a [u8])>
+    ensures { wire.val result ≡ specs.selection bytes.now }
+{
+    let (paths, rest) = maybe_words(bytes)?;
+    let (is_all, rest) = get_bool(rest)?;
+    let (zone, rest) = maybe_word(rest)?;
+    let (group, rest) = maybe_word(rest)?;
+    let (is_playwright, rest) = get_bool(rest)?;
+    Some((Selection { paths, is_all, zone, group, is_playwright }, rest))
+}
+
+fn listed<'a>(bytes: &'a [u8]) -> Option<(Listed, &'a [u8])>
+    ensures { wire.val result ≡ specs.listed bytes.now }
+{
+    let (path, rest) = word(bytes)?;
+    let (zone, rest) = word(rest)?;
+    let (group, rest) = word(rest)?;
+    let (playwright, rest) = maybe_bool(rest)?;
+    let (next, rest) = next(rest)?;
+    Some((Listed { path, zone, group, playwright, next }, rest))
+}
+
+pub fn cases<'a>(bytes: &'a [u8]) -> Option<(Vec<Listed>, &'a [u8])>
+    ensures { wire.val result ≡ wire.list specs.listed bytes.now }
+{
+    let (count, start) = get_u32(bytes)?;
+    let mut left = count;
+    let mut rest = start;
+    let mut done = Vec::new();
+    while left > 0 {
+        let (it, after) = listed(rest)?;
+        done.push(it);
+        rest = after;
+        left -= 1;
+    }
+    Some((done, rest))
+}
+
+fn need<'a>(bytes: &'a [u8]) -> Option<(Need, &'a [u8])>
+    ensures { wire.val result ≡ specs.need bytes.now }
+{
+    let (path, rest) = word(bytes)?;
+    let (model, rest) = word(rest)?;
+    let (has_stages, rest) = get_bool(rest)?;
+    Some((Need { path, model, has_stages }, rest))
+}
+
+pub fn needs<'a>(bytes: &'a [u8]) -> Option<(Vec<Need>, &'a [u8])>
+    ensures { wire.val result ≡ wire.list specs.need bytes.now }
+{
+    let (count, start) = get_u32(bytes)?;
+    let mut left = count;
+    let mut rest = start;
+    let mut done = Vec::new();
+    while left > 0 {
+        let (it, after) = need(rest)?;
+        done.push(it);
+        rest = after;
+        left -= 1;
+    }
+    Some((done, rest))
+}

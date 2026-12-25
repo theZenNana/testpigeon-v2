@@ -2,6 +2,7 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Numbers.Bits use of_little_endian
 pub from Rattle.std.specs.System.Io use Exchange, Own, Transfers, all_calls
 from Rattle.std.specs.System.Io use count_of, is_transfer
+use Rattle.tp2_admit_wire.specs as admit
 use Rattle.tp2_catalog_wire.specs as catalog
 use Rattle.tp2_qualify_wire.specs as qualify
 use Rattle.tp2_queue_wire.specs as queue
@@ -15,14 +16,15 @@ from std.Path use ◌≡◌
 abbrev pub max_frame : ℕ
 max_frame = 8388608
 
--- The operations of the qualification, those of the queue and those of the catalog.
+-- The operations of the qualification, of the queue, of the catalog, and those of the forms.
 abbrev pub is_op : ℕ → Bool
-is_op op = qualify.is_op op || queue.is_op op || catalog.is_op op
+is_op op = qualify.is_op op || queue.is_op op || catalog.is_op op || admit.is_op op
 
 abbrev pub handle_batch : (op : ℕ) → List ℕ → Option (List ℕ)
 handle_batch op payload =
-    cond (catalog.is_op op) (catalog.handle_batch op payload)
-      (cond (queue.is_op op) (queue.handle_batch op payload) (qualify.handle_batch op payload))
+    cond (admit.is_op op) (admit.handle_batch op payload) (
+    cond (catalog.is_op op) (catalog.handle_batch op payload) (
+    cond (queue.is_op op) (queue.handle_batch op payload) (qualify.handle_batch op payload)))
 
 -- Dispecerul: ping (0) repetă octeții primiți, iar o operație cunoscută răspunde la lotul ei. Orice altă operație e refuzată
 -- înainte de a citi lotul, deci și când lotul e gol.

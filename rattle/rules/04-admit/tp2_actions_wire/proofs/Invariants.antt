@@ -1,0 +1,20 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.tp2_actions_wire.crate.given use read-chosen_targets-given, read-offers-given
+use Rattle.tp2_actions_wire.specs as specs
+use Rattle.tp2_wire.specs as wire
+
+-- What is left to read gives the same answer as the whole list.
+abbrev pub read-offers {𝓁} : read-offers-given {𝓁, _}
+read-offers = record {
+  loop-left = λ now. wire.items specs.offered now.left now.rest.now now.done ≡ wire.list specs.offered now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub read-chosen_targets {𝓁} : read-chosen_targets-given {𝓁, _}
+read-chosen_targets = record {
+  loop-left = λ now. wire.items specs.target now.left now.rest.now now.done ≡ wire.list specs.target now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}

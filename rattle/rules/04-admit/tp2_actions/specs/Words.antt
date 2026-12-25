@@ -1,0 +1,47 @@
+-- The texts the rules name, written byte by byte and not read from the code: a text changed only in `src/` fails its proof.
+
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌
+
+-- `1`
+abbrev pub ONE : List ℕ
+ONE = [ 49 ]
+
+-- `full`
+abbrev pub FULL : List ℕ
+FULL = [ 102, 117, 108, 108 ]
+
+-- `auto-review`
+abbrev pub AUTO_REVIEW : List ℕ
+AUTO_REVIEW = [ 97, 117, 116, 111, 45, 114, 101, 118, 105, 101, 119 ]
+
+-- `case-review`
+abbrev pub CASE_REVIEW : List ℕ
+CASE_REVIEW = [ 99, 97, 115, 101, 45, 114, 101, 118, 105, 101, 119 ]
+
+-- `on`
+abbrev pub ON : List ℕ
+ON = [ 111, 110 ]
+
+-- `off`
+abbrev pub OFF : List ℕ
+OFF = [ 111, 102, 102 ]
+
+-- `inherit`
+abbrev pub INHERIT : List ℕ
+INHERIT = [ 105, 110, 104, 101, 114, 105, 116 ]
+
+-- `keep`
+abbrev pub KEEP : List ℕ
+KEEP = [ 107, 101, 101, 112 ]
+
+-- `portal-local`
+abbrev pub LOCAL : List ℕ
+LOCAL = [ 112, 111, 114, 116, 97, 108, 45, 108, 111, 99, 97, 108 ]
+
+-- `cases/`
+abbrev pub CASES : List ℕ
+CASES = [ 99, 97, 115, 101, 115, 47 ]
+
+-- `/cases`
+abbrev pub CASES_PAGE : List ℕ
+CASES_PAGE = [ 47, 99, 97, 115, 101, 115 ]

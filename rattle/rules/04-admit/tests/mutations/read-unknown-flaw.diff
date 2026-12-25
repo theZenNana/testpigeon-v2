@@ -1,0 +1,13 @@
+# expect: read-flaw.*has goals
+# The last flaw of a case has the code 12. The mutation reads the code 13 as a case that may start.
+--- a/rules/04-admit/tp2_admit_wire/src/read.rt
++++ b/rules/04-admit/tp2_admit_wire/src/read.rt
+@@ -55,7 +55,7 @@
+     ensures { wire.val result ≡ specs.flaw bytes.now }
+ {
+     let (code, rest) = get_u8(bytes)?;
+-    if code > 12 { None } else { Some((flaw_of(code), rest)) }
++    if code > 13 { None } else { Some((flaw_of(code), rest)) }
+ }
+ 
+ pub fn form<'a>(bytes: &'a [u8]) -> Option<(Form, &'a [u8])>

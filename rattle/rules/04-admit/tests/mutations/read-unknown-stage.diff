@@ -1,0 +1,13 @@
+# expect: read-next.*has goals
+# The last stage has the code 4. The mutation reads the code 5 as a missing stage.
+--- a/rules/04-admit/tp2_select_wire/src/read.rt
++++ b/rules/04-admit/tp2_select_wire/src/read.rt
+@@ -36,7 +36,7 @@
+     ensures { wire.val result ≡ specs.next bytes.now }
+ {
+     let (code, rest) = get_u8(bytes)?;
+-    if code > 4 { None } else { Some((next_of(code), rest)) }
++    if code > 5 { None } else { Some((next_of(code), rest)) }
+ }
+ 
+ pub fn filter<'a>(bytes: &'a [u8]) -> Option<(Filter, &'a [u8])>

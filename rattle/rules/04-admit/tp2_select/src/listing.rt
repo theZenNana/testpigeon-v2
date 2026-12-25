@@ -1,0 +1,101 @@
+//! The cases a program sees, a page at a time. Archived ones appear only for a searched text or for their own zone.
+
+use crate::ARCHIVE;
+use tp2_model::names::same;
+
+/// A case of the catalog.
+#[derive(Drop)]
+pub struct Shown {
+    pub zone: Vec<u8>,
+    pub group: Vec<u8>,
+    /// Its path, title, zone or group has the searched text.
+    pub is_hit: bool,
+}
+
+#[derive(Drop)]
+pub struct Filter {
+    /// Missing or empty: any of them.
+    pub zone: Option<Vec<u8>>,
+    pub group: Option<Vec<u8>>,
+    /// A text is searched.
+    pub is_search: bool,
+    /// How many matches to skip.
+    pub offset: u64,
+}
+
+fn fits(wanted: &Option<Vec<u8>>, name: &[u8]) -> bool
+    ensures { result ≡ specs.fits wanted.now name.now }
+{
+    match wanted {
+        Some(wanted) => wanted.len() == 0 || same(wanted, name),
+        None => true,
+    }
+}
+
+fn is_archive(zone: &Option<Vec<u8>>) -> bool
+    ensures { result ≡ specs.is_archive zone.now }
+{
+    match zone {
+        Some(zone) => same(zone, &ARCHIVE),
+        None => false,
+    }
+}
+
+/// Outside the archive.
+pub fn is_active(zone: &[u8]) -> bool
+    ensures { result ≡ specs.is_active zone.now }
+{
+    !same(zone, &ARCHIVE)
+}
+
+fn is_match(filter: &Filter, it: &Shown) -> bool
+    ensures { result ≡ specs.is_match filter.now it.now }
+{
+    (filter.is_search || is_archive(&filter.zone) || is_active(&it.zone)) && fits(&filter.zone, &it.zone)
+        && fits(&filter.group, &it.group) && (!filter.is_search || it.is_hit)
+}
+
+/// The places of the cases that match, in the order of the catalog.
+pub fn matches(filter: &Filter, cases: &[Shown]) -> Vec<usize>
+    ensures { result ≡ specs.matches filter.now 0 cases.now }
+{
+    let mut places = Vec::new();
+    let mut at = 0;
+    for it in cases {
+        if is_match(filter, it) {
+            places.push(at);
+        }
+        at += 1;
+    }
+    places
+}
+
+/// How many cases are outside the archive, whatever the filter.
+pub fn active(cases: &[Shown]) -> usize
+    ensures value { result ≡ specs.active cases.now }
+    ensures bound { result ≤ length cases.now }
+{
+    let mut count = 0;
+    for it in cases {
+        if is_active(&it.zone) {
+            count += 1;
+        }
+    }
+    count
+}
+
+/// A page has 25 cases.
+pub fn is_on_page(offset: u64, at: usize) -> bool
+    ensures { result ≡ specs.is_on_page offset at }
+{
+    let at = at as u64;
+    at >= offset && at - offset < 25
+}
+
+/// Where the next page starts, when there is one.
+pub fn next_page(offset: u64, count: usize) -> Option<u64>
+    ensures { result ≡ specs.next_page offset count }
+{
+    let count = count as u64;
+    if offset < count && count - offset > 25 { Some(offset + 25) } else { None }
+}

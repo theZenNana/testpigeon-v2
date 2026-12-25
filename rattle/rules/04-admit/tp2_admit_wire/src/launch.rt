@@ -1,0 +1,172 @@
+//! The operations of a launch, in the order the console asks them. In a code, 0 means that nothing stands in the way.
+
+use crate::read::{ask, batch, form, lot};
+use tp2_actions::queue::{Page, Turn, check_batch, page_after};
+use tp2_actions_wire::{entry, flaw_code, offers};
+use tp2_admit::case::{check_case, has_engine, model_of, small_of, stage_of};
+use tp2_admit::form::{FormFlaw, Mode, check_form, way_of};
+use tp2_admit::lot::{LotFlaw, check_lot, checks_database};
+use tp2_qualify::stages::Step;
+use tp2_qualify_wire::runs;
+use tp2_wire::{put_bool, put_cell, put_u8, put_u64};
+
+ghost { use Rattle.tp2_wire.specs as wire };
+
+fn form_code(flaw: Option<FormFlaw>) -> u8
+    ensures { result ≡ specs.form_code flaw }
+{
+    match flaw {
+        None => 0,
+        Some(FormFlaw::NoTarget) => 1,
+        Some(FormFlaw::Fields) => 2,
+        Some(FormFlaw::Request) => 3,
+        Some(FormFlaw::Model) => 4,
+        Some(FormFlaw::Target) => 5,
+        Some(FormFlaw::Checks) => 6,
+        Some(FormFlaw::Program) => 7,
+        Some(FormFlaw::Mode) => 8,
+        Some(FormFlaw::Mixed) => 9,
+        Some(FormFlaw::ModeModel) => 10,
+        Some(FormFlaw::ModeTarget) => 11,
+        Some(FormFlaw::Engine) => 12,
+        Some(FormFlaw::Every) => 13,
+        Some(FormFlaw::Playwright) => 14,
+    }
+}
+
+fn mode_code(mode: Option<Mode>) -> u8
+    ensures { result ≡ specs.mode_code mode }
+{
+    match mode {
+        None => 0,
+        Some(Mode::Full) => 1,
+        Some(Mode::Large) => 2,
+        Some(Mode::Small) => 3,
+        Some(Mode::Playwright) => 4,
+    }
+}
+
+fn put_maybe(out: &mut Vec<u8>, flag: Option<bool>)
+    ensures { out.new ≡ out.old ++ specs.maybe_bytes flag }
+{
+    match flag {
+        Some(flag) => {
+            put_bool(out, true);
+            put_bool(out, flag);
+        }
+        None => put_bool(out, false),
+    }
+}
+
+/// 59: why a form starts nothing, then how its cases run.
+pub fn about_form<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_form bytes.now }
+{
+    let (form, rest) = form(bytes)?;
+    let way = way_of(&form);
+    let mut out = Vec::new();
+    put_u8(&mut out, form_code(check_form(&form)));
+    put_bool(&mut out, way.is_playwright);
+    put_bool(&mut out, way.is_every);
+    put_u8(&mut out, mode_code(way.mode));
+    put_maybe(&mut out, way.verify_db);
+    Some((out, rest))
+}
+
+fn step_code(step: Option<Step>) -> u8
+    ensures { result ≡ specs.step_code step }
+{
+    match step {
+        None => 0,
+        Some(Step::Large) => 1,
+        Some(Step::Small) => 2,
+        Some(Step::Playwright) => 3,
+    }
+}
+
+/// 60: what keeps a case out, whether it runs without a model, its stage, its model and that of the small stage.
+pub fn about_entry<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_entry bytes.now }
+{
+    let (ask, rest) = ask(bytes)?;
+    let (it, rest) = entry(rest)?;
+    let (models, rest) = offers(rest)?;
+    let (runs, rest) = runs(rest)?;
+    let stage = stage_of(&ask, &it, &runs);
+    let mut out = Vec::new();
+    put_u8(&mut out, flaw_code(check_case(&ask, &it, &models, &runs)));
+    put_bool(&mut out, has_engine(&ask, &it));
+    put_u8(&mut out, step_code(stage));
+    if !put_cell(&mut out, model_of(stage, &it, &models)) || !put_cell(&mut out, small_of(&it, &models)) {
+        return None;
+    }
+    Some((out, rest))
+}
+
+/// The flaw, and the place of the case that has it.
+fn lot_code(flaw: Option<LotFlaw>) -> (u8, u64)
+    ensures { result ≡ specs.lot_code flaw }
+{
+    match flaw {
+        None => (0, 0),
+        Some(LotFlaw::NoneReady) => (1, 0),
+        Some(LotFlaw::NoCases) => (2, 0),
+        Some(LotFlaw::Case(at)) => (3, at as u64),
+        Some(LotFlaw::Parents) => (4, 0),
+        Some(LotFlaw::NoParent) => (5, 0),
+        Some(LotFlaw::OtherCase) => (6, 0),
+        Some(LotFlaw::Engine) => (7, 0),
+        Some(LotFlaw::Checks) => (8, 0),
+    }
+}
+
+/// 61: the first thing wrong with all the cases together, then whether their runs check the database.
+pub fn about_lot<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_lot bytes.now }
+{
+    let (it, rest) = lot(bytes)?;
+    let (code, at) = lot_code(check_lot(&it));
+    let mut out = Vec::new();
+    put_u8(&mut out, code);
+    put_u64(&mut out, at);
+    put_bool(&mut out, checks_database(&it));
+    Some((out, rest))
+}
+
+/// What happens to the runs, and the place of the one in the way.
+fn turn_code(turn: Turn) -> (u8, u64)
+    ensures { result ≡ specs.turn_code turn }
+{
+    match turn {
+        Turn::Queue => (0, 0),
+        Turn::AlreadySent => (1, 0),
+        Turn::OtherChoices => (2, 0),
+        Turn::Busy(at) => (3, at as u64),
+        Turn::OwnReviewer(at) => (4, at as u64),
+        Turn::SharedReviewer(at) => (5, at as u64),
+    }
+}
+
+fn page_code(page: Page) -> u8
+    ensures { result ≡ specs.page_code page }
+{
+    match page {
+        Page::Scenario => 1,
+        Page::Run => 2,
+        Page::List => 3,
+        Page::Evaluations => 4,
+    }
+}
+
+/// 62: whether the runs are queued, then the page that follows.
+pub fn about_batch<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_batch bytes.now }
+{
+    let (it, rest) = batch(bytes)?;
+    let (code, at) = turn_code(check_batch(&it));
+    let mut out = Vec::new();
+    put_u8(&mut out, code);
+    put_u64(&mut out, at);
+    put_u8(&mut out, page_code(page_after(&it.planned)));
+    Some((out, rest))
+}

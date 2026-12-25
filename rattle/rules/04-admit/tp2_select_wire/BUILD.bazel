@@ -1,0 +1,18 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "tp2_select_wire",
+    proved = True,
+    deps = [
+        "//rules/00-wire:tp2_wire",
+        "//rules/04-admit/tp2_select",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "tp2_select_wire_test",
+    size = "small",
+    crate = ":tp2_select_wire",
+    proved = True,
+)

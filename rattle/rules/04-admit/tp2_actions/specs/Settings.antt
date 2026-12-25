@@ -1,0 +1,155 @@
+-- The saved models and reviewers: those of all cases, and those of the chosen ones.
+
+from Prim.Native.Nat use suc
+from Rattle.tp2_admit.specs use are_fields, is_local, is_only, sole
+from Rattle.tp2_actions.specs.Words use AUTO_REVIEW, CASES, CASES_PAGE, CASE_REVIEW, INHERIT, KEEP, OFF, ON
+from Rattle.tp2_actions.types use
+    settings-Flaw, settings-Reviewers, settings-Rule, settings-RulePage, settings-RunModel, settings-Settings, settings-Target
+from Rattle.tp2_admit.types use fields-Kind
+from Rattle.tp2_model.specs use between, eligible, is_eval, same
+from Rattle.tp2_model.types use offer-Offered
+from Rattle.tp2_paths.specs use after
+from Rattle.tp2_queue.specs use are_known, has
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, not, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub model_choice : Option (List ℕ) → settings-RunModel
+model_choice None = settings-RunModel.Keep
+model_choice (Some model) = cond (eqb (length model) 0) settings-RunModel.Clear settings-RunModel.Set
+
+abbrev pub run_model : List (List ℕ) → settings-RunModel
+run_model values = model_choice (sole values)
+
+abbrev pub are_distinct : List (List ℕ) → Bool
+are_distinct [] = true
+are_distinct (first ∷ others) = not (has first others) && are_distinct others
+
+abbrev pub check_on : (models known : List (List ℕ)) → Option settings-Flaw
+check_on models known =
+    cond (eqb (length models) 0) (Some settings-Flaw.NoReviewer) (
+    cond (not (are_distinct models)) (Some settings-Flaw.Twice) (
+    cond (are_known known models) None (Some settings-Flaw.Reviewer)))
+
+abbrev pub check_none : (models : List (List ℕ)) → Option settings-Flaw
+check_none models = cond (ltb 0 (length models)) (Some settings-Flaw.NotOn) None
+
+abbrev pub check_chosen : settings-Reviewers → (models known : List (List ℕ)) → Option settings-Flaw
+check_chosen settings-Reviewers.Keep models _ = check_none models
+check_chosen settings-Reviewers.Inherit models _ = check_none models
+check_chosen settings-Reviewers.Off models _ = check_none models
+check_chosen settings-Reviewers.On models known = check_on models known
+
+abbrev pub can_run : (path id : List ℕ) → List offer-Offered → Bool
+can_run _ _ [] = false
+can_run path id (it ∷ rest) = (same it.id id && eligible path it) || can_run path id rest
+
+abbrev pub fits_one : (path : List ℕ) → (offered : List offer-Offered) → Option (List ℕ) → Bool
+fits_one _ _ None = true
+fits_one path offered (Some model) = eqb (length model) 0 || can_run path model offered
+
+abbrev pub fits : (path : List ℕ) → settings-Settings → Bool
+fits path form = fits_one path form.offered (sole form.run_models)
+
+abbrev pub on_or_off : List (List ℕ) → Option settings-Reviewers
+on_or_off modes =
+    cond (is_only modes ON) (Some settings-Reviewers.On) (cond (is_only modes OFF) (Some settings-Reviewers.Off) None)
+
+abbrev pub shared_choice : settings-Settings → Option settings-Reviewers
+shared_choice it =
+    cond (eqb (length it.modes) 0)
+      (cond (ltb 0 (length it.models)) (Some settings-Reviewers.On) (Some settings-Reviewers.Off)) (on_or_off it.modes)
+
+abbrev pub or_saved : (first second : Option settings-Flaw) → Option settings-Flaw
+or_saved None second = second
+or_saved (Some first) _ = Some first
+
+abbrev pub check_shared : settings-Settings → Option settings-Reviewers → Option settings-Flaw
+check_shared _ None = Some settings-Flaw.Mode
+check_shared it (Some choice) =
+    or_saved (check_chosen choice it.models it.known) (cond (fits CASES it) None (Some settings-Flaw.RunModel))
+
+abbrev pub check_settings : settings-Settings → Option settings-Flaw
+check_settings it =
+    cond (not (are_fields fields-Kind.Settings it.names) || ltb 1 (length it.intents) || ltb 1 (length it.run_models)
+        || ltb 1 (length it.modes)) (Some settings-Flaw.Fields) (
+    cond (not (is_only it.intents AUTO_REVIEW)) (Some settings-Flaw.Intent) (check_shared it (shared_choice it)))
+
+abbrev pub rule_choice : settings-Settings → Option settings-Reviewers
+rule_choice it =
+    cond (is_only it.modes INHERIT) (Some settings-Reviewers.Inherit) (
+    cond (is_only it.modes KEEP) (Some settings-Reviewers.Keep) (on_or_off it.modes))
+
+abbrev pub are_printable : List ℕ → Bool
+are_printable [] = true
+are_printable (byte ∷ rest) = between 33 126 byte && are_printable rest
+
+-- 63 is `?`.
+abbrev pub is_query : List ℕ → Bool
+is_query [] = true
+is_query (mark ∷ query) = eqb mark 63 && are_printable query
+
+abbrev pub is_query_after : Option (List ℕ) → Bool
+is_query_after None = false
+is_query_after (Some rest) = is_query rest
+
+abbrev pub is_back : List ℕ → Bool
+is_back page = is_query_after (after CASES_PAGE page)
+
+abbrev pub is_set_model : settings-RunModel → Bool
+is_set_model settings-RunModel.Keep = false
+is_set_model settings-RunModel.Clear = false
+is_set_model settings-RunModel.Set = true
+
+abbrev pub leaves_none : settings-Reviewers → Bool
+leaves_none settings-Reviewers.Keep = true
+leaves_none settings-Reviewers.Inherit = true
+leaves_none settings-Reviewers.Off = false
+leaves_none settings-Reviewers.On = false
+
+abbrev pub is_reset : settings-Settings → settings-Reviewers → Bool
+is_reset form choice = not (is_set_model (run_model form.run_models)) && leaves_none choice
+
+abbrev pub check_target : settings-Settings → settings-Reviewers → settings-Target → Option settings-Flaw
+check_target form choice it =
+    cond (is_local it.path) (Some settings-Flaw.Local) (
+    cond (is_eval it.path) (Some settings-Flaw.Evaluation) (
+    cond (not it.is_valid && not (is_reset form choice && it.is_saved)) (Some settings-Flaw.UnknownCase) (
+    cond (fits it.path form) None (Some settings-Flaw.RunModel))))
+
+abbrev pub at_or : (at : ℕ) → Option settings-Flaw → (other : Option (ℕ × settings-Flaw)) → Option (ℕ × settings-Flaw)
+at_or _ None other = other
+at_or at (Some flaw) _ = Some (at, flaw)
+
+abbrev pub check_targets :
+  settings-Settings → settings-Reviewers → (at : ℕ) → List settings-Target → Option (ℕ × settings-Flaw)
+check_targets _ _ _ [] = None
+check_targets form choice at (it ∷ rest) = at_or at (check_target form choice it) (check_targets form choice (suc at) rest)
+
+abbrev pub is_bad_back : Option (List ℕ) → Bool
+is_bad_back None = false
+is_bad_back (Some page) = not (is_back page)
+
+abbrev pub check_rule_form : settings-Rule → settings-Reviewers → Option settings-Flaw
+check_rule_form it choice =
+    or_saved (check_chosen choice it.form.models it.form.known) (
+    cond (is_bad_back (sole it.backs)) (Some settings-Flaw.Back) (
+    cond (eqb (length it.cases) 0) (Some settings-Flaw.NoCase) None))
+
+abbrev pub check_rule_of : settings-Rule → Option settings-Reviewers → Option (ℕ × settings-Flaw)
+check_rule_of _ None = Some (0, settings-Flaw.Mode)
+check_rule_of it (Some choice) = at_or 0 (check_rule_form it choice) (check_targets it.form choice 0 it.cases)
+
+abbrev pub check_rule : settings-Rule → Option (ℕ × settings-Flaw)
+check_rule it =
+    cond (not (are_fields fields-Kind.Rule it.form.names)
+        || (ltb 1 (length it.form.run_models) || ltb 1 (length it.form.modes) || ltb 1 (length it.backs))
+        || not (is_only it.form.intents CASE_REVIEW)) (Some (0, settings-Flaw.Fields))
+      (check_rule_of it (rule_choice it.form))
+
+abbrev pub case_page : List settings-Target → settings-RulePage
+case_page [] = settings-RulePage.Settings
+case_page (only ∷ []) = cond only.is_valid settings-RulePage.Case settings-RulePage.Settings
+case_page (_ ∷ _ ∷ _) = settings-RulePage.Settings
+
+abbrev pub page_after_rule : settings-Rule → settings-RulePage
+page_after_rule it = cond (ltb 0 (length it.backs)) settings-RulePage.Sent (case_page it.cases)

@@ -1,0 +1,59 @@
+-- What every form shares: which fields it may have, and values sent exactly once.
+
+from Prim.Native.Nat use suc
+from Rattle.tp2_admit.specs.Words use
+    ARCHIVE, BACK, CASE_PATH, CSRF, DETAIL, ENGINE, INTENT, MODE, MODEL, PARENT_ID, PLAYWRIGHT_ALL, REQUEST_ID, RUN_ID, RUN_MODEL,
+    TARGET, VERIFY_DB
+from Rattle.tp2_admit.types use Launch, Review, Rule, Settings, fields-Kind
+from Rattle.tp2_model.specs use between, same
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+from RattleOwnership.References use RefValue
+
+-- What the contracts see of a part of a text.
+abbrev pub seen : Option (RefValue (List ℕ)) → Option (List ℕ)
+seen None = None
+seen (Some it) = Some it.now
+
+abbrev pub is_launch_field : List ℕ → Bool
+is_launch_field name =
+    same name REQUEST_ID || same name CASE_PATH || same name TARGET || same name PARENT_ID || same name VERIFY_DB
+      || same name ENGINE || same name PLAYWRIGHT_ALL || same name MODE
+
+abbrev pub is_own_field : fields-Kind → List ℕ → Bool
+is_own_field Launch name = is_launch_field name
+is_own_field Review name = same name RUN_ID || same name DETAIL || same name ARCHIVE
+is_own_field Settings name = same name INTENT || same name RUN_MODEL || same name MODE
+is_own_field Rule name =
+    same name INTENT || same name RUN_MODEL || same name MODE || same name CASE_PATH || same name BACK
+
+abbrev pub is_field : fields-Kind → List ℕ → Bool
+is_field kind name = same name CSRF || same name MODEL || is_own_field kind name
+
+abbrev pub are_fields : fields-Kind → List (List ℕ) → Bool
+are_fields _ [] = true
+are_fields kind (name ∷ rest) = is_field kind name && are_fields kind rest
+
+abbrev pub sole : List (List ℕ) → Option (List ℕ)
+sole [] = None
+sole (value ∷ []) = Some value
+sole (_ ∷ _ ∷ _) = None
+
+abbrev pub is_text : Option (List ℕ) → (text : List ℕ) → Bool
+is_text None _ = false
+is_text (Some value) text = same value text
+
+abbrev pub is_only : List (List ℕ) → (text : List ℕ) → Bool
+is_only values text = is_text (sole values) text
+
+-- 45 is `-`.
+abbrev pub is_id_byte : (at byte : ℕ) → Bool
+is_id_byte at byte =
+    cond (eqb at 8 || eqb at 13 || eqb at 18 || eqb at 23) (eqb byte 45) (between 97 102 byte || between 48 57 byte)
+
+abbrev pub are_id_bytes : (at : ℕ) → List ℕ → Bool
+are_id_bytes _ [] = true
+are_id_bytes at (byte ∷ rest) = is_id_byte at byte && are_id_bytes (suc at) rest
+
+abbrev pub is_request_id : List ℕ → Bool
+is_request_id text = eqb (length text) 36 && are_id_bytes 0 text

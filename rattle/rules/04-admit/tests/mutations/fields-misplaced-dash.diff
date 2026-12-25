@@ -1,0 +1,13 @@
+# expect: fields-is_id_byte.*has goals
+# The last dash of an id stands at 23. The mutation wants it one byte earlier.
+--- a/rules/04-admit/tp2_admit/src/fields.rt
++++ b/rules/04-admit/tp2_admit/src/fields.rt
+@@ -77,7 +77,7 @@
+ fn is_id_byte(at: usize, byte: u8) -> bool
+     ensures { result ≡ specs.is_id_byte at byte }
+ {
+-    if at == 8 || at == 13 || at == 18 || at == 23 {
++    if at == 8 || at == 13 || at == 18 || at == 22 {
+         return byte == 45;
+     }
+     (byte >= 97 && byte <= 102) || (byte >= 48 && byte <= 57)

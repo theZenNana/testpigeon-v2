@@ -1,0 +1,43 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use [], length, ◌++◌, ◌+◌, ◌≡◌, ◌≤◌
+from Rattle.tp2_select.crate.given use
+    batch-has_stages-given, batch-needed-given, listing-active-given, listing-matches-given, selection-marks-given,
+    selection-tally-given
+use Rattle.tp2_select.specs as specs
+
+-- What is left to read gives the same answer as the whole.
+abbrev pub batch-needed {𝓁} : batch-needed-given {𝓁, _}
+batch-needed = record { loop-it = λ now. specs.needed now.models now.it-iterator ≡ specs.needed [] now.args.cases.now; }
+
+abbrev pub batch-has_stages {𝓁} : batch-has_stages-given {𝓁, _}
+batch-has_stages = record { loop-it = λ now. specs.has_stages now.it-iterator ≡ specs.has_stages now.args.cases.now; }
+
+abbrev pub listing-matches {𝓁} : listing-matches-given {𝓁, _}
+listing-matches = record {
+  loop-it = λ now.
+      (now.places ++ specs.matches now.filter.now now.at now.it-iterator ≡ specs.matches now.filter.now 0 now.args.cases.now)
+      × (now.at + length now.it-iterator ≤ length now.args.cases.now);
+}
+
+abbrev pub listing-active {𝓁} : listing-active-given {𝓁, _}
+listing-active = record {
+  loop-it = λ now.
+      (now.count + specs.active now.it-iterator ≡ specs.active now.args.cases.now)
+      × (now.count + length now.it-iterator ≤ length now.args.cases.now);
+}
+
+abbrev pub selection-marks {𝓁} : selection-marks-given {𝓁, _}
+selection-marks = record {
+  loop-it = λ now. now.marks ++ specs.marks now.by.now now.it-iterator ≡ specs.marks now.by.now now.args.cases.now;
+}
+
+abbrev pub selection-tally {𝓁} : selection-tally-given {𝓁, _}
+selection-tally = record {
+  loop-it = λ now.
+      (now.chosen + specs.chosen now.it-iterator ≡ specs.chosen now.args.marks.now)
+      × (now.ready + specs.ready now.it-iterator ≡ specs.ready now.args.marks.now)
+      × (now.chosen + length now.it-iterator ≤ length now.args.marks.now)
+      × (now.ready + length now.it-iterator ≤ length now.args.marks.now);
+}

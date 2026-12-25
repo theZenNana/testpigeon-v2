@@ -1,0 +1,76 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌++◌, ◌+◌, ◌≡◌, ◌≤◌
+from Rattle.tp2_actions.crate.given use
+    queue-are_evaluations-given, queue-are_stored-given, queue-asked-given, queue-check_reviewers-given, queue-first_busy-given,
+    queue-is_stored-given, queue-open_modes-given, settings-are_distinct-given, settings-are_printable-given,
+    settings-can_run-given, settings-check_targets-given
+use Rattle.tp2_actions.specs as specs
+
+-- What is left to read gives the same answer as the whole.
+abbrev pub queue-is_stored {𝓁} : queue-is_stored-given {𝓁, _}
+queue-is_stored = record {
+  loop-old = λ now. specs.is_stored now.it.now now.old-iterator ≡ specs.is_stored now.it.now now.args.stored.now;
+}
+
+abbrev pub queue-are_stored {𝓁} : queue-are_stored-given {𝓁, _}
+queue-are_stored = record {
+  loop-it = λ now. specs.are_stored now.stored.now now.it-iterator ≡ specs.are_stored now.stored.now now.args.planned.now;
+}
+
+abbrev pub queue-asked {𝓁} : queue-asked-given {𝓁, _}
+queue-asked = record {
+  loop-it = λ now.
+      (now.count + specs.asked now.it-iterator ≡ specs.asked now.args.stored.now)
+      × (now.count + length now.it-iterator ≤ length now.args.stored.now);
+}
+
+abbrev pub queue-open_modes {𝓁} : queue-open_modes-given {𝓁, _}
+queue-open_modes = record {
+  loop-it = λ now. now.modes ++ specs.open_modes now.it-iterator ≡ specs.open_modes now.args.others.now;
+}
+
+abbrev pub queue-first_busy {𝓁} : queue-first_busy-given {𝓁, _}
+queue-first_busy = record {
+  loop-it = λ now.
+      (specs.first_busy now.at now.it-iterator ≡ specs.first_busy 0 now.args.planned.now)
+      × (now.at + length now.it-iterator ≤ length now.args.planned.now);
+}
+
+abbrev pub queue-check_reviewers {𝓁} : queue-check_reviewers-given {𝓁, _}
+queue-check_reviewers = record {
+  loop-it = λ now.
+      (specs.check_reviewers now.shared.now now.known.now now.at now.it-iterator
+          ≡ specs.check_reviewers now.shared.now now.known.now 0 now.args.planned.now)
+      × (now.at + length now.it-iterator ≤ length now.args.planned.now);
+}
+
+abbrev pub queue-are_evaluations {𝓁} : queue-are_evaluations-given {𝓁, _}
+queue-are_evaluations = record {
+  loop-it = λ now. specs.are_evaluations now.it-iterator ≡ specs.are_evaluations now.args.planned.now;
+}
+
+abbrev pub settings-are_distinct {𝓁} : settings-are_distinct-given {𝓁, _}
+settings-are_distinct = record {
+  loop-rest = λ now. specs.are_distinct now.rest.now ≡ specs.are_distinct now.args.models.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub settings-can_run {𝓁} : settings-can_run-given {𝓁, _}
+settings-can_run = record {
+  loop-it = λ now. specs.can_run now.path.now now.id.now now.it-iterator ≡ specs.can_run now.path.now now.id.now now.args.offered.now;
+}
+
+abbrev pub settings-are_printable {𝓁} : settings-are_printable-given {𝓁, _}
+settings-are_printable = record {
+  loop-byte = λ now. specs.are_printable now.byte-iterator ≡ specs.are_printable now.args.text.now;
+}
+
+abbrev pub settings-check_targets {𝓁} : settings-check_targets-given {𝓁, _}
+settings-check_targets = record {
+  loop-it = λ now.
+      (specs.check_targets now.form.now now.choice now.at now.it-iterator
+          ≡ specs.check_targets now.form.now now.choice 0 now.args.cases.now)
+      × (now.at + length now.it-iterator ≤ length now.args.cases.now);
+}

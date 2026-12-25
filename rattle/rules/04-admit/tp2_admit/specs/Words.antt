@@ -1,0 +1,99 @@
+-- The texts the rules name, written byte by byte and not read from the code: a text changed only in `src/` fails its proof.
+
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌
+
+-- `csrf`
+abbrev pub CSRF : List ℕ
+CSRF = [ 99, 115, 114, 102 ]
+
+-- `model`
+abbrev pub MODEL : List ℕ
+MODEL = [ 109, 111, 100, 101, 108 ]
+
+-- `requestId`
+abbrev pub REQUEST_ID : List ℕ
+REQUEST_ID = [ 114, 101, 113, 117, 101, 115, 116, 73, 100 ]
+
+-- `casePath`
+abbrev pub CASE_PATH : List ℕ
+CASE_PATH = [ 99, 97, 115, 101, 80, 97, 116, 104 ]
+
+-- `target`
+abbrev pub TARGET : List ℕ
+TARGET = [ 116, 97, 114, 103, 101, 116 ]
+
+-- `parentId`
+abbrev pub PARENT_ID : List ℕ
+PARENT_ID = [ 112, 97, 114, 101, 110, 116, 73, 100 ]
+
+-- `verifyDb`
+abbrev pub VERIFY_DB : List ℕ
+VERIFY_DB = [ 118, 101, 114, 105, 102, 121, 68, 98 ]
+
+-- `engine`
+abbrev pub ENGINE : List ℕ
+ENGINE = [ 101, 110, 103, 105, 110, 101 ]
+
+-- `playwrightAll`
+abbrev pub PLAYWRIGHT_ALL : List ℕ
+PLAYWRIGHT_ALL = [ 112, 108, 97, 121, 119, 114, 105, 103, 104, 116, 65, 108, 108 ]
+
+-- `mode`
+abbrev pub MODE : List ℕ
+MODE = [ 109, 111, 100, 101 ]
+
+-- `runId`
+abbrev pub RUN_ID : List ℕ
+RUN_ID = [ 114, 117, 110, 73, 100 ]
+
+-- `detail`
+abbrev pub DETAIL : List ℕ
+DETAIL = [ 100, 101, 116, 97, 105, 108 ]
+
+-- `archive`
+abbrev pub ARCHIVE : List ℕ
+ARCHIVE = [ 97, 114, 99, 104, 105, 118, 101 ]
+
+-- `intent`
+abbrev pub INTENT : List ℕ
+INTENT = [ 105, 110, 116, 101, 110, 116 ]
+
+-- `runModel`
+abbrev pub RUN_MODEL : List ℕ
+RUN_MODEL = [ 114, 117, 110, 77, 111, 100, 101, 108 ]
+
+-- `back`
+abbrev pub BACK : List ℕ
+BACK = [ 98, 97, 99, 107 ]
+
+-- `auto`
+abbrev pub AUTO : List ℕ
+AUTO = [ 97, 117, 116, 111 ]
+
+-- `true`
+abbrev pub TRUE : List ℕ
+TRUE = [ 116, 114, 117, 101 ]
+
+-- `false`
+abbrev pub FALSE : List ℕ
+FALSE = [ 102, 97, 108, 115, 101 ]
+
+-- `1`
+abbrev pub ONE : List ℕ
+ONE = [ 49 ]
+
+-- `large`
+abbrev pub LARGE : List ℕ
+LARGE = [ 108, 97, 114, 103, 101 ]
+
+-- `small`
+abbrev pub SMALL : List ℕ
+SMALL = [ 115, 109, 97, 108, 108 ]
+
+-- `full`
+abbrev pub FULL : List ℕ
+FULL = [ 102, 117, 108, 108 ]
+
+-- `playwright`
+abbrev pub PLAYWRIGHT : List ℕ
+PLAYWRIGHT = [ 112, 108, 97, 121, 119, 114, 105, 103, 104, 116 ]

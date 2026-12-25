@@ -1,0 +1,26 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! What the console does with its forms, beyond which cases start: the runs of a launch against the store, the small forms of the
+//! run list, and the settings.
+
+pub mod actions;
+pub mod queue;
+pub mod settings;
+mod tests;
+
+// The values of the fields.
+const ONE: [u8; 1] = *b"1";
+const FULL: [u8; 4] = *b"full";
+const AUTO_REVIEW: [u8; 11] = *b"auto-review";
+const CASE_REVIEW: [u8; 11] = *b"case-review";
+const ON: [u8; 2] = *b"on";
+const OFF: [u8; 3] = *b"off";
+const INHERIT: [u8; 7] = *b"inherit";
+const KEEP: [u8; 4] = *b"keep";
+
+/// The target of the cases that run on this machine.
+const LOCAL: [u8; 12] = *b"portal-local";
+/// Where the path of a case starts, and the page that lists them.
+const CASES: [u8; 6] = *b"cases/";
+const CASES_PAGE: [u8; 6] = *b"/cases";

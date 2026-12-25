@@ -1,0 +1,13 @@
+# expect: lot-turn_of.*has goals
+# A local scenario is refused before the mode is looked at. The mutation refuses it in the same turn.
+--- a/rules/04-admit/tp2_admit/src/lot.rt
++++ b/rules/04-admit/tp2_admit/src/lot.rt
+@@ -54,7 +54,7 @@
+ {
+     match flaw {
+         CaseFlaw::Unknown | CaseFlaw::Skipped => 1,
+-        CaseFlaw::Local => 2,
++        CaseFlaw::Local => 3,
+         CaseFlaw::NotStaged => 3,
+         CaseFlaw::Useless | CaseFlaw::Archived => if has_mode { 3 } else { 4 },
+         CaseFlaw::Visual | CaseFlaw::NoPlan | CaseFlaw::TooEarly => 4,

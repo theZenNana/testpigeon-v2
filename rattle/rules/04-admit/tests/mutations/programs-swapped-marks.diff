@@ -1,0 +1,13 @@
+# expect: programs-mark_code.*has goals
+# A case without a plan is told apart from one that is too early. The mutation gives both the same mark.
+--- a/rules/04-admit/tp2_select_wire/src/programs.rt
++++ b/rules/04-admit/tp2_select_wire/src/programs.rt
+@@ -112,7 +112,7 @@
+     match mark {
+         Mark::NotChosen => 0,
+         Mark::Runs => 1,
+-        Mark::NoPlan => 2,
++        Mark::NoPlan => 3,
+         Mark::TooEarly => 3,
+     }
+ }

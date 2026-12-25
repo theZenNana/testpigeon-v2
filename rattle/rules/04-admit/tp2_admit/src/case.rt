@@ -1,0 +1,208 @@
+//! Whether one case may start in the way a form asks for, with which stage and which model.
+
+use crate::form::{Mode, Way};
+use crate::{AUTO, PLAYWRIGHT};
+use tp2_model::names::{is_hash, is_root_case, same};
+use tp2_model::offer::{Offered, execution_model};
+use tp2_model::proof::names_it;
+use tp2_paths::invitations::mode_of;
+use tp2_qualify::card::e2e_ready;
+use tp2_qualify::stages::{Case, Run, Step, is_set, next_stage, stage_model, state};
+use tp2_queue::lists::has;
+use tp2_queue::status::is_ended;
+
+/// What the form asks of all its cases.
+#[derive(Drop)]
+pub struct Ask {
+    pub way: Way,
+    /// `auto`, or the model that every case must already have.
+    pub model: Vec<u8>,
+}
+
+/// A case, as the catalog and the saved choices have it now.
+#[derive(Drop)]
+pub struct Entry {
+    pub case: Case,
+    /// The catalog has it and its YAML has no error.
+    pub is_known: bool,
+    pub is_useless: bool,
+    pub is_archived: bool,
+    pub global: Option<Vec<u8>>,
+    pub own: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Copy)]
+pub enum CaseFlaw {
+    Unknown,
+    /// Left out of `playwrightAll`: a local scenario, or a case whose plan already waits or runs.
+    Skipped,
+    Local,
+    /// A mode needs a case directly under `cases/` that has stages.
+    NotStaged,
+    Useless,
+    Archived,
+    Visual,
+    NoPlan,
+    /// Its Midscene stages did not both pass on this version.
+    TooEarly,
+    OtherModel,
+    Unavailable,
+    /// The small stage waits for the large one.
+    NeedsLarge,
+}
+
+/// The case's own model, else the one of all cases.
+fn preferred<'a>(it: &'a Entry) -> &'a Option<Vec<u8>>
+    ensures { result.now ≡ specs.preferred it.now }
+{
+    if it.own.is_some() { &it.own } else { &it.global }
+}
+
+fn ids(models: &[Offered]) -> Vec<Vec<u8>>
+    ensures { result ≡ specs.ids models.now }
+{
+    let mut ids = Vec::new();
+    for it in models {
+        let mut id = Vec::new();
+        id.extend_from_slice(&it.id);
+        ids.push(id);
+    }
+    ids
+}
+
+/// Marked useless, or in the archive.
+fn check_active(it: &Entry) -> Option<CaseFlaw>
+    ensures { result ≡ specs.check_active it.now }
+{
+    if it.is_useless {
+        return Some(CaseFlaw::Useless);
+    }
+    if it.is_archived { Some(CaseFlaw::Archived) } else { None }
+}
+
+/// Only an active case with a deterministic plan, whose two Midscene stages passed on this version, runs or exports it.
+/// `runs`: newest first.
+pub fn check_plan(it: &Entry, runs: &[Run]) -> Option<CaseFlaw>
+    ensures { result ≡ specs.check_plan it.now runs.now }
+{
+    match it.case.playwright {
+        Some(false) => return Some(CaseFlaw::Visual),
+        None => return Some(CaseFlaw::NoPlan),
+        Some(true) => {}
+    }
+    if let Some(flaw) = check_active(it) {
+        return Some(flaw);
+    }
+    if e2e_ready(&it.case, state(&it.case.version, true, runs)) { None } else { Some(CaseFlaw::TooEarly) }
+}
+
+/// Why a case has no plan to download.
+pub fn check_export(it: &Entry, runs: &[Run]) -> Option<CaseFlaw>
+    ensures { result ≡ specs.check_export it.now runs.now }
+{
+    if it.is_known { check_plan(it, runs) } else { Some(CaseFlaw::Unknown) }
+}
+
+/// Its plan already waits or runs on this version.
+fn is_pending(case: &Case, runs: &[Run]) -> bool
+    ensures { result ≡ specs.is_pending case.now runs.now }
+{
+    for run in runs {
+        if names_it(&run.engine, &PLAYWRIGHT) && same(&run.path, &case.version.path) && names_it(&run.hash, &case.version.hash)
+            && !is_ended(&run.status)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// A local scenario replays one fixed plan: no model, no stage, always with its own database.
+fn is_local_launch(ask: &Ask, it: &Entry) -> bool
+    ensures { result ≡ specs.is_local_launch ask.now it.now }
+{
+    same(&ask.model, &AUTO) && !matches!(ask.way.verify_db, Some(false)) && matches!(ask.way.mode, None | Some(Mode::Playwright))
+        && check_active(it).is_none()
+}
+
+/// The model stage of a launch. A deterministic run has none, and neither has a case without stages. A mode names it; else the
+/// history does.
+pub fn stage_of(ask: &Ask, it: &Entry, runs: &[Run]) -> Option<Step>
+    ensures { result ≡ specs.stage_of ask.now it.now runs.now }
+{
+    if ask.way.is_playwright || it.case.playwright.is_none() {
+        return None;
+    }
+    match ask.way.mode {
+        Some(Mode::Small) => Some(Step::Small),
+        Some(_) => Some(Step::Large),
+        None => Some(next_stage(state(&it.case.version, is_set(it.case.playwright), runs).next)),
+    }
+}
+
+/// The model of the run: of its stage when it has one, else the one that runs the case. Empty when none is available.
+pub fn model_of<'a>(stage: Option<Step>, it: &'a Entry, models: &'a [Offered]) -> &'a [u8]
+    ensures { result.now ≡ specs.model_of stage it.now models.now }
+{
+    match stage {
+        Some(step) => stage_model(step, &it.case, it.is_archived, &ids(models), preferred(it)),
+        None => execution_model(&it.case.version.path, models, &it.global, &it.own),
+    }
+}
+
+/// The model of the small stage that follows in a full chain.
+pub fn small_of<'a>(it: &'a Entry, models: &[Offered]) -> &'a [u8]
+    ensures { result.now ≡ specs.small_of it.now models.now }
+{
+    stage_model(Step::Small, &it.case, it.is_archived, &ids(models), preferred(it))
+}
+
+/// The model must be the one asked for and still offered, and so must the small one of a full chain.
+fn check_models(ask: &Ask, it: &Entry, models: &[Offered], runs: &[Run]) -> Option<CaseFlaw>
+    ensures { result ≡ specs.check_models ask.now it.now models.now runs.now }
+{
+    let offered = ids(models);
+    let model = model_of(stage_of(ask, it, runs), it, models);
+    if !same(&ask.model, &AUTO) && !same(model, &ask.model) {
+        return Some(CaseFlaw::OtherModel);
+    }
+    let is_full = matches!(ask.way.mode, Some(Mode::Full));
+    if !has(model, &offered) || (is_full && !has(small_of(it, models), &offered)) {
+        return Some(CaseFlaw::Unavailable);
+    }
+    let is_early = matches!(ask.way.mode, Some(Mode::Small)) && is_hash(&it.case.version.hash)
+        && matches!(next_stage(state(&it.case.version, true, runs).next), Step::Large);
+    if is_early { Some(CaseFlaw::NeedsLarge) } else { None }
+}
+
+/// The first thing that keeps the case out. `runs`: the case's own, newest first, without those of this request.
+pub fn check_case(ask: &Ask, it: &Entry, models: &[Offered], runs: &[Run]) -> Option<CaseFlaw>
+    ensures { result ≡ specs.check_case ask.now it.now models.now runs.now }
+{
+    if !it.is_known {
+        return Some(CaseFlaw::Unknown);
+    }
+    let is_local = mode_of(&it.case.version.path).is_some();
+    if ask.way.is_every && (is_local || is_pending(&it.case, runs)) {
+        return Some(CaseFlaw::Skipped);
+    }
+    if is_local {
+        return if is_local_launch(ask, it) { None } else { Some(CaseFlaw::Local) };
+    }
+    if ask.way.mode.is_some() {
+        if it.case.playwright.is_none() || !is_root_case(&it.case.version.path) {
+            return Some(CaseFlaw::NotStaged);
+        }
+        if let Some(flaw) = check_active(it) {
+            return Some(flaw);
+        }
+    }
+    if ask.way.is_playwright { check_plan(it, runs) } else { check_models(ask, it, models, runs) }
+}
+
+/// The run has an engine and no model: a deterministic plan, or a local scenario.
+pub fn has_engine(ask: &Ask, it: &Entry) -> bool
+    ensures { result ≡ specs.has_engine ask.now it.now }
+{
+    ask.way.is_playwright || mode_of(&it.case.version.path).is_some()
+}

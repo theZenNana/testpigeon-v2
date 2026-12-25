@@ -1,0 +1,26 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: ask
+# A full chain starts only when the model of its small stage is offered too. The pair does not look at that one, in the specification and in the code.
+--- a/rules/04-admit/tp2_admit/specs/Case.antt
++++ b/rules/04-admit/tp2_admit/specs/Case.antt
+@@ -135,7 +135,7 @@
+ check_models ask it models runs =
+     let model = model_of (stage_of ask it runs) it models in
+     cond (not (same ask.model AUTO) && not (same model ask.model)) (Some case-CaseFlaw.OtherModel) (
+-    cond (not (has model (ids models)) || (is_full ask.way.mode && not (has (small_of it models) (ids models))))
++    cond (not (has model (ids models)))
+       (Some case-CaseFlaw.Unavailable) (
+     cond (is_early ask it runs) (Some case-CaseFlaw.NeedsLarge) None))
+ 
+--- a/rules/04-admit/tp2_admit/src/case.rt
++++ b/rules/04-admit/tp2_admit/src/case.rt
+@@ -166,8 +166,7 @@
+     if !same(&ask.model, &AUTO) && !same(model, &ask.model) {
+         return Some(CaseFlaw::OtherModel);
+     }
+-    let is_full = matches!(ask.way.mode, Some(Mode::Full));
+-    if !has(model, &offered) || (is_full && !has(small_of(it, models), &offered)) {
++    if !has(model, &offered) {
+         return Some(CaseFlaw::Unavailable);
+     }
+     let is_early = matches!(ask.way.mode, Some(Mode::Small)) && is_hash(&it.case.version.hash)

@@ -1,0 +1,13 @@
+# expect: selection-is_chosen.*has goals
+# Every active case leaves out the archive. The mutation takes it too.
+--- a/rules/04-admit/tp2_select/src/selection.rt
++++ b/rules/04-admit/tp2_select/src/selection.rt
+@@ -87,7 +87,7 @@
+     ensures { result ≡ specs.is_chosen by.now it.now }
+ {
+     if by.is_all {
+-        return is_active(&it.zone);
++        return true;
+     }
+     match &by.paths {
+         Some(paths) => has(&it.path, paths),

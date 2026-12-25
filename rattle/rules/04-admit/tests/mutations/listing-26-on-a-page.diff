@@ -1,0 +1,13 @@
+# expect: listing-is_on_page.*has goals
+# A page has 25 cases. The mutation puts one more on it.
+--- a/rules/04-admit/tp2_select/src/listing.rt
++++ b/rules/04-admit/tp2_select/src/listing.rt
+@@ -89,7 +89,7 @@
+     ensures { result ≡ specs.is_on_page offset at }
+ {
+     let at = at as u64;
+-    at >= offset && at - offset < 25
++    at >= offset && at - offset < 26
+ }
+ 
+ /// Where the next page starts, when there is one.

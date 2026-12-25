@@ -1,0 +1,95 @@
+-- All the cases of a form together, and the run it repeats.
+
+from Prim.Native.Nat use suc
+from Rattle.tp2_admit.specs.Case use has_mode, is_local, is_refused
+from Rattle.tp2_admit.specs.Words use PLAYWRIGHT
+from Rattle.tp2_admit.types use case-CaseFlaw, lot-Chosen, lot-Lot, lot-LotFlaw, lot-Parent
+from Rattle.tp2_model.specs use is_some, names_it, same
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, not, true, ℕ, ◌&&◌, ◌∷◌
+
+abbrev pub turn_of : (moded : Bool) → case-CaseFlaw → ℕ
+turn_of _ case-CaseFlaw.Unknown = 1
+turn_of _ case-CaseFlaw.Skipped = 1
+turn_of _ case-CaseFlaw.Local = 2
+turn_of _ case-CaseFlaw.NotStaged = 3
+turn_of moded case-CaseFlaw.Useless = cond moded 3 4
+turn_of moded case-CaseFlaw.Archived = cond moded 3 4
+turn_of _ case-CaseFlaw.Visual = 4
+turn_of _ case-CaseFlaw.NoPlan = 4
+turn_of _ case-CaseFlaw.TooEarly = 4
+turn_of _ case-CaseFlaw.OtherModel = 5
+turn_of _ case-CaseFlaw.Unavailable = 6
+turn_of _ case-CaseFlaw.NeedsLarge = 7
+
+-- The one met sooner; of two in the same turn, the one already found.
+abbrev pub sooner : (best : Option (ℕ × ℕ)) → (at turn : ℕ) → Option (ℕ × ℕ)
+sooner None at turn = Some (at, turn)
+sooner (Some best) at turn = cond (ltb turn best.1) (Some (at, turn)) (Some best)
+
+abbrev pub with_flaw : (moded : Bool) → (best : Option (ℕ × ℕ)) → (at : ℕ) → Option case-CaseFlaw → Option (ℕ × ℕ)
+with_flaw _ best _ None = best
+with_flaw moded best at (Some flaw) = sooner best at (turn_of moded flaw)
+
+abbrev pub first_from : (moded : Bool) → (at : ℕ) → (best : Option (ℕ × ℕ)) → List lot-Chosen → Option (ℕ × ℕ)
+first_from _ _ best [] = best
+first_from moded at best (it ∷ rest) = first_from moded (suc at) (with_flaw moded best at it.flaw) rest
+
+abbrev pub first_flaw : (moded : Bool) → List lot-Chosen → Option (ℕ × ℕ)
+first_flaw moded cases = first_from moded 0 None cases
+
+abbrev pub are_all : (path : List ℕ) → List lot-Chosen → Bool
+are_all _ [] = true
+are_all path (it ∷ rest) = same it.path path && are_all path rest
+
+abbrev pub parent_checks : Option lot-Parent → Bool
+parent_checks None = true
+parent_checks (Some parent) = not (is_refused parent.verify_db)
+
+abbrev pub or_parent : (said : Option Bool) → Option lot-Parent → Bool
+or_parent None parent = parent_checks parent
+or_parent (Some verify_db) _ = verify_db
+
+abbrev pub checks_database : lot-Lot → Bool
+checks_database it = or_parent it.way.verify_db it.parent
+
+abbrev pub is_the_rerun : (parent : List ℕ) → Option (List ℕ) → Bool
+is_the_rerun _ None = true
+is_the_rerun parent (Some rerun) = same parent rerun
+
+abbrev pub is_one_of : List (List ℕ) → Option (List ℕ) → Bool
+is_one_of [] _ = true
+is_one_of (parent ∷ []) rerun = is_the_rerun parent rerun
+is_one_of (_ ∷ _ ∷ _) _ = false
+
+abbrev pub is_one_parent : lot-Lot → Bool
+is_one_parent it = is_one_of it.parents it.rerun
+
+abbrev pub check_found : lot-Lot → Option lot-Parent → Option lot-LotFlaw
+check_found _ None = Some lot-LotFlaw.NoParent
+check_found it (Some parent) =
+    cond (not (are_all parent.path it.cases)) (Some lot-LotFlaw.OtherCase) (
+    cond (names_it parent.engine PLAYWRIGHT && not it.way.is_playwright && not (is_local parent.path)) (Some lot-LotFlaw.Engine) None)
+
+abbrev pub check_parent : lot-Lot → Option lot-LotFlaw
+check_parent it =
+    cond (not (is_one_parent it)) (Some lot-LotFlaw.Parents) (
+    cond (not (is_some it.rerun) && eqb (length it.parents) 0) None (check_found it it.parent))
+
+abbrev pub or_lot : (first second : Option lot-LotFlaw) → Option lot-LotFlaw
+or_lot None second = second
+or_lot (Some first) _ = Some first
+
+abbrev pub at_place : Option (ℕ × ℕ) → Option lot-LotFlaw
+at_place None = None
+at_place (Some it) = Some (lot-LotFlaw.Case it.0)
+
+abbrev pub check_cases : lot-Lot → (first : Option (ℕ × ℕ)) → Option lot-LotFlaw
+check_cases it first =
+    or_lot (at_place first) (or_lot (check_parent it) (
+    cond (it.way.is_playwright && not (checks_database it)) (Some lot-LotFlaw.Checks) None))
+
+abbrev pub check_lot : lot-Lot → Option lot-LotFlaw
+check_lot it =
+    cond (eqb (length it.cases) 0) (cond it.way.is_every (Some lot-LotFlaw.NoneReady) (Some lot-LotFlaw.NoCases))
+      (check_cases it (first_flaw (has_mode it.way.mode) it.cases))

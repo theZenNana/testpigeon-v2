@@ -1,0 +1,13 @@
+# expect: settings-are_printable.*has goals
+# The address to go back to has only printable bytes. The mutation lets in the byte 127.
+--- a/rules/04-admit/tp2_actions/src/settings.rt
++++ b/rules/04-admit/tp2_actions/src/settings.rt
+@@ -200,7 +200,7 @@
+     ensures { result ≡ specs.are_printable text.now }
+ {
+     for byte in text {
+-        if *byte < 33 || *byte > 126 {
++        if *byte < 33 || *byte > 127 {
+             return false;
+         }
+     }

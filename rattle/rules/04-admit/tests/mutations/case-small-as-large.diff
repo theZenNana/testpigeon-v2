@@ -1,0 +1,13 @@
+# expect: case-stage_of.*has goals
+# The mode `small` runs the small stage. The mutation runs the large one.
+--- a/rules/04-admit/tp2_admit/src/case.rt
++++ b/rules/04-admit/tp2_admit/src/case.rt
+@@ -134,7 +134,7 @@
+         return None;
+     }
+     match ask.way.mode {
+-        Some(Mode::Small) => Some(Step::Small),
++        Some(Mode::Small) => Some(Step::Large),
+         Some(_) => Some(Step::Large),
+         None => Some(next_stage(state(&it.case.version, is_set(it.case.playwright), runs).next)),
+     }

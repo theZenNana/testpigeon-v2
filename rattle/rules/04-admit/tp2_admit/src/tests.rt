@@ -1,0 +1,11 @@
+//! One run on the machine code. The rules are proved, and the old answers are in the vectors of the domain.
+
+#[cfg(test)]
+use crate::fields::{Kind, are_fields, is_request_id};
+
+#[test]
+#[partial]
+fn an_empty_form() {
+    assert!(are_fields(Kind::Launch, &[]));
+    assert!(!is_request_id(b"0"));
+}

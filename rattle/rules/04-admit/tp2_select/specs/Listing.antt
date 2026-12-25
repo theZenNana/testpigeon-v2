@@ -1,0 +1,38 @@
+-- The cases a program sees, a page at a time.
+
+from Prim.Native.Nat use suc
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_select.specs.Words use ARCHIVE
+from Rattle.tp2_select.types use listing-Filter, listing-Shown
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ, ◌&&◌, ◌+◌, ◌∷◌, ◌||◌
+
+abbrev pub fits : (wanted : Option (List ℕ)) → (name : List ℕ) → Bool
+fits None _ = true
+fits (Some wanted) name = eqb (length wanted) 0 || same wanted name
+
+abbrev pub is_archive : Option (List ℕ) → Bool
+is_archive None = false
+is_archive (Some zone) = same zone ARCHIVE
+
+abbrev pub is_active : List ℕ → Bool
+is_active zone = not (same zone ARCHIVE)
+
+abbrev pub is_match : listing-Filter → listing-Shown → Bool
+is_match filter it =
+    (filter.is_search || is_archive filter.zone || is_active it.zone) && fits filter.zone it.zone && fits filter.group it.group
+      && (not filter.is_search || it.is_hit)
+
+abbrev pub matches : listing-Filter → (at : ℕ) → List listing-Shown → List ℕ
+matches _ _ [] = []
+matches filter at (it ∷ rest) = cond (is_match filter it) (at ∷ matches filter (suc at) rest) (matches filter (suc at) rest)
+
+abbrev pub active : List listing-Shown → ℕ
+active [] = 0
+active (it ∷ rest) = cond (is_active it.zone) (suc (active rest)) (active rest)
+
+abbrev pub is_on_page : (offset at : ℕ) → Bool
+is_on_page offset at = leb offset at && ltb at (offset + 25)
+
+abbrev pub next_page : (offset count : ℕ) → Option ℕ
+next_page offset count = cond (ltb (offset + 25) count) (Some (offset + 25)) None

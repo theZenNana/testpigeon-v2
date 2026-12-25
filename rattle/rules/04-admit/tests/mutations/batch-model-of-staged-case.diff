@@ -1,0 +1,13 @@
+# expect: batch-choose.*has goals
+# A case with stages posts no model by itself. The mutation posts the one it needs.
+--- a/rules/04-admit/tp2_select/src/batch.rt
++++ b/rules/04-admit/tp2_select/src/batch.rt
+@@ -114,7 +114,7 @@
+     if let Some(asked) = asked {
+         return if is_sole(asked, models) { Choice::One } else { Choice::Other };
+     }
+-    if models.len() == 1 && !has_stages(cases) { Choice::One } else { Choice::Auto }
++    if models.len() == 1 { Choice::One } else { Choice::Auto }
+ }
+ 
+ /// The model that a saved batch reports.

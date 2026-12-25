@@ -1,0 +1,34 @@
+-- What the protocol guarantees, beyond each function on its own.
+
+from Rattle.tp2_admit_wire.specs.Answer use is_op
+from Rattle.tp2_admit_wire.specs.Launch use about_form, about_lot
+from Rattle.tp2_admit_wire.specs.Read use flaw, mode
+from RattleGenerated.Prelude use None, [], false, true, ◌≡◌, ◌∷◌
+from std.Path use refl
+
+-- The edges of the operations: 58 belongs to the catalog, 78 does not exist.
+pub op_before_first_is_not_ours : is_op 58 ≡ false
+op_before_first_is_not_ours = refl
+
+pub first_op_is_known : is_op 59 ≡ true
+first_op_is_known = refl
+
+pub last_op_is_known : is_op 77 ≡ true
+last_op_is_known = refl
+
+pub op_after_last_is_unknown : is_op 78 ≡ false
+op_after_last_is_unknown = refl
+
+-- A code without a name is refused: it never reads as a case that may start, or as a form without a mode.
+pub unknown_flaw_is_refused : flaw [ 13 ] ≡ None
+unknown_flaw_is_refused = refl
+
+pub unknown_mode_is_refused : mode [ 5 ] ≡ None
+unknown_mode_is_refused = refl
+
+-- An empty record starts nothing: it is refused, never read as an empty form.
+pub empty_form_is_refused : about_form [] ≡ None
+empty_form_is_refused = refl
+
+pub empty_lot_is_refused : about_lot [] ≡ None
+empty_lot_is_refused = refl

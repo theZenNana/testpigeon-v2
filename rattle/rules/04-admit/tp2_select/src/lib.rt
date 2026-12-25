@@ -1,0 +1,12 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! What a program may list and start through MCP: which cases, with which model, and what the console answered.
+
+pub mod batch;
+pub mod listing;
+pub mod selection;
+mod tests;
+
+/// The zone of the archived cases, `Arhivă` in UTF-8.
+const ARCHIVE: [u8; 7] = *b"Arhiv\xC4\x83";

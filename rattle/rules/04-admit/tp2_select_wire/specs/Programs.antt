@@ -1,0 +1,114 @@
+-- The answer of each operation of the MCP client. The code 0 means that nothing is wrong.
+
+from Prim.Native.Nat use suc
+from Rattle.tp2_select.specs use
+    active, check_question, check_selection, check_start, choose, is_on_page, marks, matches, needed, next_page, reply, saved
+from Rattle.tp2_select.types use
+    batch-Choice, batch-QuestionFlaw, batch-Reply, batch-Saved, batch-StartFlaw, listing-Filter, listing-Shown, selection-Flaw,
+    selection-Mark
+from Rattle.tp2_select_wire.specs.Read use filter, listed, need, selection, shown
+from Rattle.tp2_wire.specs use enc_bool, enc_u64, get_bool, get_i64, get_u64, list, maybe, sized, then, word
+from RattleGenerated.Prelude use List, None, Option, Some, [], cond, false, length, true, ℕ, ◌++◌, ◌∷◌
+
+abbrev pub question_code : Option batch-QuestionFlaw → ℕ
+question_code None = 0
+question_code (Some batch-QuestionFlaw.Offset) = 1
+question_code (Some batch-QuestionFlaw.Batch) = 2
+
+abbrev pub about_question : List ℕ → Option (List ℕ × List ℕ)
+about_question bytes =
+    then (maybe get_i64 bytes) λ offset.
+      then (maybe word offset.1) λ batch. Some ([ question_code (check_question offset.0 batch.0) ], batch.1)
+
+abbrev pub start_code : Option batch-StartFlaw → ℕ
+start_code None = 0
+start_code (Some batch-StartFlaw.Request) = 1
+start_code (Some batch-StartFlaw.Playwright) = 2
+
+abbrev pub about_start : List ℕ → Option (List ℕ × List ℕ)
+about_start bytes =
+    then (word bytes) λ request.
+      then (get_bool request.1) λ playwright.
+        then (get_bool playwright.1) λ modeled.
+          then (maybe get_bool modeled.1) λ verified.
+            Some ([ start_code (check_start request.0 playwright.0 modeled.0 verified.0) ], verified.1)
+
+abbrev pub page_bytes : (offset at : ℕ) → (places : List ℕ) → List ℕ
+page_bytes _ _ [] = []
+page_bytes offset at (place ∷ rest) =
+    cond (is_on_page offset at) (enc_bool true ++ enc_u64 place ++ page_bytes offset (suc at) rest) (page_bytes offset (suc at) rest)
+
+abbrev pub next_bytes : Option ℕ → List ℕ
+next_bytes None = enc_bool false
+next_bytes (Some next) = enc_bool true ++ enc_u64 next
+
+abbrev pub listing_bytes : listing-Filter → List listing-Shown → (places : List ℕ) → List ℕ
+listing_bytes by cases places =
+    enc_u64 (active cases) ++ enc_u64 (length places) ++ next_bytes (next_page by.offset (length places))
+      ++ page_bytes by.offset 0 places ++ enc_bool false
+
+abbrev pub about_listing : List ℕ → Option (List ℕ × List ℕ)
+about_listing bytes =
+    then (filter bytes) λ by. then (list shown by.1) λ cases. Some (listing_bytes by.0 cases.0 (matches by.0 0 cases.0), cases.1)
+
+abbrev pub flaw_code : Option selection-Flaw → ℕ
+flaw_code None = 0
+flaw_code (Some selection-Flaw.Choice) = 1
+flaw_code (Some selection-Flaw.Cases) = 2
+flaw_code (Some selection-Flaw.Blocked) = 3
+flaw_code (Some selection-Flaw.NoneReady) = 4
+
+abbrev pub mark_code : selection-Mark → ℕ
+mark_code selection-Mark.NotChosen = 0
+mark_code selection-Mark.Runs = 1
+mark_code selection-Mark.NoPlan = 2
+mark_code selection-Mark.TooEarly = 3
+
+abbrev pub marks_bytes : List selection-Mark → List ℕ
+marks_bytes [] = []
+marks_bytes (it ∷ rest) = mark_code it ∷ marks_bytes rest
+
+abbrev pub about_selection : List ℕ → Option (List ℕ × List ℕ)
+about_selection bytes =
+    then (selection bytes) λ by.
+      then (list listed by.1) λ cases.
+        Some (flaw_code (check_selection by.0 cases.0) ∷ marks_bytes (marks by.0 cases.0), cases.1)
+
+abbrev pub choice_code : batch-Choice → ℕ
+choice_code batch-Choice.Missing = 1
+choice_code batch-Choice.Other = 2
+choice_code batch-Choice.Auto = 3
+choice_code batch-Choice.One = 4
+
+abbrev pub cells_from : (out : List ℕ) → List (List ℕ) → Option (List ℕ)
+cells_from out [] = Some out
+cells_from out (text ∷ rest) = then (sized text) λ cell. cells_from (out ++ cell) rest
+
+abbrev pub cells : List (List ℕ) → Option (List ℕ)
+cells texts = cells_from [] texts
+
+abbrev pub about_needed : List ℕ → Option (List ℕ × List ℕ)
+about_needed bytes =
+    then (maybe word bytes) λ asked.
+      then (list need asked.1) λ cases.
+        then (cells (needed [] cases.0)) λ written.
+          Some (choice_code (choose asked.0 cases.0 (needed [] cases.0)) ∷ enc_u64 (length (needed [] cases.0)) ++ written, cases.1)
+
+abbrev pub saved_code : batch-Saved → ℕ
+saved_code batch-Saved.Engine = 1
+saved_code batch-Saved.One = 2
+saved_code batch-Saved.Mixed = 3
+
+abbrev pub about_saved : List ℕ → Option (List ℕ × List ℕ)
+about_saved bytes =
+    then (get_bool bytes) λ engine. then (get_u64 engine.1) λ models. Some ([ saved_code (saved engine.0 models.0) ], models.1)
+
+abbrev pub reply_code : batch-Reply → ℕ
+reply_code batch-Reply.Done = 1
+reply_code batch-Reply.Conflict = 2
+reply_code batch-Reply.Unknown = 3
+reply_code batch-Reply.Refused = 4
+
+abbrev pub about_reply : List ℕ → Option (List ℕ × List ℕ)
+about_reply bytes =
+    then (get_bool bytes) λ form. then (get_u64 form.1) λ status. Some ([ reply_code (reply form.0 status.0) ], status.1)

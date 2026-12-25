@@ -1,0 +1,130 @@
+//! The small forms of the run list: a rerun, a block lifted, the archive, a cancelled batch, a request for reviews.
+
+use crate::{LOCAL, ONE};
+use tp2_admit::fields::{Kind, are_fields, is_only, sole};
+use tp2_model::names::{is_hash, same};
+use tp2_queue::lists::{are_known, has};
+use tp2_queue::status::is_ended;
+
+/// A run that ended can be started again, as long as the console has a target.
+pub fn can_rerun(targets: u64, status: &[u8]) -> bool
+    ensures { result ≡ specs.can_rerun targets status.now }
+{
+    targets > 0 && is_ended(status)
+}
+
+/// A form that lifts a block. Each field has all the values it was sent with.
+#[derive(Drop)]
+pub struct Unblock {
+    pub targets: Vec<Vec<u8>>,
+    pub runs: Vec<Vec<u8>>,
+    pub known: Vec<Vec<u8>>,
+}
+
+#[derive(Clone, Copy)]
+pub enum UnblockFlaw {
+    Target,
+    Run,
+}
+
+/// One target, a known one or the local one. A run may be missing, but not empty or sent twice.
+pub fn check_unblock(it: &Unblock) -> Option<UnblockFlaw>
+    ensures { result ≡ specs.check_unblock it.now }
+{
+    let is_target = match sole(&it.targets) {
+        Some(target) => target.len() > 0 && (same(target, &LOCAL) || has(target, &it.known)),
+        None => false,
+    };
+    if !is_target {
+        return Some(UnblockFlaw::Target);
+    }
+    if it.runs.len() == 0 || is_named(&it.runs) { None } else { Some(UnblockFlaw::Run) }
+}
+
+/// One value that is not empty, as the batch to cancel is.
+pub fn is_named(values: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.is_named values.now }
+{
+    match sole(values) {
+        Some(value) => value.len() > 0,
+        None => false,
+    }
+}
+
+/// The key of the runs that the page counted, a SHA-256.
+pub fn is_archive_key(values: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.is_archive_key values.now }
+{
+    match sole(values) {
+        Some(key) => is_hash(key),
+        None => false,
+    }
+}
+
+/// A request for reviews.
+#[derive(Drop)]
+pub struct Review {
+    pub names: Vec<Vec<u8>>,
+    /// How many runs it names, each counted once.
+    pub runs: u64,
+    pub models: Vec<Vec<u8>>,
+    pub details: Vec<Vec<u8>>,
+    pub archives: Vec<Vec<u8>>,
+    /// The models this machine can ask.
+    pub known: Vec<Vec<u8>>,
+}
+
+#[derive(Clone, Copy)]
+pub enum ReviewFlaw {
+    Fields,
+    Runs,
+    NoModel,
+    Model,
+    Flag,
+    Detail,
+}
+
+fn is_flag(values: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.is_flag values.now }
+{
+    values.len() == 0 || is_only(values, &ONE)
+}
+
+/// 1 to 50 runs and at least one model, all of them known. From the page of a run, `detail=1` and only that run.
+pub fn check_review(it: &Review) -> Option<ReviewFlaw>
+    ensures { result ≡ specs.check_review it.now }
+{
+    if !are_fields(Kind::Review, &it.names) {
+        return Some(ReviewFlaw::Fields);
+    }
+    if it.runs == 0 || it.runs > 50 {
+        return Some(ReviewFlaw::Runs);
+    }
+    if it.models.len() == 0 {
+        return Some(ReviewFlaw::NoModel);
+    }
+    if !are_known(&it.models, &it.known) {
+        return Some(ReviewFlaw::Model);
+    }
+    if !is_flag(&it.details) || !is_flag(&it.archives) {
+        return Some(ReviewFlaw::Flag);
+    }
+    if it.details.len() > 0 && it.runs != 1 { Some(ReviewFlaw::Detail) } else { None }
+}
+
+/// The page to go back to.
+#[derive(Clone, Copy)]
+pub enum ReviewPage {
+    Run,
+    Archive,
+    List,
+}
+
+pub fn page_of(it: &Review) -> ReviewPage
+    ensures { result ≡ specs.page_of it.now }
+{
+    if it.details.len() > 0 {
+        return ReviewPage::Run;
+    }
+    if it.archives.len() > 0 { ReviewPage::Archive } else { ReviewPage::List }
+}

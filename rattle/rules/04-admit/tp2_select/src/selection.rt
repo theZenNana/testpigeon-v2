@@ -1,0 +1,167 @@
+//! Which cases a batch takes: a list of paths, a zone, or every active case. Exactly one of the three.
+
+use crate::listing::is_active;
+use tp2_model::names::same;
+use tp2_notes::text::is_blank;
+use tp2_queue::lists::has;
+
+/// The stage a case still misses.
+#[derive(Clone, Copy)]
+pub enum Next {
+    Large,
+    Small,
+    Playwright,
+    Complete,
+}
+
+/// A case of the catalog.
+#[derive(Drop)]
+pub struct Listed {
+    pub path: Vec<u8>,
+    pub zone: Vec<u8>,
+    pub group: Vec<u8>,
+    /// Missing for a case without stages.
+    pub playwright: Option<bool>,
+    pub next: Option<Next>,
+}
+
+#[derive(Drop)]
+pub struct Selection {
+    pub paths: Option<Vec<Vec<u8>>>,
+    pub is_all: bool,
+    pub zone: Option<Vec<u8>>,
+    pub group: Option<Vec<u8>>,
+    /// The deterministic stage, without a model.
+    pub is_playwright: bool,
+}
+
+#[derive(Clone, Copy)]
+pub enum Mark {
+    NotChosen,
+    Runs,
+    /// Chosen for the deterministic stage, which it does not have.
+    NoPlan,
+    /// Its Midscene stages come first.
+    TooEarly,
+}
+
+#[derive(Clone, Copy)]
+pub enum Flaw {
+    /// Not exactly one way to choose.
+    Choice,
+    /// Nothing chosen, or a listed path that is unknown or written twice.
+    Cases,
+    /// A listed case is not ready for the deterministic stage.
+    Blocked,
+    NoneReady,
+}
+
+/// A group belongs to a zone, and a zone has a name.
+fn is_one_way(it: &Selection) -> bool
+    ensures { result ≡ specs.is_one_way it.now }
+{
+    let is_zone = match &it.zone {
+        Some(zone) => !is_blank(zone),
+        None => it.group.is_none(),
+    };
+    is_zone && match (it.paths.is_some(), it.is_all, it.zone.is_some()) {
+        (true, false, false) | (false, true, false) | (false, false, true) => true,
+        _ => false,
+    }
+}
+
+fn is_in(zone: &Option<Vec<u8>>, group: &Option<Vec<u8>>, it: &Listed) -> bool
+    ensures { result ≡ specs.is_in zone.now group.now it.now }
+{
+    let Some(zone) = zone else {
+        return false;
+    };
+    same(&it.zone, zone) && match group {
+        Some(group) => same(&it.group, group),
+        None => true,
+    }
+}
+
+/// Every active case never takes one from the archive. A path or the zone itself does.
+fn is_chosen(by: &Selection, it: &Listed) -> bool
+    ensures { result ≡ specs.is_chosen by.now it.now }
+{
+    if by.is_all {
+        return is_active(&it.zone);
+    }
+    match &by.paths {
+        Some(paths) => has(&it.path, paths),
+        None => is_in(&by.zone, &by.group, it),
+    }
+}
+
+/// The deterministic stage takes only a case that has it and whose Midscene stages passed.
+fn mark(by: &Selection, it: &Listed) -> Mark
+    ensures { result ≡ specs.mark by.now it.now }
+{
+    if !is_chosen(by, it) {
+        return Mark::NotChosen;
+    }
+    if !by.is_playwright {
+        return Mark::Runs;
+    }
+    if !matches!(it.playwright, Some(true)) {
+        return Mark::NoPlan;
+    }
+    match it.next {
+        Some(Next::Playwright) | Some(Next::Complete) => Mark::Runs,
+        _ => Mark::TooEarly,
+    }
+}
+
+/// One mark for each case of the catalog.
+pub fn marks(by: &Selection, cases: &[Listed]) -> Vec<Mark>
+    ensures { result ≡ specs.marks by.now cases.now }
+{
+    let mut marks = Vec::new();
+    for it in cases {
+        marks.push(mark(by, it));
+    }
+    marks
+}
+
+/// How many cases are chosen, and how many of them can run.
+fn tally(marks: &[Mark]) -> (usize, usize)
+    ensures chosen { result.0 ≡ specs.chosen marks.now }
+    ensures ready { result.1 ≡ specs.ready marks.now }
+{
+    let mut chosen = 0;
+    let mut ready = 0;
+    for it in marks {
+        match *it {
+            Mark::NotChosen => {}
+            Mark::Runs => {
+                chosen += 1;
+                ready += 1;
+            }
+            _ => chosen += 1,
+        }
+    }
+    (chosen, ready)
+}
+
+/// A zone and the whole catalog keep their ready cases. A list has to be ready in full, or nothing starts.
+pub fn check_selection(by: &Selection, cases: &[Listed]) -> Option<Flaw>
+    ensures { result ≡ specs.check_selection by.now cases.now }
+{
+    if !is_one_way(by) {
+        return Some(Flaw::Choice);
+    }
+    let (chosen, ready) = tally(&marks(by, cases));
+    let is_listed = match &by.paths {
+        Some(paths) => chosen == paths.len(),
+        None => true,
+    };
+    if chosen == 0 || !is_listed {
+        return Some(Flaw::Cases);
+    }
+    if by.paths.is_some() && ready < chosen {
+        return Some(Flaw::Blocked);
+    }
+    if ready == 0 { Some(Flaw::NoneReady) } else { None }
+}

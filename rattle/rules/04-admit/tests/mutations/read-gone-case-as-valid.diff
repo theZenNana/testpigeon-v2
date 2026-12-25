@@ -1,0 +1,13 @@
+# expect: read-target.*has goals
+# A case may have saved choices and be gone from the catalog. The mutation reads one with saved choices as valid.
+--- a/rules/04-admit/tp2_actions_wire/src/read.rt
++++ b/rules/04-admit/tp2_actions_wire/src/read.rt
+@@ -103,7 +103,7 @@
+     let (path, rest) = word(bytes)?;
+     let (is_valid, rest) = get_bool(rest)?;
+     let (is_saved, rest) = get_bool(rest)?;
+-    Some((Target { path, is_valid, is_saved }, rest))
++    Some((Target { path, is_valid: is_saved, is_saved }, rest))
+ }
+ 
+ fn chosen_targets<'a>(bytes: &'a [u8]) -> Option<(Vec<Target>, &'a [u8])>

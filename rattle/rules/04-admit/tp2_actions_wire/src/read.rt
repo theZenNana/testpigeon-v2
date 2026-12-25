@@ -1,0 +1,132 @@
+//! Reads the data of the rules. The fields come in the order of the structs. The launch of tp2_admit_wire reads the same models and
+//! cases.
+
+use tp2_actions::actions::{Review, Unblock};
+use tp2_actions::settings::{Rule, Settings, Target};
+use tp2_admit::case::Entry;
+use tp2_model::offer::Offered;
+use tp2_qualify::stages::{Case, Version};
+use tp2_wire::{get_bool, get_u32, get_u64, maybe_bool, maybe_word, word, words};
+
+ghost { use Rattle.tp2_wire.specs as wire };
+
+fn offered<'a>(bytes: &'a [u8]) -> Option<(Offered, &'a [u8])>
+    ensures { wire.val result ≡ specs.offered bytes.now }
+{
+    let (id, rest) = word(bytes)?;
+    let (claude, rest) = get_bool(rest)?;
+    let (routed, rest) = get_bool(rest)?;
+    Some((Offered { id, claude, routed }, rest))
+}
+
+pub fn offers<'a>(bytes: &'a [u8]) -> Option<(Vec<Offered>, &'a [u8])>
+    ensures { wire.val result ≡ wire.list specs.offered bytes.now }
+{
+    let (count, start) = get_u32(bytes)?;
+    let mut left = count;
+    let mut rest = start;
+    let mut done = Vec::new();
+    while left > 0 {
+        let (it, after) = offered(rest)?;
+        done.push(it);
+        rest = after;
+        left -= 1;
+    }
+    Some((done, rest))
+}
+
+fn version<'a>(bytes: &'a [u8]) -> Option<(Version, &'a [u8])>
+    ensures { wire.val result ≡ specs.version bytes.now }
+{
+    let (path, rest) = word(bytes)?;
+    let (hash, rest) = word(rest)?;
+    Some((Version { path, hash }, rest))
+}
+
+fn case<'a>(bytes: &'a [u8]) -> Option<(Case, &'a [u8])>
+    ensures { wire.val result ≡ specs.case bytes.now }
+{
+    let (version, rest) = version(bytes)?;
+    let (playwright, rest) = maybe_bool(rest)?;
+    Some((Case { version, playwright }, rest))
+}
+
+pub fn entry<'a>(bytes: &'a [u8]) -> Option<(Entry, &'a [u8])>
+    ensures { wire.val result ≡ specs.entry bytes.now }
+{
+    let (case, rest) = case(bytes)?;
+    let (is_known, rest) = get_bool(rest)?;
+    let (is_useless, rest) = get_bool(rest)?;
+    let (is_archived, rest) = get_bool(rest)?;
+    let (global, rest) = maybe_word(rest)?;
+    let (own, rest) = maybe_word(rest)?;
+    Some((Entry { case, is_known, is_useless, is_archived, global, own }, rest))
+}
+
+pub fn unblock<'a>(bytes: &'a [u8]) -> Option<(Unblock, &'a [u8])>
+    ensures { wire.val result ≡ specs.unblock bytes.now }
+{
+    let (targets, rest) = words(bytes)?;
+    let (runs, rest) = words(rest)?;
+    let (known, rest) = words(rest)?;
+    Some((Unblock { targets, runs, known }, rest))
+}
+
+pub fn review<'a>(bytes: &'a [u8]) -> Option<(Review, &'a [u8])>
+    ensures { wire.val result ≡ specs.review bytes.now }
+{
+    let (names, rest) = words(bytes)?;
+    let (runs, rest) = get_u64(rest)?;
+    let (models, rest) = words(rest)?;
+    let (details, rest) = words(rest)?;
+    let (archives, rest) = words(rest)?;
+    let (known, rest) = words(rest)?;
+    Some((Review { names, runs, models, details, archives, known }, rest))
+}
+
+pub fn settings<'a>(bytes: &'a [u8]) -> Option<(Settings, &'a [u8])>
+    ensures { wire.val result ≡ specs.settings bytes.now }
+{
+    let (names, rest) = words(bytes)?;
+    let (intents, rest) = words(rest)?;
+    let (run_models, rest) = words(rest)?;
+    let (modes, rest) = words(rest)?;
+    let (models, rest) = words(rest)?;
+    let (known, rest) = words(rest)?;
+    let (offered, rest) = offers(rest)?;
+    Some((Settings { names, intents, run_models, modes, models, known, offered }, rest))
+}
+
+fn target<'a>(bytes: &'a [u8]) -> Option<(Target, &'a [u8])>
+    ensures { wire.val result ≡ specs.target bytes.now }
+{
+    let (path, rest) = word(bytes)?;
+    let (is_valid, rest) = get_bool(rest)?;
+    let (is_saved, rest) = get_bool(rest)?;
+    Some((Target { path, is_valid, is_saved }, rest))
+}
+
+fn chosen_targets<'a>(bytes: &'a [u8]) -> Option<(Vec<Target>, &'a [u8])>
+    ensures { wire.val result ≡ wire.list specs.target bytes.now }
+{
+    let (count, start) = get_u32(bytes)?;
+    let mut left = count;
+    let mut rest = start;
+    let mut done = Vec::new();
+    while left > 0 {
+        let (it, after) = target(rest)?;
+        done.push(it);
+        rest = after;
+        left -= 1;
+    }
+    Some((done, rest))
+}
+
+pub fn rule<'a>(bytes: &'a [u8]) -> Option<(Rule, &'a [u8])>
+    ensures { wire.val result ≡ specs.rule bytes.now }
+{
+    let (form, rest) = settings(bytes)?;
+    let (backs, rest) = words(rest)?;
+    let (cases, rest) = chosen_targets(rest)?;
+    Some((Rule { form, backs, cases }, rest))
+}

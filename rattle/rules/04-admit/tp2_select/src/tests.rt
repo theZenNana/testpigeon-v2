@@ -1,0 +1,14 @@
+//! One run on the machine code. The rules are proved, and the old answers are in the vectors of the domain.
+
+#[cfg(test)]
+use crate::batch::{Choice, choose, needed};
+#[cfg(test)]
+use crate::selection::{Flaw, Selection, check_selection};
+
+#[test]
+#[partial]
+fn an_empty_catalog() {
+    let by = Selection { paths: None, is_all: true, zone: None, group: None, is_playwright: false };
+    assert!(matches!(check_selection(&by, &[]), Some(Flaw::Cases)));
+    assert!(matches!(choose(&None, &[], &needed(&[])), Choice::Auto));
+}

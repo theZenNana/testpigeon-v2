@@ -1,0 +1,19 @@
+-- What a launch guarantees, beyond each function on its own.
+
+from Rattle.tp2_admit.specs.Case use check_case
+from Rattle.tp2_admit.specs.Form use check_mode
+from Rattle.tp2_admit.types use case-Ask, case-CaseFlaw, case-Entry, form-Form, form-FormFlaw
+from Rattle.tp2_model.specs use is_some
+from Rattle.tp2_model.types use offer-Offered
+from Rattle.tp2_qualify.types use stages-Run
+from RattleGenerated.Prelude use List, Some, eqb, false, length, true, ◌≡◌
+
+-- Whatever the form asks for, a case that the catalog does not have never starts.
+pub unknown_case_never_starts : (ask : case-Ask) (it : case-Entry) (models : List offer-Offered) (runs : List stages-Run)
+    → it.is_known ≡ false → check_case ask it models runs ≡ Some case-CaseFlaw.Unknown
+unknown_case_never_starts ask it models runs unknown = grind
+
+-- Only the page of the console chooses a mode.
+pub program_never_chooses_a_mode : (it : form-Form)
+    → is_some it.client ≡ true → eqb (length it.modes) 0 ≡ false → check_mode it ≡ Some form-FormFlaw.Program
+program_never_chooses_a_mode it program moded = grind

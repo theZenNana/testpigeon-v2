@@ -1,0 +1,83 @@
+-- How the data of the rules is read. The fields come in the order of the structs.
+
+from Rattle.tp2_select.types use
+    batch-Need, listing-Filter, listing-Shown, selection-Listed, selection-Next, selection-Selection
+from Rattle.tp2_wire.specs use get_bool, get_u64, get_u8, list, maybe, then, word
+from RattleGenerated.Prelude use List, None, Option, Some, cond, eqb, ltb, ℕ
+
+abbrev pub next_of : (code : ℕ) → Option selection-Next
+next_of code =
+    cond (eqb code 1) (Some selection-Next.Large) (
+    cond (eqb code 2) (Some selection-Next.Small) (
+    cond (eqb code 3) (Some selection-Next.Playwright) (
+    cond (eqb code 4) (Some selection-Next.Complete) (
+    None))))
+
+-- An unknown code refuses the record.
+abbrev pub next : List ℕ → Option (Option selection-Next × List ℕ)
+next bytes = then (get_u8 bytes) λ code. cond (ltb 4 code.0) None (Some (next_of code.0, code.1))
+
+abbrev pub filter : List ℕ → Option (listing-Filter × List ℕ)
+filter bytes =
+    then (maybe word bytes) λ zone.
+      then (maybe word zone.1) λ group.
+        then (get_bool group.1) λ is_search.
+          then (get_u64 is_search.1) λ offset.
+            Some (record {
+              zone = zone.0;
+              group = group.0;
+              is_search = is_search.0;
+              offset = offset.0;
+            }, offset.1)
+
+abbrev pub shown : List ℕ → Option (listing-Shown × List ℕ)
+shown bytes =
+    then (word bytes) λ zone.
+      then (word zone.1) λ group.
+        then (get_bool group.1) λ is_hit.
+          Some (record {
+            zone = zone.0;
+            group = group.0;
+            is_hit = is_hit.0;
+          }, is_hit.1)
+
+abbrev pub selection : List ℕ → Option (selection-Selection × List ℕ)
+selection bytes =
+    then (maybe (list word) bytes) λ paths.
+      then (get_bool paths.1) λ is_all.
+        then (maybe word is_all.1) λ zone.
+          then (maybe word zone.1) λ group.
+            then (get_bool group.1) λ is_playwright.
+              Some (record {
+                paths = paths.0;
+                is_all = is_all.0;
+                zone = zone.0;
+                group = group.0;
+                is_playwright = is_playwright.0;
+              }, is_playwright.1)
+
+abbrev pub listed : List ℕ → Option (selection-Listed × List ℕ)
+listed bytes =
+    then (word bytes) λ path.
+      then (word path.1) λ zone.
+        then (word zone.1) λ group.
+          then (maybe get_bool group.1) λ playwright.
+            then (next playwright.1) λ the_next.
+              Some (record {
+                path = path.0;
+                zone = zone.0;
+                group = group.0;
+                playwright = playwright.0;
+                next = the_next.0;
+              }, the_next.1)
+
+abbrev pub need : List ℕ → Option (batch-Need × List ℕ)
+need bytes =
+    then (word bytes) λ path.
+      then (word path.1) λ model.
+        then (get_bool model.1) λ has_stages.
+          Some (record {
+            path = path.0;
+            model = model.0;
+            has_stages = has_stages.0;
+          }, has_stages.1)
