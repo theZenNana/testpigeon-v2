@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: zoneOrder
+# A zone somebody made up stands after Chat. The pair gives it the place of Chat, in the specification and in the code.
+--- a/rules/03-catalog/tp2_plan/specs/Order.antt
++++ b/rules/03-catalog/tp2_plan/specs/Order.antt
+@@ -22,7 +22,7 @@
+ 
+ -- Beside Chat, on its place in the pack or after the zones of the pack.
+ abbrev pub custom : Option ℕ → order-Rank
+-custom None = ranked 1 0 1
++custom None = ranked 1 0 0
+ custom (Some at) = ranked 0 at 1
+ 
+ abbrev pub unlisted : (zone : List ℕ) → (chat : Option ℕ) → order-Rank
+--- a/rules/03-catalog/tp2_plan/src/order.rt
++++ b/rules/03-catalog/tp2_plan/src/order.rt
+@@ -51,7 +51,7 @@
+     }
+     match place_in(&CHAT, listed) {
+         Some(at) => Rank { level: 0, at, beside: 1 },
+-        None => Rank { level: 1, at: 0, beside: 1 },
++        None => Rank { level: 1, at: 0, beside: 0 },
+     }
+ }
+ 

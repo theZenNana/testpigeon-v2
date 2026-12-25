@@ -1,0 +1,34 @@
+-- A new case recorded live.
+
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_notes.specs use is_blank, is_within
+from Rattle.tp2_paths.specs use is_slug
+from Rattle.tp2_plan.specs.Text use has_control
+from Rattle.tp2_plan.specs.Variables use has_opening
+from Rattle.tp2_plan.specs.Words use PASSED, RUNNING
+from Rattle.tp2_plan.types use Slug, Steps, Stopped, Title, Yaml, recording-EndFlaw, recording-NameFlaw
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, not, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub is_title : List ℕ → Bool
+is_title title = not (is_blank title) && is_within 120 title && not (has_control title) && not (has_opening title)
+
+abbrev pub check_names : (slug title : List ℕ) → Option recording-NameFlaw
+check_names slug title = cond (is_slug slug) (cond (is_title title) None (Some Title)) (Some Slug)
+
+abbrev pub are_passed : List (List ℕ) → Bool
+are_passed [] = true
+are_passed (status ∷ rest) = same status PASSED && are_passed rest
+
+abbrev pub is_written : Option (List ℕ) → Bool
+is_written None = false
+is_written (Some yaml) = not (is_blank yaml)
+
+abbrev pub is_running : Option (List ℕ) → Bool
+is_running None = false
+is_running (Some status) = same status RUNNING
+
+abbrev pub check_end : (steps : List (List ℕ)) → (yaml status : Option (List ℕ)) → Option recording-EndFlaw
+check_end steps yaml status =
+    cond (eqb (length steps) 0 || not (are_passed steps)) (Some Steps) (
+    cond (is_written yaml) (cond (is_running status) None (Some Stopped)) (Some Yaml))

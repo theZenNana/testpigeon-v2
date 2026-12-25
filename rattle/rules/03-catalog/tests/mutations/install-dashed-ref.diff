@@ -1,0 +1,12 @@
+# expect: install-check_ref.*has goals
+# git never gets a ref that starts with a dash. The mutation lets it through.
+--- a/rules/03-catalog/tp2_paths/src/install.rt
++++ b/rules/03-catalog/tp2_paths/src/install.rt
+@@ -52,7 +52,6 @@
+ {
+     match name {
+         [] => Some(RefFlaw::Missing),
+-        [45, ..] => Some(RefFlaw::Dashed),
+         _ => None,
+     }
+ }

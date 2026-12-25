@@ -1,0 +1,14 @@
+# expect: names-site.*has goals
+# The host of the console is read before the one of the reports. The mutation swaps them.
+--- a/rules/03-catalog/tp2_paths_wire/src/names.rt
++++ b/rules/03-catalog/tp2_paths_wire/src/names.rt
+@@ -12,8 +12,8 @@
+ {
+     let (test_url, rest) = word(bytes)?;
+     let (origin, rest) = word(rest)?;
++    let (report_host, rest) = word(rest)?;
+     let (console_host, rest) = word(rest)?;
+-    let (report_host, rest) = word(rest)?;
+     let (lan_ip, rest) = word(rest)?;
+     let (protocol, rest) = word(rest)?;
+     let (username, rest) = word(rest)?;

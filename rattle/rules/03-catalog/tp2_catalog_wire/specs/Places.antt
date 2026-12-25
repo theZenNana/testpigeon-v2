@@ -1,0 +1,34 @@
+-- The answer of each operation of the zones and of the groups.
+
+from Rattle.tp2_catalog_wire.specs.Read use case, pack
+from Rattle.tp2_plan.specs use compare_groups, compare_zones, is_archive, placement
+from Rattle.tp2_plan.types use After, Before, Equal, order-Order, placement-Place
+from Rattle.tp2_wire.specs use enc_bool, list, sized, then, word
+from RattleGenerated.Prelude use List, Option, Some, [], ℕ, ◌++◌, ◌∷◌
+
+abbrev pub place_bytes : placement-Place → Option (List ℕ)
+place_bytes place =
+    then (sized place.zone) λ zone. then (sized place.group) λ group. Some (enc_bool (is_archive place.zone) ++ zone ++ group)
+
+abbrev pub about_placement : List ℕ → Option (List ℕ × List ℕ)
+about_placement bytes =
+    then (pack bytes) λ rules.
+      then (case rules.1) λ it.
+        then (place_bytes (placement it.0 rules.0)) λ out. Some (out, it.1)
+
+abbrev pub order_code : order-Order → ℕ
+order_code Before = 0
+order_code Equal = 1
+order_code After = 2
+
+abbrev pub about_zones : List ℕ → Option (List ℕ × List ℕ)
+about_zones bytes =
+    then (word bytes) λ left.
+      then (word left.1) λ right.
+        then (list word right.1) λ listed. Some ([ order_code (compare_zones left.0 right.0 listed.0) ], listed.1)
+
+abbrev pub about_groups : List ℕ → Option (List ℕ × List ℕ)
+about_groups bytes =
+    then (word bytes) λ left.
+      then (word left.1) λ right.
+        then (list word right.1) λ listed. Some ([ order_code (compare_groups left.0 right.0 listed.0) ], listed.1)

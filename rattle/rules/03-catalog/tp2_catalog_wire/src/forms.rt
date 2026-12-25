@@ -1,0 +1,109 @@
+//! The operations of the forms of the cases page.
+
+use crate::read::{correction, mark, moved};
+use tp2_forms::forms::{
+    Back, CorrectionFlaw, MarkAnswer, MoveAnswer, Sender, are_evaluations, back_from, check_correction, check_mark, check_move, sender_of,
+};
+use tp2_wire::{maybe_word, put_bool, put_u8};
+
+ghost { use Rattle.tp2_wire.specs as wire };
+
+fn move_code(answer: MoveAnswer) -> u8
+    ensures { result ≡ specs.move_code answer }
+{
+    match answer {
+        MoveAnswer::Place => 0,
+        MoveAnswer::Reset => 1,
+        MoveAnswer::UnknownCase => 2,
+        MoveAnswer::SentTwice => 3,
+        MoveAnswer::BadReset => 4,
+        MoveAnswer::BadZone => 5,
+        MoveAnswer::BadGroup => 6,
+    }
+}
+
+/// 55: where the cases go, 0 to the place sent and 1 back to their own, or why they stay; then whether all are evaluations.
+pub fn about_move<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_move bytes.now }
+{
+    let (it, rest) = moved(bytes)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, move_code(check_move(&it)));
+    put_bool(&mut out, are_evaluations(&it.paths));
+    Some((out, rest))
+}
+
+fn sender_code(sender: Sender) -> u8
+    ensures { result ≡ specs.sender_code sender }
+{
+    match sender {
+        Sender::Page => 0,
+        Sender::Adapter => 1,
+        Sender::Stranger => 2,
+    }
+}
+
+/// 56: who sends a correction.
+pub fn about_sender<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_sender bytes.now }
+{
+    let (client, rest) = maybe_word(bytes)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, sender_code(sender_of(&client)));
+    Some((out, rest))
+}
+
+fn correction_code(flaw: Option<CorrectionFlaw>) -> u8
+    ensures { result ≡ specs.correction_code flaw }
+{
+    match flaw {
+        None => 0,
+        Some(CorrectionFlaw::Fields) => 1,
+        Some(CorrectionFlaw::UnknownCase) => 2,
+        Some(CorrectionFlaw::Author) => 3,
+        Some(CorrectionFlaw::Body) => 4,
+        Some(CorrectionFlaw::Stale) => 5,
+        Some(CorrectionFlaw::Broken) => 6,
+    }
+}
+
+/// 57: why a correction from the form is not saved, 0 when it is.
+pub fn about_correction<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_correction bytes.now }
+{
+    let (it, rest) = correction(bytes)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, correction_code(check_correction(&it)));
+    Some((out, rest))
+}
+
+fn mark_code(answer: MarkAnswer) -> u8
+    ensures { result ≡ specs.mark_code answer }
+{
+    match answer {
+        MarkAnswer::Refused => 0,
+        MarkAnswer::Useless => 1,
+        MarkAnswer::Active => 2,
+    }
+}
+
+fn back_code(back: Back) -> u8
+    ensures { result ≡ specs.back_code back }
+{
+    match back {
+        Back::Run => 0,
+        Back::Useless => 1,
+        Back::Cases => 2,
+    }
+}
+
+/// 58: what a case is marked, 0 when the form is refused, and the page to go back to.
+pub fn about_mark<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_mark bytes.now }
+{
+    let (it, rest) = mark(bytes)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, mark_code(check_mark(&it)));
+    put_u8(&mut out, back_code(back_from(&it)));
+    Some((out, rest))
+}

@@ -1,0 +1,13 @@
+# expect: places-place_bytes.*has goals
+# The reply says whether the case is in the archive. The mutation says it of the group.
+--- a/rules/03-catalog/tp2_catalog_wire/src/places.rt
++++ b/rules/03-catalog/tp2_catalog_wire/src/places.rt
+@@ -11,7 +11,7 @@
+     ensures { result ≡ specs.place_bytes place.now }
+ {
+     let mut out = Vec::new();
+-    put_bool(&mut out, is_archive(&place.zone));
++    put_bool(&mut out, is_archive(&place.group));
+     if !put_cell(&mut out, &place.zone) || !put_cell(&mut out, &place.group) {
+         return None;
+     }

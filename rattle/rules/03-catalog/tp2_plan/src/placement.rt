@@ -1,0 +1,160 @@
+//! The zone and the group a case is listed under.
+
+use crate::text::trimmed;
+use crate::{ARCHIVE, CHAT, GROUP, NONE, ZONE};
+use tp2_model::names::{is_e2e, is_eval, same};
+use tp2_paths::text::{after, copy};
+use tp2_queue::lists::are_known;
+
+#[derive(Drop)]
+pub struct Place {
+    pub zone: Vec<u8>,
+    pub group: Vec<u8>,
+}
+
+/// The cases with all these tags belong to this zone and group.
+#[derive(Drop)]
+pub struct Rule {
+    pub tags: Vec<Vec<u8>>,
+    pub zone: Vec<u8>,
+    pub group: Vec<u8>,
+}
+
+/// The name that a group tag is shown under.
+#[derive(Drop)]
+pub struct Naming {
+    pub tag: Vec<u8>,
+    pub name: Vec<u8>,
+}
+
+/// The names that count only in one zone.
+#[derive(Drop)]
+pub struct Zone {
+    pub zone: Vec<u8>,
+    pub names: Vec<Naming>,
+}
+
+/// What `categories.json` of the pack says.
+#[derive(Drop)]
+pub struct Pack {
+    pub rules: Vec<Rule>,
+    pub zones: Vec<Zone>,
+    pub names: Vec<Naming>,
+}
+
+#[derive(Drop)]
+pub struct Case {
+    pub path: Vec<u8>,
+    pub tags: Vec<Vec<u8>>,
+    /// Where a person moved it.
+    pub moved: Option<Place>,
+}
+
+/// What follows this start in the first tag that has it, without the blanks around it. An empty value counts as none, and the
+/// tags after it are not looked at.
+fn tagged(start: &[u8], tags: &[Vec<u8>]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.tagged start.now tags.now }
+{
+    for tag in tags {
+        if let Some(rest) = after(start, tag) {
+            let value = trimmed(rest);
+            return if value.len() == 0 { None } else { Some(value) };
+        }
+    }
+    None
+}
+
+/// The place of the first rule whose tags the case has, all of them. Without one the case is in no group.
+fn by_rules(rules: &[Rule], tags: &[Vec<u8>]) -> Place
+    ensures { result ≡ specs.by_rules tags.now rules.now }
+{
+    for rule in rules {
+        if are_known(&rule.tags, tags) {
+            return Place { zone: copy(&rule.zone), group: copy(&rule.group) };
+        }
+    }
+    Place { zone: copy(&NONE), group: Vec::new() }
+}
+
+fn named(tag: &[u8], names: &[Naming]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.named tag.now names.now }
+{
+    for it in names {
+        if same(&it.tag, tag) {
+            return Some(copy(&it.name));
+        }
+    }
+    None
+}
+
+fn named_in(zone: &[u8], tag: &[u8], zones: &[Zone]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.named_in zone.now tag.now zones.now }
+{
+    for it in zones {
+        if same(&it.zone, zone) {
+            return named(tag, &it.names);
+        }
+    }
+    None
+}
+
+/// The name of a group in this zone, then its name anywhere, then the tag itself.
+fn group_name(pack: &Pack, zone: &[u8], tag: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.group_name pack.now zone.now tag.now }
+{
+    if let Some(name) = named_in(zone, tag, &pack.zones) {
+        return name;
+    }
+    match named(tag, &pack.names) {
+        Some(name) => name,
+        None => copy(tag),
+    }
+}
+
+/// The zone that does not depend on the pack: the archive for `cases/e2e/`, the chat for an evaluation, then the zone tag.
+fn fixed_zone(case: &Case) -> Option<Vec<u8>>
+    ensures { result ≡ specs.fixed_zone case.now }
+{
+    if is_e2e(&case.path) {
+        return Some(copy(&ARCHIVE));
+    }
+    if is_eval(&case.path) {
+        return Some(copy(&CHAT));
+    }
+    tagged(&ZONE, &case.tags)
+}
+
+/// The place of a case nobody moved. A group tag wins over the group of the rule, and a fixed zone takes no group from a rule.
+fn by_tags(case: &Case, pack: &Pack) -> Place
+    ensures { result ≡ specs.by_tags case.now pack.now }
+{
+    let place = match fixed_zone(case) {
+        Some(zone) => Place { zone, group: Vec::new() },
+        None => by_rules(&pack.rules, &case.tags),
+    };
+    let group = match tagged(&GROUP, &case.tags) {
+        Some(tag) => group_name(pack, &place.zone, &tag),
+        None => group_name(pack, &place.zone, &place.group),
+    };
+    Place { zone: copy(&place.zone), group }
+}
+
+/// Where a person moved the case, exactly as written, or else the place its path and its tags give it. A move to no zone is no
+/// move.
+pub fn placement(case: &Case, pack: &Pack) -> Place
+    ensures { result ≡ specs.placement case.now pack.now }
+{
+    if let Some(place) = &case.moved {
+        if place.zone.len() > 0 {
+            return Place { zone: copy(&place.zone), group: copy(&place.group) };
+        }
+    }
+    by_tags(case, pack)
+}
+
+/// The cases of this zone are kept but not offered.
+pub fn is_archive(zone: &[u8]) -> bool
+    ensures { result ≡ specs.is_archive zone.now }
+{
+    same(zone, &ARCHIVE)
+}

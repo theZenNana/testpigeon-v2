@@ -1,0 +1,13 @@
+# expect: placement-placement.*has goals
+# A case stays where a person moved it. The mutation keeps the zone and loses the group.
+--- a/rules/03-catalog/tp2_plan/src/placement.rt
++++ b/rules/03-catalog/tp2_plan/src/placement.rt
+@@ -146,7 +146,7 @@
+ {
+     if let Some(place) = &case.moved {
+         if place.zone.len() > 0 {
+-            return Place { zone: copy(&place.zone), group: copy(&place.group) };
++            return Place { zone: copy(&place.zone), group: Vec::new() };
+         }
+     }
+     by_tags(case, pack)

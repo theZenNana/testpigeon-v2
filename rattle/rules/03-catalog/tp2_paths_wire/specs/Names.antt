@@ -1,0 +1,58 @@
+-- The answer of each operation of the configuration and of the stable install. The code 0 means that nothing is wrong.
+
+from Rattle.tp2_paths.specs use check_ref, is_site, read_options, release_id
+from Rattle.tp2_paths.types use Dashed, Missing, install-Options, install-RefFlaw, site-Site
+from Rattle.tp2_paths_wire.specs.Releases use maybe_text, place_bytes
+from Rattle.tp2_wire.specs use enc_bool, list, maybe, then, word
+from RattleGenerated.Prelude use List, None, Option, Some, [], false, true, ℕ, ◌++◌, ◌∷◌
+
+abbrev pub site : List ℕ → Option (site-Site × List ℕ)
+site bytes =
+    then (word bytes) λ test_url.
+      then (word test_url.1) λ origin.
+        then (word origin.1) λ console_host.
+          then (word console_host.1) λ report_host.
+            then (word report_host.1) λ lan_ip.
+              then (word lan_ip.1) λ protocol.
+                then (word protocol.1) λ username.
+                  then (word username.1) λ password.
+                    then (word password.1) λ search.
+                      then (word search.1) λ fragment.
+                        then (word fragment.1) λ image.
+                          Some (record {
+                            test_url = test_url.0;
+                            origin = origin.0;
+                            console_host = console_host.0;
+                            report_host = report_host.0;
+                            lan_ip = lan_ip.0;
+                            protocol = protocol.0;
+                            username = username.0;
+                            password = password.0;
+                            search = search.0;
+                            fragment = fragment.0;
+                            image = image.0;
+                          }, image.1)
+
+abbrev pub about_site : List ℕ → Option (List ℕ × List ℕ)
+about_site bytes = then (site bytes) λ it. Some (enc_bool (is_site it.0), it.1)
+
+abbrev pub options_bytes : Option install-Options → List ℕ
+options_bytes None = enc_bool false
+options_bytes (Some options) = enc_bool true ++ place_bytes options.reference ++ place_bytes options.prefix
+
+abbrev pub about_options : List ℕ → Option (List ℕ × List ℕ)
+about_options bytes = then (list word bytes) λ args. Some (options_bytes (read_options args.0), args.1)
+
+abbrev pub ref_code : Option install-RefFlaw → ℕ
+ref_code None = 0
+ref_code (Some Missing) = 1
+ref_code (Some Dashed) = 2
+
+abbrev pub about_ref : List ℕ → Option (List ℕ × List ℕ)
+about_ref bytes = then (word bytes) λ name. Some ([ ref_code (check_ref name.0) ], name.1)
+
+abbrev pub about_release_id : List ℕ → Option (List ℕ × List ℕ)
+about_release_id bytes =
+    then (maybe word bytes) λ version.
+      then (word version.1) λ commit.
+        then (maybe_text (release_id version.0 commit.0)) λ out. Some (out, commit.1)

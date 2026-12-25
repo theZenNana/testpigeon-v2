@@ -1,0 +1,13 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Operations 37-58: reads the records of a batch, calls the rules of tp2_paths and tp2_plan, writes the answers.
+
+mod answer;
+mod forms;
+mod places;
+mod plans;
+mod read;
+mod tests;
+
+pub use answer::{handle_batch, is_op};

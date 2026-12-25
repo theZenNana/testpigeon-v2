@@ -1,0 +1,50 @@
+-- The answer of each operation of the paths.
+
+from Rattle.tp2_model.specs use is_eval, is_root_case
+from Rattle.tp2_paths.specs use front_of, group_of, is_area, is_case_path, is_standalone, mode_of, place_of
+from Rattle.tp2_paths.types use
+    Access, Admin, Auto, BadRoot, Clients, Cold, Invitations, Multiple, Nested, Outside, Portal, Reader, Refused, Roles, Root,
+    Shared, Staff, identifiers-Place, invitations-Front, invitations-Group, invitations-Mode
+from Rattle.tp2_wire.specs use enc_bool, then, word
+from RattleGenerated.Prelude use List, None, Option, Some, [], ℕ, ◌++◌, ◌∷◌
+
+abbrev pub place_code : identifiers-Place → ℕ
+place_code Outside = 0
+place_code BadRoot = 1
+place_code Root = 2
+place_code Nested = 3
+
+abbrev pub about_path : List ℕ → Option (List ℕ × List ℕ)
+about_path bytes =
+    then (word bytes) λ path.
+      Some (enc_bool (is_root_case path.0) ++ enc_bool (is_case_path path.0) ++ enc_bool (is_eval path.0)
+        ++ [ place_code (place_of path.0) ] ++ enc_bool (is_area path.0), path.1)
+
+abbrev pub mode_code : invitations-Mode → ℕ
+mode_code Shared = 1
+mode_code Auto = 2
+mode_code Multiple = 3
+mode_code Cold = 4
+mode_code Refused = 5
+mode_code invitations-Mode.Client = 6
+mode_code Admin = 7
+mode_code Reader = 8
+
+abbrev pub front_code : invitations-Front → ℕ
+front_code Portal = 0
+front_code Staff = 1
+front_code invitations-Front.Client = 2
+
+abbrev pub group_code : invitations-Group → ℕ
+group_code Invitations = 0
+group_code Access = 1
+group_code Clients = 2
+group_code Roles = 3
+
+abbrev pub mode_bytes : Option invitations-Mode → List ℕ
+mode_bytes None = [ 0 ]
+mode_bytes (Some mode) =
+    [ mode_code mode, front_code (front_of mode), group_code (group_of mode) ] ++ enc_bool (is_standalone (front_of mode))
+
+abbrev pub about_invitation : List ℕ → Option (List ℕ × List ℕ)
+about_invitation bytes = then (word bytes) λ path. Some (mode_bytes (mode_of path.0), path.1)

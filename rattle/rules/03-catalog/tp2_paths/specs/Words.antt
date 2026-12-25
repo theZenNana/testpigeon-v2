@@ -1,0 +1,67 @@
+-- The texts the rules name, written byte by byte and not read from the code: a text changed only in `src/` fails its proof.
+
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌
+
+-- `cases/`
+abbrev pub CASES : List ℕ
+CASES = [ 99, 97, 115, 101, 115, 47 ]
+
+-- `.yaml`
+abbrev pub YAML : List ℕ
+YAML = [ 46, 121, 97, 109, 108 ]
+
+-- `.yml`
+abbrev pub YML : List ℕ
+YML = [ 46, 121, 109, 108 ]
+
+-- `https://`
+abbrev pub HTTPS_URL : List ℕ
+HTTPS_URL = [ 104, 116, 116, 112, 115, 58, 47, 47 ]
+
+-- `http:`
+abbrev pub HTTP : List ℕ
+HTTP = [ 104, 116, 116, 112, 58 ]
+
+-- `https:`
+abbrev pub HTTPS : List ℕ
+HTTPS = [ 104, 116, 116, 112, 115, 58 ]
+
+-- `--ref`
+abbrev pub REF : List ℕ
+REF = [ 45, 45, 114, 101, 102 ]
+
+-- `--prefix`
+abbrev pub PREFIX : List ℕ
+PREFIX = [ 45, 45, 112, 114, 101, 102, 105, 120 ]
+
+-- `cases/local/invitation-shared.ts`
+abbrev pub SHARED : List ℕ
+SHARED = [ 99, 97, 115, 101, 115, 47, 108, 111, 99, 97, 108, 47, 105, 110, 118, 105, 116, 97, 116, 105, 111, 110, 45, 115, 104, 97, 114, 101, 100, 46, 116, 115 ]
+
+-- `cases/local/invitation-auto.ts`
+abbrev pub AUTO : List ℕ
+AUTO = [ 99, 97, 115, 101, 115, 47, 108, 111, 99, 97, 108, 47, 105, 110, 118, 105, 116, 97, 116, 105, 111, 110, 45, 97, 117, 116, 111, 46, 116, 115 ]
+
+-- `cases/local/invitation-multiple.ts`
+abbrev pub MULTIPLE : List ℕ
+MULTIPLE = [ 99, 97, 115, 101, 115, 47, 108, 111, 99, 97, 108, 47, 105, 110, 118, 105, 116, 97, 116, 105, 111, 110, 45, 109, 117, 108, 116, 105, 112, 108, 101, 46, 116, 115 ]
+
+-- `cases/local/invitation-cold.ts`
+abbrev pub COLD : List ℕ
+COLD = [ 99, 97, 115, 101, 115, 47, 108, 111, 99, 97, 108, 47, 105, 110, 118, 105, 116, 97, 116, 105, 111, 110, 45, 99, 111, 108, 100, 46, 116, 115 ]
+
+-- `cases/local/refused.ts`
+abbrev pub REFUSED : List ℕ
+REFUSED = [ 99, 97, 115, 101, 115, 47, 108, 111, 99, 97, 108, 47, 114, 101, 102, 117, 115, 101, 100, 46, 116, 115 ]
+
+-- `cases/local/client.ts`
+abbrev pub CLIENT : List ℕ
+CLIENT = [ 99, 97, 115, 101, 115, 47, 108, 111, 99, 97, 108, 47, 99, 108, 105, 101, 110, 116, 46, 116, 115 ]
+
+-- `cases/local/admin.ts`
+abbrev pub ADMIN : List ℕ
+ADMIN = [ 99, 97, 115, 101, 115, 47, 108, 111, 99, 97, 108, 47, 97, 100, 109, 105, 110, 46, 116, 115 ]
+
+-- `cases/local/reader.ts`
+abbrev pub READER : List ℕ
+READER = [ 99, 97, 115, 101, 115, 47, 108, 111, 99, 97, 108, 47, 114, 101, 97, 100, 101, 114, 46, 116, 115 ]

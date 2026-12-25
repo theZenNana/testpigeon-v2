@@ -1,0 +1,9 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.tp2_model.specs.Names use same_is_eq
+from Rattle.tp2_paths.specs.Lemmas.Laws use
+    dashed_is_no_ref, dashed_is_no_slug, empty_is_outside, parent_is_no_case, shared_is_known
+
+pub ruleset default_tactic = (auto, same_is_eq)

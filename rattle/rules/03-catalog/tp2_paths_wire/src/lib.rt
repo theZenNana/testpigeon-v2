@@ -1,0 +1,14 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Operations 37-45, those of the paths and of the names: each reads a record, calls its rule and writes the answer. The
+//! batches are in tp2_catalog_wire.
+
+mod names;
+mod paths;
+mod releases;
+mod tests;
+
+pub use names::{about_options, about_ref, about_release_id, about_site};
+pub use paths::{about_invitation, about_path};
+pub use releases::{about_commit, about_head, about_label, maybe_text};

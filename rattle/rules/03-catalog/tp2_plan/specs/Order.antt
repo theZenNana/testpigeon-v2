@@ -1,0 +1,51 @@
+-- The order of the zones and of their groups.
+
+from Prim.Native.Nat use suc
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_plan.specs.Words use ARCHIVE, CHAT, NONE
+from Rattle.tp2_plan.types use After, Before, Equal, order-Order, order-Rank
+from RattleGenerated.Prelude use List, None, Option, Some, [], cond, length, ltb, ℕ, ◌∷◌
+
+abbrev pub place_from : (at : ℕ) → (text : List ℕ) → List (List ℕ) → Option ℕ
+place_from _ _ [] = None
+place_from at text (it ∷ rest) = cond (same it text) (Some at) (place_from (suc at) text rest)
+
+abbrev pub place_in : (text : List ℕ) → List (List ℕ) → Option ℕ
+place_in text list = place_from 0 text list
+
+abbrev pub ranked : (level at beside : ℕ) → order-Rank
+ranked level at beside = record {
+  level = level;
+  at = at;
+  beside = beside;
+}
+
+-- Beside Chat, on its place in the pack or after the zones of the pack.
+abbrev pub custom : Option ℕ → order-Rank
+custom None = ranked 1 0 1
+custom (Some at) = ranked 0 at 1
+
+abbrev pub unlisted : (zone : List ℕ) → (chat : Option ℕ) → order-Rank
+unlisted zone chat =
+    cond (same zone CHAT) (ranked 1 0 0) (
+    cond (same zone NONE) (ranked 2 0 0) (
+    cond (same zone ARCHIVE) (ranked 3 0 0) (custom chat)))
+
+abbrev pub rank : (zone : List ℕ) → (listed : List (List ℕ)) → order-Rank
+rank zone listed = elim (place_in zone listed) [ None ↦ unlisted zone (place_in CHAT listed) | Some at ↦ ranked 0 at 0 ]
+
+abbrev pub compare : (left right : ℕ) → (or : order-Order) → order-Order
+compare left right or = cond (ltb left right) Before (cond (ltb right left) After or)
+
+abbrev pub compare_ranks : (left right : order-Rank) → order-Order
+compare_ranks left right =
+    compare left.level right.level (compare left.at right.at (compare left.beside right.beside Equal))
+
+abbrev pub compare_zones : (left right : List ℕ) → (listed : List (List ℕ)) → order-Order
+compare_zones left right listed = compare_ranks (rank left listed) (rank right listed)
+
+abbrev pub group_rank : (group : List ℕ) → (listed : List (List ℕ)) → ℕ
+group_rank group listed = elim (place_in group listed) [ None ↦ length listed | Some at ↦ at ]
+
+abbrev pub compare_groups : (left right : List ℕ) → (listed : List (List ℕ)) → order-Order
+compare_groups left right listed = compare (group_rank left listed) (group_rank right listed) Equal

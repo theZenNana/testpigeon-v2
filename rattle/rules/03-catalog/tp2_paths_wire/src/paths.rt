@@ -1,0 +1,87 @@
+//! The operations of the paths.
+
+use tp2_model::names::{is_eval, is_root_case};
+use tp2_paths::identifiers::{Place, is_area, is_case_path, place_of};
+use tp2_paths::invitations::{Front, Group, Mode, front_of, group_of, is_standalone, mode_of};
+use tp2_wire::{put_bool, put_u8, word};
+
+ghost { use Rattle.tp2_wire.specs as wire };
+
+fn place_code(place: Place) -> u8
+    ensures { result ≡ specs.place_code place }
+{
+    match place {
+        Place::Outside => 0,
+        Place::BadRoot => 1,
+        Place::Root => 2,
+        Place::Nested => 3,
+    }
+}
+
+/// 37: what a text is as the path of a case, then whether it is the area of one.
+pub fn about_path<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_path bytes.now }
+{
+    let (path, rest) = word(bytes)?;
+    let mut out = Vec::new();
+    put_bool(&mut out, is_root_case(&path));
+    put_bool(&mut out, is_case_path(&path));
+    put_bool(&mut out, is_eval(&path));
+    put_u8(&mut out, place_code(place_of(&path)));
+    put_bool(&mut out, is_area(&path));
+    Some((out, rest))
+}
+
+fn mode_code(mode: Mode) -> u8
+    ensures { result ≡ specs.mode_code mode }
+{
+    match mode {
+        Mode::Shared => 1,
+        Mode::Auto => 2,
+        Mode::Multiple => 3,
+        Mode::Cold => 4,
+        Mode::Refused => 5,
+        Mode::Client => 6,
+        Mode::Admin => 7,
+        Mode::Reader => 8,
+    }
+}
+
+fn front_code(front: Front) -> u8
+    ensures { result ≡ specs.front_code front }
+{
+    match front {
+        Front::Portal => 0,
+        Front::Staff => 1,
+        Front::Client => 2,
+    }
+}
+
+fn group_code(group: Group) -> u8
+    ensures { result ≡ specs.group_code group }
+{
+    match group {
+        Group::Invitations => 0,
+        Group::Access => 1,
+        Group::Clients => 2,
+        Group::Roles => 3,
+    }
+}
+
+/// 38: the local scenario of a path, 0 for any other, then its front, its group and whether it runs on its own.
+pub fn about_invitation<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_invitation bytes.now }
+{
+    let (path, rest) = word(bytes)?;
+    let mut out = Vec::new();
+    match mode_of(&path) {
+        Some(mode) => {
+            put_u8(&mut out, mode_code(mode));
+            put_u8(&mut out, front_code(front_of(mode)));
+            put_u8(&mut out, group_code(group_of(mode)));
+            put_bool(&mut out, is_standalone(front_of(mode)));
+        }
+        None => put_u8(&mut out, 0),
+    }
+    Some((out, rest))
+}

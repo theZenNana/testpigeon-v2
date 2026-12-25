@@ -1,0 +1,15 @@
+# expect: paths-group_code.*has goals
+# Each group has its own code. The mutation swaps two of them, and the page names them wrong.
+--- a/rules/03-catalog/tp2_paths_wire/src/paths.rt
++++ b/rules/03-catalog/tp2_paths_wire/src/paths.rt
+@@ -62,8 +62,8 @@
+ {
+     match group {
+         Group::Invitations => 0,
+-        Group::Access => 1,
+-        Group::Clients => 2,
++        Group::Access => 2,
++        Group::Clients => 1,
+         Group::Roles => 3,
+     }
+ }

@@ -1,0 +1,94 @@
+//! Texts people type: trimmed as JavaScript trims them, without control characters, and counted in characters.
+
+use tp2_notes::text::space;
+use tp2_paths::text::head;
+
+/// The text without the whitespace it starts with.
+fn without_start(text: &[u8]) -> &[u8]
+    ensures { result.now ≡ specs.without_start text.now }
+{
+    let mut inside = 0;
+    let mut rest = text;
+    while let [_, after @ ..] = rest {
+        if inside > 0 {
+            inside -= 1;
+        } else {
+            let size = space(rest);
+            if size == 0 {
+                return rest;
+            }
+            inside = size - 1;
+        }
+        rest = after;
+    }
+    rest
+}
+
+/// Where the text ends without its last whitespace. The later bytes of a character are never whitespace on their own.
+fn end_of(text: &[u8]) -> usize
+    ensures { result ≡ specs.end_of text.now }
+{
+    let mut inside = 0;
+    let mut at = 0;
+    let mut end = 0;
+    let mut rest = text;
+    while let [_, after @ ..] = rest {
+        at += 1;
+        if inside > 0 {
+            inside -= 1;
+        } else {
+            let size = space(rest);
+            if size == 0 {
+                end = at;
+            } else {
+                inside = size - 1;
+            }
+        }
+        rest = after;
+    }
+    end
+}
+
+/// The text without whitespace at either end.
+pub fn trimmed(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.trimmed text.now }
+{
+    let left = without_start(text);
+    head(end_of(left), left)
+}
+
+/// A control character: U+0000 to U+001F, or U+007F to U+009F, which is 194 and one more byte in UTF-8.
+pub fn has_control(text: &[u8]) -> bool
+    ensures { result ≡ specs.has_control text.now }
+{
+    let mut rest = text;
+    while let [byte, next @ ..] = rest {
+        if *byte < 32 || *byte == 127 || (*byte == 194 && matches!(next, [128..=159, ..])) {
+            return true;
+        }
+        rest = next;
+    }
+    false
+}
+
+/// At most this many characters. The later bytes of a character, 128 to 191, count for nothing.
+fn are_at_most(most: usize, text: &[u8]) -> bool
+    ensures { result ≡ specs.are_at_most most text.now }
+{
+    let mut left = most;
+    for byte in text {
+        let units = if *byte < 128 || *byte >= 192 { 1 } else { 0 };
+        if left < units {
+            return false;
+        }
+        left -= units;
+    }
+    true
+}
+
+/// The name of a zone or of a group, already trimmed: 1-64 characters, none of them a control character.
+pub fn is_label(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_label text.now }
+{
+    text.len() > 0 && are_at_most(64, text) && !has_control(text)
+}

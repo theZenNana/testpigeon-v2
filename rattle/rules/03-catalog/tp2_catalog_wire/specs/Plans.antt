@@ -1,0 +1,53 @@
+-- The answer of each operation of the Playwright plans and of the recordings. The code 0 means that nothing is wrong.
+
+from Rattle.tp2_catalog_wire.specs.Read use plan, step
+from Rattle.tp2_plan.specs use check_end, check_names, check_spec, form_of, has_opening, is_plan
+from Rattle.tp2_plan.types use
+    Hash, Path, Script, Slug, Steps, Stopped, Title, Url, Yaml, plan-Form, plan-SpecFlaw, recording-EndFlaw, recording-NameFlaw
+from Rattle.tp2_wire.specs use enc_bool, list, maybe, then, word
+from RattleGenerated.Prelude use List, None, Option, Some, [], ℕ, ◌∷◌
+
+abbrev pub about_plan : List ℕ → Option (List ℕ × List ℕ)
+about_plan bytes = then (plan bytes) λ it. Some (enc_bool (is_plan it.0), it.1)
+
+abbrev pub form_code : Option plan-Form → ℕ
+form_code None = 0
+form_code (Some Script) = 1
+form_code (Some Url) = 2
+form_code (Some plan-Form.Fields) = 3
+
+abbrev pub about_step : List ℕ → Option (List ℕ × List ℕ)
+about_step bytes = then (step bytes) λ it. Some ([ form_code (form_of it.0) ], it.1)
+
+abbrev pub spec_code : Option plan-SpecFlaw → ℕ
+spec_code None = 0
+spec_code (Some Path) = 1
+spec_code (Some Hash) = 2
+
+abbrev pub about_spec : List ℕ → Option (List ℕ × List ℕ)
+about_spec bytes =
+    then (word bytes) λ path. then (word path.1) λ hash. Some ([ spec_code (check_spec path.0 hash.0) ], hash.1)
+
+abbrev pub about_url : List ℕ → Option (List ℕ × List ℕ)
+about_url bytes = then (word bytes) λ url. Some (enc_bool (has_opening url.0), url.1)
+
+abbrev pub name_code : Option recording-NameFlaw → ℕ
+name_code None = 0
+name_code (Some Slug) = 1
+name_code (Some Title) = 2
+
+abbrev pub about_names : List ℕ → Option (List ℕ × List ℕ)
+about_names bytes =
+    then (word bytes) λ slug. then (word slug.1) λ title. Some ([ name_code (check_names slug.0 title.0) ], title.1)
+
+abbrev pub end_code : Option recording-EndFlaw → ℕ
+end_code None = 0
+end_code (Some Steps) = 1
+end_code (Some Yaml) = 2
+end_code (Some Stopped) = 3
+
+abbrev pub about_end : List ℕ → Option (List ℕ × List ℕ)
+about_end bytes =
+    then (list word bytes) λ steps.
+      then (maybe word steps.1) λ yaml.
+        then (maybe word yaml.1) λ status. Some ([ end_code (check_end steps.0 yaml.0 status.0) ], status.1)

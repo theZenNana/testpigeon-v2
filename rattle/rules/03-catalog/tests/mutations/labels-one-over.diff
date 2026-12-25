@@ -1,0 +1,11 @@
+# expect: text-is_label.*has goals
+# The name of a zone has at most 64 characters. The mutation takes one more.
+--- a/rules/03-catalog/tp2_plan/src/text.rt
++++ b/rules/03-catalog/tp2_plan/src/text.rt
+@@ -90,5 +90,5 @@
+ pub fn is_label(text: &[u8]) -> bool
+     ensures { result ≡ specs.is_label text.now }
+ {
+-    text.len() > 0 && are_at_most(64, text) && !has_control(text)
++    text.len() > 0 && are_at_most(65, text) && !has_control(text)
+ }

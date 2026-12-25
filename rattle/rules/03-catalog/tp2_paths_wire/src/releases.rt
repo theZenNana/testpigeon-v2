@@ -1,0 +1,97 @@
+//! The operations of the releases a run tested.
+
+use tp2_paths::releases::{Release, head_at, release, short};
+use tp2_wire::{get_i64, get_u32, maybe_i64, put_bool, put_cell, put_u64, word};
+
+ghost { use Rattle.tp2_wire.specs as wire };
+
+/// A text that may be missing, with a flag in front, or nothing when it is too long for the format.
+pub fn maybe_text(text: Option<Vec<u8>>) -> Option<Vec<u8>>
+    ensures { result ≡ specs.maybe_text text }
+{
+    let mut out = Vec::new();
+    let Some(text) = text else {
+        put_bool(&mut out, false);
+        return Some(out);
+    };
+    put_bool(&mut out, true);
+    if !put_cell(&mut out, &text) {
+        return None;
+    }
+    Some(out)
+}
+
+/// 40: the short form of a commit, missing when the text is none.
+pub fn about_commit<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_commit bytes.now }
+{
+    let (commit, rest) = word(bytes)?;
+    let out = maybe_text(short(&commit))?;
+    Some((out, rest))
+}
+
+fn release_bytes(found: Option<Release>) -> Option<Vec<u8>>
+    ensures { result ≡ specs.release_bytes found }
+{
+    let mut out = Vec::new();
+    let Some(it) = found else {
+        put_bool(&mut out, false);
+        return Some(out);
+    };
+    put_bool(&mut out, true);
+    put_bool(&mut out, it.is_exact);
+    if !put_cell(&mut out, &it.tag) || !put_cell(&mut out, &it.count) || !put_cell(&mut out, &it.commit) {
+        return None;
+    }
+    Some(out)
+}
+
+/// 41: what `git describe --long` says of a commit: whether it is the release itself, the tag, how many commits after it, and
+/// the commit. Missing for any other text.
+pub fn about_label<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_label bytes.now }
+{
+    let (text, rest) = word(bytes)?;
+    let out = release_bytes(release(&text))?;
+    Some((out, rest))
+}
+
+fn seconds<'a>(bytes: &'a [u8]) -> Option<(Vec<i64>, &'a [u8])>
+    ensures { wire.val result ≡ wire.list wire.get_i64 bytes.now }
+{
+    let (count, start) = get_u32(bytes)?;
+    let mut left = count;
+    let mut rest = start;
+    let mut done = Vec::new();
+    while left > 0 {
+        let (it, after) = get_i64(rest)?;
+        done.push(it);
+        rest = after;
+        left -= 1;
+    }
+    Some((done, rest))
+}
+
+/// A place that may be missing, with a flag in front.
+pub fn put_place(out: &mut Vec<u8>, place: Option<usize>)
+    ensures { out.new ≡ out.old ++ specs.place_bytes place }
+{
+    match place {
+        Some(at) => {
+            put_bool(out, true);
+            put_u64(out, at as u64);
+        }
+        None => put_bool(out, false),
+    }
+}
+
+/// 42: the place in the reflog, newest first, of the commit that was HEAD at this second.
+pub fn about_head<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_head bytes.now }
+{
+    let (entries, rest) = seconds(bytes)?;
+    let (second, rest) = maybe_i64(rest)?;
+    let mut out = Vec::new();
+    put_place(&mut out, head_at(&entries, second));
+    Some((out, rest))
+}

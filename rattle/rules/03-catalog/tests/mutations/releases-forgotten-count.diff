@@ -1,0 +1,13 @@
+# expect: releases-release_bytes.*has goals
+# The reply says how many commits follow the tag. The mutation writes the tag twice.
+--- a/rules/03-catalog/tp2_paths_wire/src/releases.rt
++++ b/rules/03-catalog/tp2_paths_wire/src/releases.rt
+@@ -40,7 +40,7 @@
+     };
+     put_bool(&mut out, true);
+     put_bool(&mut out, it.is_exact);
+-    if !put_cell(&mut out, &it.tag) || !put_cell(&mut out, &it.count) || !put_cell(&mut out, &it.commit) {
++    if !put_cell(&mut out, &it.tag) || !put_cell(&mut out, &it.tag) || !put_cell(&mut out, &it.commit) {
+         return None;
+     }
+     Some(out)

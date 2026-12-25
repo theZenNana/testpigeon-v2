@@ -1,0 +1,13 @@
+# expect: plan-form_of.*has goals
+# A step names exactly one node. The mutation runs the first of two.
+--- a/rules/03-catalog/tp2_plan/src/plan.rt
++++ b/rules/03-catalog/tp2_plan/src/plan.rt
+@@ -155,7 +155,7 @@
+ pub fn form_of(it: &Step) -> Option<Form>
+     ensures { result ≡ specs.form_of it.now }
+ {
+-    let [node] = it.nodes.as_slice() else {
++    let [node, ..] = it.nodes.as_slice() else {
+         return None;
+     };
+     if !it.is_map {

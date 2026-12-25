@@ -1,0 +1,47 @@
+-- The stable install.
+
+from Prim.Native.Nat use suc
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_paths.specs.Identifiers use is_version
+from Rattle.tp2_paths.specs.Text use head
+from Rattle.tp2_paths.specs.Words use PREFIX, REF
+from Rattle.tp2_paths.types use Dashed, Missing, install-Options, install-RefFlaw
+from RattleGenerated.Prelude use List, None, Option, Some, [], cond, eqb, length, ℕ, ◌++◌, ◌∷◌
+
+abbrev pub with_ref : install-Options → (at : ℕ) → install-Options
+with_ref found at = record {
+  reference = Some at;
+  prefix = found.prefix;
+}
+
+abbrev pub with_prefix : install-Options → (at : ℕ) → install-Options
+with_prefix found at = record {
+  reference = found.reference;
+  prefix = Some at;
+}
+
+abbrev pub nothing : install-Options
+nothing = record {
+  reference = None;
+  prefix = None;
+}
+
+-- `at`: the place of the next name.
+abbrev pub options_from : (at : ℕ) → (found : install-Options) → List (List ℕ) → Option install-Options
+options_from _ found [] = Some found
+options_from _ _ (_ ∷ []) = None
+options_from at found (name ∷ value ∷ rest) =
+    cond (eqb (length value) 0) None (
+    cond (same name REF) (options_from (suc (suc at)) (with_ref found (suc at)) rest) (
+    cond (same name PREFIX) (options_from (suc (suc at)) (with_prefix found (suc at)) rest) None))
+
+abbrev pub read_options : List (List ℕ) → Option install-Options
+read_options args = options_from 0 nothing args
+
+abbrev pub check_ref : List ℕ → Option install-RefFlaw
+check_ref [] = Some Missing
+check_ref (first ∷ _) = cond (eqb first 45) (Some Dashed) None
+
+abbrev pub release_id : Option (List ℕ) → (commit : List ℕ) → Option (List ℕ)
+release_id None _ = None
+release_id (Some version) commit = cond (is_version version) (Some (version ++ [ 45 ] ++ head 10 commit)) None

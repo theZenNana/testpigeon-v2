@@ -1,0 +1,52 @@
+-- The names of cases, areas, commits and versions. Each grammar is written out on its own.
+
+from Rattle.tp2_model.specs use is_root_case
+from Rattle.tp2_paths.specs.Text use after, belongs, cut, ends, word
+from Rattle.tp2_paths.specs.Words use CASES, YAML, YML
+from Rattle.tp2_paths.types use
+    Area, BadRoot, Digit, Hex, Name, Nested, Outside, Part, Root, Slug, Suffix, Word, identifiers-Place
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, not, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub is_dashed : List ℕ → Bool
+is_dashed [] = false
+is_dashed (first ∷ _) = eqb first 45
+
+abbrev pub is_slug : List ℕ → Bool
+is_slug text = leb (length text) 100 && word Slug text && not (is_dashed text)
+
+-- `is_start`: the next byte starts a segment. 47 is `/`.
+abbrev pub is_segment_byte : (is_start : Bool) → (byte : ℕ) → Bool
+is_segment_byte is_start byte = cond is_start (belongs Word byte) (eqb byte 47 || belongs Name byte)
+
+abbrev pub are_segments : (is_start : Bool) → List ℕ → Bool
+are_segments is_start [] = not is_start
+are_segments is_start (byte ∷ rest) = is_segment_byte is_start byte && are_segments (eqb byte 47) rest
+
+abbrev pub is_case_path : List ℕ → Bool
+is_case_path path = elim (after CASES path) [ None ↦ false | Some rest ↦ are_segments true rest && (ends YAML rest || ends YML rest) ]
+
+abbrev pub root_or_nested : (path : List ℕ) → Option (List ℕ × List ℕ) → identifiers-Place
+root_or_nested _ (Some _) = Nested
+root_or_nested path None = cond (is_root_case path) Root BadRoot
+
+abbrev pub place_of : List ℕ → identifiers-Place
+place_of path = elim (after CASES path) [ None ↦ Outside | Some rest ↦ root_or_nested path (cut 47 rest) ]
+
+abbrev pub is_area : List ℕ → Bool
+is_area text = elim (cut 47 text) [
+    None ↦ false
+  | Some pack ↦ elim (cut 47 pack.1) [ None ↦ false | Some cube ↦ word Area pack.0 && word Area cube.0 && word Part cube.1 ]
+  ]
+
+abbrev pub is_commit : List ℕ → Bool
+is_commit text = leb 7 (length text) && leb (length text) 40 && word Hex text
+
+abbrev pub are_numbers : List ℕ → Bool
+are_numbers text = elim (cut 46 text) [
+    None ↦ false
+  | Some major ↦ elim (cut 46 major.1) [ None ↦ false | Some minor ↦ word Digit major.0 && word Digit minor.0 && word Digit minor.1 ]
+  ]
+
+abbrev pub is_version : List ℕ → Bool
+is_version text = elim (cut 45 text) [ None ↦ are_numbers text | Some it ↦ are_numbers it.0 && word Suffix it.1 ]

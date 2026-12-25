@@ -1,0 +1,64 @@
+-- The zone and the group a case is listed under.
+
+from Rattle.tp2_model.specs use is_e2e, is_eval, same
+from Rattle.tp2_paths.specs use after
+from Rattle.tp2_plan.specs.Text use trimmed
+from Rattle.tp2_plan.specs.Words use ARCHIVE, CHAT, GROUP, NONE, ZONE
+from Rattle.tp2_plan.types use placement-Case, placement-Naming, placement-Pack, placement-Place, placement-Rule, placement-Zone
+from Rattle.tp2_queue.specs use are_known
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, length, ltb, ℕ, ◌∷◌
+
+abbrev pub in_place : (zone group : List ℕ) → placement-Place
+in_place zone group = record {
+  zone = zone;
+  group = group;
+}
+
+abbrev pub or_none : List ℕ → Option (List ℕ)
+or_none value = cond (eqb (length value) 0) None (Some value)
+
+abbrev pub tagged : (start : List ℕ) → (tags : List (List ℕ)) → Option (List ℕ)
+tagged _ [] = None
+tagged start (tag ∷ rest) = elim (after start tag) [ None ↦ tagged start rest | Some value ↦ or_none (trimmed value) ]
+
+abbrev pub by_rules : (tags : List (List ℕ)) → List placement-Rule → placement-Place
+by_rules _ [] = in_place NONE []
+by_rules tags (rule ∷ rest) = cond (are_known tags rule.tags) (in_place rule.zone rule.group) (by_rules tags rest)
+
+abbrev pub named : (tag : List ℕ) → List placement-Naming → Option (List ℕ)
+named _ [] = None
+named tag (it ∷ rest) = cond (same it.tag tag) (Some it.name) (named tag rest)
+
+abbrev pub named_in : (zone tag : List ℕ) → List placement-Zone → Option (List ℕ)
+named_in _ _ [] = None
+named_in zone tag (it ∷ rest) = cond (same it.zone zone) (named tag it.names) (named_in zone tag rest)
+
+abbrev pub or_text : Option (List ℕ) → List ℕ → List ℕ
+or_text None text = text
+or_text (Some name) _ = name
+
+abbrev pub group_name : placement-Pack → (zone tag : List ℕ) → List ℕ
+group_name pack zone tag = or_text (named_in zone tag pack.zones) (or_text (named tag pack.names) tag)
+
+abbrev pub fixed_zone : placement-Case → Option (List ℕ)
+fixed_zone case = cond (is_e2e case.path) (Some ARCHIVE) (cond (is_eval case.path) (Some CHAT) (tagged ZONE case.tags))
+
+abbrev pub first_place : Option (List ℕ) → placement-Case → placement-Pack → placement-Place
+first_place None case pack = by_rules case.tags pack.rules
+first_place (Some zone) _ _ = in_place zone []
+
+abbrev pub with_group : placement-Pack → (tag : Option (List ℕ)) → placement-Place → placement-Place
+with_group pack tag place = in_place place.zone (group_name pack place.zone (or_text tag place.group))
+
+abbrev pub by_tags : placement-Case → placement-Pack → placement-Place
+by_tags case pack = with_group pack (tagged GROUP case.tags) (first_place (fixed_zone case) case pack)
+
+abbrev pub moved_or : Option placement-Place → (other : placement-Place) → placement-Place
+moved_or None other = other
+moved_or (Some place) other = cond (ltb 0 (length place.zone)) (in_place place.zone place.group) other
+
+abbrev pub placement : placement-Case → placement-Pack → placement-Place
+placement case pack = moved_or case.moved (by_tags case pack)
+
+abbrev pub is_archive : (zone : List ℕ) → Bool
+is_archive zone = same zone ARCHIVE

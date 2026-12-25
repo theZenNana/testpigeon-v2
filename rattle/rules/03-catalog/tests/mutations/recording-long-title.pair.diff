@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: recording
+# The title of a new case has at most 120 units. The pair takes one more, in the specification and in the code.
+--- a/rules/03-catalog/tp2_plan/specs/Recording.antt
++++ b/rules/03-catalog/tp2_plan/specs/Recording.antt
+@@ -11,7 +11,7 @@
+     Bool, List, None, Option, Some, [], cond, eqb, false, length, not, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+ 
+ abbrev pub is_title : List ℕ → Bool
+-is_title title = not (is_blank title) && is_within 120 title && not (has_control title) && not (has_opening title)
++is_title title = not (is_blank title) && is_within 121 title && not (has_control title) && not (has_opening title)
+ 
+ abbrev pub check_names : (slug title : List ℕ) → Option recording-NameFlaw
+ check_names slug title = cond (is_slug slug) (cond (is_title title) None (Some Title)) (Some Slug)
+--- a/rules/03-catalog/tp2_plan/src/recording.rt
++++ b/rules/03-catalog/tp2_plan/src/recording.rt
+@@ -21,7 +21,7 @@
+     if !is_slug(slug) {
+         return Some(NameFlaw::Slug);
+     }
+-    if is_blank(title) || !is_within(title, 120) || has_control(title) || has_opening(title) {
++    if is_blank(title) || !is_within(title, 121) || has_control(title) || has_opening(title) {
+         return Some(NameFlaw::Title);
+     }
+     None

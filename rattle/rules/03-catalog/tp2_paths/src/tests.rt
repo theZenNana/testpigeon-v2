@@ -1,0 +1,16 @@
+//! One run on the machine code. The rules are proved, and the old answers are in the vectors of the domain.
+
+#[cfg(test)]
+use crate::identifiers::{is_area, is_case_path, is_slug, is_version};
+#[cfg(test)]
+use crate::releases::release;
+
+#[test]
+#[partial]
+fn one_text_of_each_grammar() {
+    assert!(is_slug(b"a-1") && !is_slug(b"-a"));
+    assert!(is_case_path(b"cases/x/A_b.yml") && !is_case_path(b"cases/../a.yaml"));
+    assert!(is_area(b"crm/contacts/new") && !is_area(b"crm/contacts"));
+    assert!(is_version(b"1.2.3-rc.1") && !is_version(b"1.2"));
+    assert!(release(b"v1-rc-2-gabc").unwrap().tag.as_slice() == b"v1-rc");
+}

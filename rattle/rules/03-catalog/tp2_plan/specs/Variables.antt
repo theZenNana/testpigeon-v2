@@ -1,0 +1,35 @@
+-- The variables of a case.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.tp2_model.specs use is_some
+from Rattle.tp2_paths.specs use after
+from Rattle.tp2_plan.specs.Words use BASE_URL, QA_ID
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, length, ltb, not, true, ℕ, ◌&&◌, ◌-◌, ◌∷◌, ◌||◌
+
+-- `inside`: how many bytes of the last token are still to come.
+abbrev pub without_from : (inside : ℕ) → (token text : List ℕ) → List ℕ
+without_from _ _ [] = []
+without_from (suc inside) token (_ ∷ rest) = without_from inside token rest
+without_from zero token (byte ∷ rest) =
+    cond (ltb 0 (length token) && is_some (after token (byte ∷ rest)))
+      (without_from (length token - 1) token rest)
+      (byte ∷ without_from 0 token rest)
+
+abbrev pub without : (token text : List ℕ) → List ℕ
+without token text = without_from 0 token text
+
+-- 36 is `$`, 123 the brace after it.
+abbrev pub is_brace : List ℕ → Bool
+is_brace [] = false
+is_brace (byte ∷ _) = eqb byte 123
+
+abbrev pub has_opening : List ℕ → Bool
+has_opening [] = false
+has_opening (byte ∷ rest) = (eqb byte 36 && is_brace rest) || has_opening rest
+
+abbrev pub is_resolvable : List ℕ → Bool
+is_resolvable text = not (has_opening (without BASE_URL (without QA_ID text)))
+
+abbrev pub are_resolvable : List (List ℕ) → Bool
+are_resolvable [] = true
+are_resolvable (text ∷ rest) = is_resolvable text && are_resolvable rest

@@ -1,0 +1,95 @@
+-- The forms of the cases page.
+
+from Rattle.tp2_forms.specs.Words use ACTIVE, ONE, STDIO, USELESS
+from Rattle.tp2_forms.types use
+    Active, Adapter, Author, BadGroup, BadReset, BadZone, Body, Broken, Cases, Fields, Page, Place, Refused, Reset, Run, SentTwice,
+    Stale, Stranger, UnknownCase, Useless, forms-Back, forms-Correction, forms-CorrectionFlaw, forms-Entry, forms-Mark,
+    forms-MarkAnswer, forms-Move, forms-MoveAnswer, forms-Sender
+from Rattle.tp2_model.specs use is_eval, is_hash, is_some, same
+from Rattle.tp2_notes.specs use is_filled
+from Rattle.tp2_plan.specs use is_label
+from Rattle.tp2_queue.specs use are_known
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, not, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub are_evaluations : List (List ℕ) → Bool
+are_evaluations [] = true
+are_evaluations (path ∷ rest) = is_eval path && are_evaluations rest
+
+abbrev pub has_zone : List (List ℕ) → Bool
+has_zone [] = false
+has_zone (zone ∷ _) = is_label zone
+
+abbrev pub has_group : List (List ℕ) → Bool
+has_group [] = true
+has_group (group ∷ _) = eqb (length group) 0 || is_label group
+
+abbrev pub check_target : (zones groups : List (List ℕ)) → forms-MoveAnswer
+check_target zones groups = cond (has_zone zones) (cond (has_group groups) Place BadGroup) BadZone
+
+abbrev pub is_twice : List (List ℕ) → Bool
+is_twice values = ltb 1 (length values)
+
+abbrev pub check_reset : (resets : List (List ℕ)) → (other : forms-MoveAnswer) → forms-MoveAnswer
+check_reset [] other = other
+check_reset (reset ∷ _) _ = cond (same reset ONE) Reset BadReset
+
+abbrev pub check_move : forms-Move → forms-MoveAnswer
+check_move it =
+    cond (eqb (length it.paths) 0 || not (are_known it.known it.paths)) UnknownCase (
+    cond (is_twice it.zones || is_twice it.groups || is_twice it.resets) SentTwice (
+    check_reset it.resets (check_target it.zones it.groups)))
+
+abbrev pub sender_of : (client : Option (List ℕ)) → forms-Sender
+sender_of None = Page
+sender_of (Some name) = cond (same name STDIO) Adapter Stranger
+
+abbrev pub check_version : forms-Correction → (hash : List ℕ) → forms-Entry → Option forms-CorrectionFlaw
+check_version it hash entry =
+    cond (not (is_filled it.author 100)) (Some Author) (
+    cond (not (is_filled it.body 1200)) (Some Body) (
+    cond (not (same hash entry.hash) || not (is_hash hash)) (Some Stale) (
+    cond entry.is_broken (Some Broken) None)))
+
+abbrev pub check_entry : forms-Correction → (hash : List ℕ) → Option forms-Entry → Option forms-CorrectionFlaw
+check_entry _ _ None = Some UnknownCase
+check_entry it hash (Some entry) = check_version it hash entry
+
+abbrev pub check_fields : forms-Correction → (hash : Option (List ℕ)) → Option forms-CorrectionFlaw
+check_fields _ None = Some Fields
+check_fields it (Some hash) =
+    cond (eqb it.count 5 && it.has_path && is_some it.author && is_some it.body) (check_entry it hash it.entry) (Some Fields)
+
+abbrev pub check_correction : forms-Correction → Option forms-CorrectionFlaw
+check_correction it = check_fields it it.hash
+
+abbrev pub is_present : Option (List ℕ) → Bool
+is_present None = false
+is_present (Some text) = ltb 0 (length text)
+
+abbrev pub is_like : (text : List ℕ) → Option (List ℕ) → Bool
+is_like _ None = false
+is_like text (Some it) = same it text
+
+abbrev pub is_run_of : forms-Mark → (path : List ℕ) → Bool
+is_run_of it path = eqb it.runs 0 || (is_present it.run && is_like path it.run_path)
+
+abbrev pub state_of : (status : List ℕ) → forms-MarkAnswer
+state_of status = cond (same status USELESS) Useless (cond (same status ACTIVE) Active Refused)
+
+abbrev pub check_state : forms-Mark → (path status : Option (List ℕ)) → forms-MarkAnswer
+check_state _ None _ = Refused
+check_state _ (Some _) None = Refused
+check_state it (Some path) (Some status) =
+    cond (ltb 0 (length path) && it.is_known && is_run_of it path) (state_of status) Refused
+
+abbrev pub check_mark : forms-Mark → forms-MarkAnswer
+check_mark it = check_state it it.path it.status
+
+abbrev pub list_of : forms-MarkAnswer → forms-Back
+list_of Refused = Cases
+list_of Useless = Cases
+list_of Active = Useless
+
+abbrev pub back_from : forms-Mark → forms-Back
+back_from it = cond (ltb 0 it.runs) Run (list_of (check_mark it))

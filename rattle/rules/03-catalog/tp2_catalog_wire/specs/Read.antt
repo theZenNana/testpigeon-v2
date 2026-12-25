@@ -1,0 +1,181 @@
+-- How the data of the rules is read. The fields come in the order of the structs.
+
+from Rattle.tp2_forms.types use forms-Correction, forms-Entry, forms-Mark, forms-Move
+from Rattle.tp2_plan.types use
+    placement-Case, placement-Naming, placement-Pack, placement-Place, placement-Rule, placement-Zone, plan-Options, plan-Plan,
+    plan-Step
+from Rattle.tp2_wire.specs use get_bool, get_i64, get_u64, list, maybe, then, word
+from RattleGenerated.Prelude use List, Option, Some, ℕ
+
+abbrev pub rule : List ℕ → Option (placement-Rule × List ℕ)
+rule bytes =
+    then (list word bytes) λ tags.
+      then (word tags.1) λ zone.
+        then (word zone.1) λ group.
+          Some (record {
+            tags = tags.0;
+            zone = zone.0;
+            group = group.0;
+          }, group.1)
+
+abbrev pub naming : List ℕ → Option (placement-Naming × List ℕ)
+naming bytes =
+    then (word bytes) λ tag.
+      then (word tag.1) λ name.
+        Some (record {
+          tag = tag.0;
+          name = name.0;
+        }, name.1)
+
+abbrev pub zone : List ℕ → Option (placement-Zone × List ℕ)
+zone bytes =
+    then (word bytes) λ zone.
+      then (list naming zone.1) λ names.
+        Some (record {
+          zone = zone.0;
+          names = names.0;
+        }, names.1)
+
+abbrev pub pack : List ℕ → Option (placement-Pack × List ℕ)
+pack bytes =
+    then (list rule bytes) λ rules.
+      then (list zone rules.1) λ zones.
+        then (list naming zones.1) λ names.
+          Some (record {
+            rules = rules.0;
+            zones = zones.0;
+            names = names.0;
+          }, names.1)
+
+abbrev pub place : List ℕ → Option (placement-Place × List ℕ)
+place bytes =
+    then (word bytes) λ zone.
+      then (word zone.1) λ group.
+        Some (record {
+          zone = zone.0;
+          group = group.0;
+        }, group.1)
+
+abbrev pub case : List ℕ → Option (placement-Case × List ℕ)
+case bytes =
+    then (word bytes) λ path.
+      then (list word path.1) λ tags.
+        then (maybe place tags.1) λ moved.
+          Some (record {
+            path = path.0;
+            tags = tags.0;
+            moved = moved.0;
+          }, moved.1)
+
+abbrev pub plan : List ℕ → Option (plan-Plan × List ℕ)
+plan bytes =
+    then (word bytes) λ path.
+      then (get_bool path.1) λ is_map.
+        then (list word is_map.1) λ keys.
+          then (list word keys.1) λ texts.
+            then (maybe get_u64 texts.1) λ before.
+              then (maybe get_u64 before.1) λ cases.
+                then (maybe get_u64 cases.1) λ after.
+                  then (get_bool after.1) λ is_case_map.
+                    then (list word is_case_map.1) λ case_keys.
+                      then (maybe word case_keys.1) λ name.
+                        then (maybe get_u64 name.1) λ odd_tags.
+                          then (maybe get_u64 odd_tags.1) λ steps.
+                            Some (record {
+                              path = path.0;
+                              is_map = is_map.0;
+                              keys = keys.0;
+                              texts = texts.0;
+                              before = before.0;
+                              cases = cases.0;
+                              after = after.0;
+                              is_case_map = is_case_map.0;
+                              case_keys = case_keys.0;
+                              name = name.0;
+                              odd_tags = odd_tags.0;
+                              steps = steps.0;
+                            }, steps.1)
+
+abbrev pub options : List ℕ → Option (plan-Options × List ℕ)
+options bytes =
+    then (get_bool bytes) λ is_map.
+      then (list word is_map.1) λ keys.
+        then (maybe get_i64 keys.1) λ sign.
+          Some (record {
+            is_map = is_map.0;
+            keys = keys.0;
+            sign = sign.0;
+          }, sign.1)
+
+abbrev pub step : List ℕ → Option (plan-Step × List ℕ)
+step bytes =
+    then (get_bool bytes) λ is_map.
+      then (list word is_map.1) λ nodes.
+        then (get_bool nodes.1) λ is_text.
+          then (get_bool is_text.1) λ has_fields.
+            then (maybe options has_fields.1) λ given.
+              Some (record {
+                is_map = is_map.0;
+                nodes = nodes.0;
+                is_text = is_text.0;
+                has_fields = has_fields.0;
+                options = given.0;
+              }, given.1)
+
+abbrev pub moved : List ℕ → Option (forms-Move × List ℕ)
+moved bytes =
+    then (list word bytes) λ paths.
+      then (list word paths.1) λ known.
+        then (list word known.1) λ zones.
+          then (list word zones.1) λ groups.
+            then (list word groups.1) λ resets.
+              Some (record {
+                paths = paths.0;
+                known = known.0;
+                zones = zones.0;
+                groups = groups.0;
+                resets = resets.0;
+              }, resets.1)
+
+abbrev pub entry : List ℕ → Option (forms-Entry × List ℕ)
+entry bytes =
+    then (word bytes) λ hash.
+      then (get_bool hash.1) λ is_broken.
+        Some (record {
+          hash = hash.0;
+          is_broken = is_broken.0;
+        }, is_broken.1)
+
+abbrev pub correction : List ℕ → Option (forms-Correction × List ℕ)
+correction bytes =
+    then (get_u64 bytes) λ count.
+      then (get_bool count.1) λ has_path.
+        then (maybe word has_path.1) λ hash.
+          then (maybe word hash.1) λ author.
+            then (maybe word author.1) λ body.
+              then (maybe entry body.1) λ found.
+                Some (record {
+                  count = count.0;
+                  has_path = has_path.0;
+                  hash = hash.0;
+                  author = author.0;
+                  body = body.0;
+                  entry = found.0;
+                }, found.1)
+
+abbrev pub mark : List ℕ → Option (forms-Mark × List ℕ)
+mark bytes =
+    then (maybe word bytes) λ path.
+      then (get_bool path.1) λ is_known.
+        then (maybe word is_known.1) λ status.
+          then (get_u64 status.1) λ runs.
+            then (maybe word runs.1) λ run.
+              then (maybe word run.1) λ run_path.
+                Some (record {
+                  path = path.0;
+                  is_known = is_known.0;
+                  status = status.0;
+                  runs = runs.0;
+                  run = run.0;
+                  run_path = run_path.0;
+                }, run_path.1)

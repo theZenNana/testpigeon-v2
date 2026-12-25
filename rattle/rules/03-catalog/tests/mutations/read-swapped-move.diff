@@ -1,0 +1,14 @@
+# expect: read-maybe_place.*has goals
+# A move names its zone, then its group. The mutation swaps them.
+--- a/rules/03-catalog/tp2_catalog_wire/src/read.rt
++++ b/rules/03-catalog/tp2_catalog_wire/src/read.rt
+@@ -96,8 +96,8 @@
+     if !is_there {
+         return Some((None, rest));
+     }
++    let (group, rest) = word(rest)?;
+     let (zone, rest) = word(rest)?;
+-    let (group, rest) = word(rest)?;
+     Some((Some(Place { zone, group }), rest))
+ }
+ 

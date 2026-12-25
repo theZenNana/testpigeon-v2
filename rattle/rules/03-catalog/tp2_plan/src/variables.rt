@@ -1,0 +1,56 @@
+//! The variables of a case. Midscene knows two; any other `${` would reach the page as it is written.
+
+use crate::{BASE_URL, QA_ID};
+use tp2_paths::text::after;
+
+/// The text without this token, wherever it stands. What is left is not read again, so two halves may meet.
+fn without(token: &[u8], text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.without token.now text.now }
+{
+    let mut out = Vec::new();
+    let mut inside = 0;
+    let mut rest = text;
+    while let [byte, next @ ..] = rest {
+        if inside > 0 {
+            inside -= 1;
+        } else if token.len() > 0 && after(token, rest).is_some() {
+            inside = token.len() - 1;
+        } else {
+            out.push(*byte);
+        }
+        rest = next;
+    }
+    out
+}
+
+/// A `${` stands somewhere in the text. In the address of a step it means that a variable was not resolved.
+pub fn has_opening(text: &[u8]) -> bool
+    ensures { result ≡ specs.has_opening text.now }
+{
+    let mut rest = text;
+    while let [byte, next @ ..] = rest {
+        if *byte == 36 && matches!(next, [123, ..]) {
+            return true;
+        }
+        rest = next;
+    }
+    false
+}
+
+/// Only `${qaId}` and `${baseUrl}` stand in the text, taken out in this order.
+fn is_resolvable(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_resolvable text.now }
+{
+    !has_opening(&without(&BASE_URL, &without(&QA_ID, text)))
+}
+
+pub fn are_resolvable(texts: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.are_resolvable texts.now }
+{
+    for text in texts {
+        if !is_resolvable(text) {
+            return false;
+        }
+    }
+    true
+}

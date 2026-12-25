@@ -1,0 +1,48 @@
+-- Texts people type: trimmed, without control characters, counted in characters.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.tp2_notes.specs use space
+from Rattle.tp2_paths.specs use head
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, eqb, false, leb, length, ltb, not, true, ℕ, ◌&&◌, ◌-◌, ◌∷◌, ◌||◌
+
+-- `inside`: how many bytes of the last whitespace character are still to come.
+abbrev pub start_from : (inside : ℕ) → List ℕ → List ℕ
+start_from _ [] = []
+start_from (suc inside) (_ ∷ rest) = start_from inside rest
+start_from zero (a ∷ rest) = cond (eqb (space (a ∷ rest)) 0) (a ∷ rest) (start_from (space (a ∷ rest) - 1) rest)
+
+abbrev pub without_start : List ℕ → List ℕ
+without_start text = start_from 0 text
+
+-- `end`: where the text ends if only whitespace follows the place `at`.
+abbrev pub end_from : (inside at end : ℕ) → List ℕ → ℕ
+end_from _ _ end [] = end
+end_from (suc inside) at end (_ ∷ rest) = end_from inside (suc at) end rest
+end_from zero at end (a ∷ rest) =
+    cond (eqb (space (a ∷ rest)) 0) (end_from 0 (suc at) (suc at) rest) (end_from (space (a ∷ rest) - 1) (suc at) end rest)
+
+abbrev pub end_of : List ℕ → ℕ
+end_of text = end_from 0 0 0 text
+
+abbrev pub trimmed : List ℕ → List ℕ
+trimmed text = head (end_of (without_start text)) (without_start text)
+
+abbrev pub is_late_control : List ℕ → Bool
+is_late_control [] = false
+is_late_control (byte ∷ _) = leb 128 byte && leb byte 159
+
+abbrev pub has_control : List ℕ → Bool
+has_control [] = false
+has_control (byte ∷ rest) =
+    ltb byte 32 || eqb byte 127 || (eqb byte 194 && is_late_control rest) || has_control rest
+
+abbrev pub unit : (byte : ℕ) → ℕ
+unit byte = cond (ltb byte 128 || leb 192 byte) 1 0
+
+abbrev pub are_at_most : (most : ℕ) → List ℕ → Bool
+are_at_most _ [] = true
+are_at_most most (byte ∷ rest) = leb (unit byte) most && are_at_most (most - unit byte) rest
+
+abbrev pub is_label : List ℕ → Bool
+is_label text = ltb 0 (length text) && are_at_most 64 text && not (has_control text)

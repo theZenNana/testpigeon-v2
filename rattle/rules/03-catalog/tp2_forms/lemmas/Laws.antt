@@ -1,0 +1,14 @@
+-- What the forms guarantee together, beyond each function on its own.
+
+from Rattle.tp2_forms.specs.Forms use check_mark, sender_of
+from Rattle.tp2_forms.types use Page, Refused, forms-Mark
+from RattleGenerated.Prelude use None, false, ◌≡◌
+from std.Path use refl
+
+-- A mark never touches a case the catalog does not have.
+pub unknown_is_not_marked : (it : forms-Mark) → it.is_known ≡ false → check_mark it ≡ Refused
+unknown_is_not_marked it unknown = grind
+
+-- A browser names no client, so it is never taken for a program.
+pub browser_is_the_page : sender_of None ≡ Page
+browser_is_the_page = refl

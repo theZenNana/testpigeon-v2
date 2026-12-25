@@ -1,0 +1,38 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! What the catalog does with its cases: where each is listed, which run without a model, and how a new one
+//! is recorded.
+
+pub mod order;
+pub mod placement;
+pub mod plan;
+pub mod recording;
+mod tests;
+pub mod text;
+pub mod variables;
+
+// The zones every pack has, and the tags that place a case by hand.
+const ARCHIVE: [u8; 7] = *b"Arhiv\xC4\x83";
+const CHAT: [u8; 4] = *b"Chat";
+const NONE: [u8; 9] = *b"Negrupate";
+const ZONE: [u8; 5] = *b"zona:";
+const GROUP: [u8; 5] = *b"grup:";
+
+// The keys of a YAML case and the nodes with a short form.
+const BEFORE_ALL: [u8; 9] = *b"beforeAll";
+const CASES: [u8; 5] = *b"cases";
+const AFTER_ALL: [u8; 8] = *b"afterAll";
+const NAME: [u8; 4] = *b"name";
+const TAGS: [u8; 4] = *b"tags";
+const STEPS: [u8; 5] = *b"steps";
+const TIMEOUT: [u8; 7] = *b"timeout";
+const JAVASCRIPT: [u8; 10] = *b"javascript";
+const GOTO_URL: [u8; 7] = *b"gotoUrl";
+
+// The only two variables of a case.
+const QA_ID: [u8; 7] = *b"${qaId}";
+const BASE_URL: [u8; 10] = *b"${baseUrl}";
+
+const PASSED: [u8; 6] = *b"passed";
+const RUNNING: [u8; 7] = *b"running";

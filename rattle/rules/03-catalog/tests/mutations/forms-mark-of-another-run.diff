@@ -1,0 +1,13 @@
+# expect: forms-is_run_of.*has goals
+# A mark from the page of a run is for the case of that run. The mutation takes any run.
+--- a/rules/03-catalog/tp2_forms/src/forms.rt
++++ b/rules/03-catalog/tp2_forms/src/forms.rt
+@@ -196,7 +196,7 @@
+         Some(run_path) => same(run_path, path),
+         None => false,
+     };
+-    it.runs == 0 || (has_id && is_same)
++    it.runs == 0 || has_id || is_same
+ }
+ 
+ fn state_of(status: &[u8]) -> MarkAnswer

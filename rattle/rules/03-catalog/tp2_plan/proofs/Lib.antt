@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.tp2_plan.specs.Lemmas.Laws use
+    e2e_is_archived, empty_is_not_published, group_equals_itself, moved_stays, nested_has_no_spec, no_node_is_refused,
+    zone_equals_itself
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)

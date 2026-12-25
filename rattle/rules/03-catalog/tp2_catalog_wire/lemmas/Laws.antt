@@ -1,0 +1,26 @@
+-- What the protocol guarantees, beyond each function on its own.
+
+from Rattle.tp2_catalog_wire.specs.Answer use is_op
+from Rattle.tp2_catalog_wire.specs.Forms use about_mark, about_move
+from RattleGenerated.Prelude use None, [], false, true, ◌≡◌
+from std.Path use refl
+
+-- The edges of the operations: 36 belongs to the queue, 59 does not exist.
+pub op_before_first_is_not_ours : is_op 36 ≡ false
+op_before_first_is_not_ours = refl
+
+pub first_op_is_known : is_op 37 ≡ true
+first_op_is_known = refl
+
+pub last_op_is_known : is_op 58 ≡ true
+last_op_is_known = refl
+
+pub op_after_last_is_unknown : is_op 59 ≡ false
+op_after_last_is_unknown = refl
+
+-- An empty record changes nothing: it is refused, never read as an empty form.
+pub empty_move_is_refused : about_move [] ≡ None
+empty_move_is_refused = refl
+
+pub empty_mark_is_refused : about_mark [] ≡ None
+empty_mark_is_refused = refl

@@ -1,0 +1,75 @@
+-- The texts the rules name, written byte by byte and not read from the code: a text changed only in `src/` fails its proof.
+
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌
+
+-- `Arhivă`
+abbrev pub ARCHIVE : List ℕ
+ARCHIVE = [ 65, 114, 104, 105, 118, 196, 131 ]
+
+-- `Chat`
+abbrev pub CHAT : List ℕ
+CHAT = [ 67, 104, 97, 116 ]
+
+-- `Negrupate`
+abbrev pub NONE : List ℕ
+NONE = [ 78, 101, 103, 114, 117, 112, 97, 116, 101 ]
+
+-- `zona:`
+abbrev pub ZONE : List ℕ
+ZONE = [ 122, 111, 110, 97, 58 ]
+
+-- `grup:`
+abbrev pub GROUP : List ℕ
+GROUP = [ 103, 114, 117, 112, 58 ]
+
+-- `beforeAll`
+abbrev pub BEFORE_ALL : List ℕ
+BEFORE_ALL = [ 98, 101, 102, 111, 114, 101, 65, 108, 108 ]
+
+-- `cases`
+abbrev pub CASES : List ℕ
+CASES = [ 99, 97, 115, 101, 115 ]
+
+-- `afterAll`
+abbrev pub AFTER_ALL : List ℕ
+AFTER_ALL = [ 97, 102, 116, 101, 114, 65, 108, 108 ]
+
+-- `name`
+abbrev pub NAME : List ℕ
+NAME = [ 110, 97, 109, 101 ]
+
+-- `tags`
+abbrev pub TAGS : List ℕ
+TAGS = [ 116, 97, 103, 115 ]
+
+-- `steps`
+abbrev pub STEPS : List ℕ
+STEPS = [ 115, 116, 101, 112, 115 ]
+
+-- `timeout`
+abbrev pub TIMEOUT : List ℕ
+TIMEOUT = [ 116, 105, 109, 101, 111, 117, 116 ]
+
+-- `javascript`
+abbrev pub JAVASCRIPT : List ℕ
+JAVASCRIPT = [ 106, 97, 118, 97, 115, 99, 114, 105, 112, 116 ]
+
+-- `gotoUrl`
+abbrev pub GOTO_URL : List ℕ
+GOTO_URL = [ 103, 111, 116, 111, 85, 114, 108 ]
+
+-- `${qaId}`
+abbrev pub QA_ID : List ℕ
+QA_ID = [ 36, 123, 113, 97, 73, 100, 125 ]
+
+-- `${baseUrl}`
+abbrev pub BASE_URL : List ℕ
+BASE_URL = [ 36, 123, 98, 97, 115, 101, 85, 114, 108, 125 ]
+
+-- `passed`
+abbrev pub PASSED : List ℕ
+PASSED = [ 112, 97, 115, 115, 101, 100 ]
+
+-- `running`
+abbrev pub RUNNING : List ℕ
+RUNNING = [ 114, 117, 110, 110, 105, 110, 103 ]

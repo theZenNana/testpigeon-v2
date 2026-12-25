@@ -1,0 +1,15 @@
+# expect: forms-mark_code.*has goals
+# Useless and active have codes of their own. The mutation swaps them.
+--- a/rules/03-catalog/tp2_catalog_wire/src/forms.rt
++++ b/rules/03-catalog/tp2_catalog_wire/src/forms.rt
+@@ -82,8 +82,8 @@
+ {
+     match answer {
+         MarkAnswer::Refused => 0,
+-        MarkAnswer::Useless => 1,
+-        MarkAnswer::Active => 2,
++        MarkAnswer::Useless => 2,
++        MarkAnswer::Active => 1,
+     }
+ }
+ 

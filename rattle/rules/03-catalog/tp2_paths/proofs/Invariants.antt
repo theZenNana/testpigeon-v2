@@ -1,0 +1,60 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, true, ◌+◌, ◌≡◌, ◌≤◌
+from Rattle.tp2_paths.crate.given use
+    identifiers-are_segments-given, install-read_options-given, releases-head_at-given, releases-is_line-given, text-after-given,
+    text-all-given, text-first_at-given, text-last_at-given
+use Rattle.tp2_paths.specs as specs
+
+-- What is left to read gives the same answer as the whole text.
+abbrev pub text-all {𝓁} : text-all-given {𝓁, _}
+text-all = record {
+  loop-byte = λ now. specs.all now.class now.byte-iterator ≡ specs.all now.args.class now.args.text.now;
+}
+
+abbrev pub text-after {𝓁} : text-after-given {𝓁, _}
+text-after = record {
+  loop-left = λ now. specs.after now.left.now now.rest.now ≡ specs.after now.args.start.now now.args.text.now;
+  loop-left-measure = λ now. length now.left;
+}
+
+abbrev pub text-first_at {𝓁} : text-first_at-given {𝓁, _}
+text-first_at = record {
+  loop-byte = λ now.
+      (specs.first_from now.at now.mark now.byte-iterator ≡ specs.first_at now.args.mark now.args.text.now)
+      × (now.at + length now.byte-iterator ≤ length now.args.text.now);
+}
+
+abbrev pub text-last_at {𝓁} : text-last_at-given {𝓁, _}
+text-last_at = record {
+  loop-byte = λ now.
+      (specs.last_from now.at now.found now.mark now.byte-iterator ≡ specs.last_at now.args.mark now.args.text.now)
+      × (now.at + length now.byte-iterator ≤ length now.args.text.now);
+}
+
+abbrev pub identifiers-are_segments {𝓁} : identifiers-are_segments-given {𝓁, _}
+identifiers-are_segments = record {
+  loop-byte = λ now. specs.are_segments now.is_start now.byte-iterator ≡ specs.are_segments true now.args.text.now;
+}
+
+abbrev pub releases-head_at {𝓁} : releases-head_at-given {𝓁, _}
+releases-head_at = record {
+  loop-entry = λ now.
+      (specs.not_after now.at now.entry-iterator now.limit ≡ specs.head_at now.args.entries.now now.args.second)
+      × (now.at + length now.entry-iterator ≤ length now.args.entries.now);
+}
+
+abbrev pub releases-is_line {𝓁} : releases-is_line-given {𝓁, _}
+releases-is_line = record {
+  loop-rest = λ now. specs.is_line now.rest.now ≡ specs.is_line now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub install-read_options {𝓁} : install-read_options-given {𝓁, _}
+install-read_options = record {
+  loop-rest = λ now.
+      (specs.options_from now.at now.found now.rest.now ≡ specs.read_options now.args.args.now)
+      × (now.at + length now.rest.now ≤ length now.args.args.now);
+  loop-rest-measure = λ now. length now.rest;
+}

@@ -1,0 +1,7 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.tp2_forms.specs.Lemmas.Laws use browser_is_the_page, unknown_is_not_marked
+
+pub ruleset default_tactic = (auto)

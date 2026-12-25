@@ -1,0 +1,211 @@
+//! Reads the data of the rules. The fields come in the order of the structs.
+
+use tp2_forms::forms::{Correction, Entry, Mark, Move};
+use tp2_plan::placement::{Case, Naming, Pack, Place, Rule, Zone};
+use tp2_plan::plan::{Options, Plan, Step};
+use tp2_wire::{get_bool, get_u32, get_u64, maybe_i64, maybe_word, word, words};
+
+ghost { use Rattle.tp2_wire.specs as wire };
+
+fn rule<'a>(bytes: &'a [u8]) -> Option<(Rule, &'a [u8])>
+    ensures { wire.val result ≡ specs.rule bytes.now }
+{
+    let (tags, rest) = words(bytes)?;
+    let (zone, rest) = word(rest)?;
+    let (group, rest) = word(rest)?;
+    Some((Rule { tags, zone, group }, rest))
+}
+
+fn rules<'a>(bytes: &'a [u8]) -> Option<(Vec<Rule>, &'a [u8])>
+    ensures { wire.val result ≡ wire.list specs.rule bytes.now }
+{
+    let (count, start) = get_u32(bytes)?;
+    let mut left = count;
+    let mut rest = start;
+    let mut done = Vec::new();
+    while left > 0 {
+        let (it, after) = rule(rest)?;
+        done.push(it);
+        rest = after;
+        left -= 1;
+    }
+    Some((done, rest))
+}
+
+fn naming<'a>(bytes: &'a [u8]) -> Option<(Naming, &'a [u8])>
+    ensures { wire.val result ≡ specs.naming bytes.now }
+{
+    let (tag, rest) = word(bytes)?;
+    let (name, rest) = word(rest)?;
+    Some((Naming { tag, name }, rest))
+}
+
+fn namings<'a>(bytes: &'a [u8]) -> Option<(Vec<Naming>, &'a [u8])>
+    ensures { wire.val result ≡ wire.list specs.naming bytes.now }
+{
+    let (count, start) = get_u32(bytes)?;
+    let mut left = count;
+    let mut rest = start;
+    let mut done = Vec::new();
+    while left > 0 {
+        let (it, after) = naming(rest)?;
+        done.push(it);
+        rest = after;
+        left -= 1;
+    }
+    Some((done, rest))
+}
+
+fn zone<'a>(bytes: &'a [u8]) -> Option<(Zone, &'a [u8])>
+    ensures { wire.val result ≡ specs.zone bytes.now }
+{
+    let (zone, rest) = word(bytes)?;
+    let (names, rest) = namings(rest)?;
+    Some((Zone { zone, names }, rest))
+}
+
+fn zones<'a>(bytes: &'a [u8]) -> Option<(Vec<Zone>, &'a [u8])>
+    ensures { wire.val result ≡ wire.list specs.zone bytes.now }
+{
+    let (count, start) = get_u32(bytes)?;
+    let mut left = count;
+    let mut rest = start;
+    let mut done = Vec::new();
+    while left > 0 {
+        let (it, after) = zone(rest)?;
+        done.push(it);
+        rest = after;
+        left -= 1;
+    }
+    Some((done, rest))
+}
+
+pub fn pack<'a>(bytes: &'a [u8]) -> Option<(Pack, &'a [u8])>
+    ensures { wire.val result ≡ specs.pack bytes.now }
+{
+    let (rules, rest) = rules(bytes)?;
+    let (zones, rest) = zones(rest)?;
+    let (names, rest) = namings(rest)?;
+    Some((Pack { rules, zones, names }, rest))
+}
+
+fn maybe_place<'a>(bytes: &'a [u8]) -> Option<(Option<Place>, &'a [u8])>
+    ensures { wire.val result ≡ wire.maybe specs.place bytes.now }
+{
+    let (is_there, rest) = get_bool(bytes)?;
+    if !is_there {
+        return Some((None, rest));
+    }
+    let (zone, rest) = word(rest)?;
+    let (group, rest) = word(rest)?;
+    Some((Some(Place { zone, group }), rest))
+}
+
+pub fn case<'a>(bytes: &'a [u8]) -> Option<(Case, &'a [u8])>
+    ensures { wire.val result ≡ specs.case bytes.now }
+{
+    let (path, rest) = word(bytes)?;
+    let (tags, rest) = words(rest)?;
+    let (moved, rest) = maybe_place(rest)?;
+    Some((Case { path, tags, moved }, rest))
+}
+
+fn maybe_count<'a>(bytes: &'a [u8]) -> Option<(Option<u64>, &'a [u8])>
+    ensures { wire.val result ≡ wire.maybe wire.get_u64 bytes.now }
+{
+    let (is_there, rest) = get_bool(bytes)?;
+    if !is_there {
+        return Some((None, rest));
+    }
+    let (it, rest) = get_u64(rest)?;
+    Some((Some(it), rest))
+}
+
+pub fn plan<'a>(bytes: &'a [u8]) -> Option<(Plan, &'a [u8])>
+    ensures { wire.val result ≡ specs.plan bytes.now }
+{
+    let (path, rest) = word(bytes)?;
+    let (is_map, rest) = get_bool(rest)?;
+    let (keys, rest) = words(rest)?;
+    let (texts, rest) = words(rest)?;
+    let (before, rest) = maybe_count(rest)?;
+    let (cases, rest) = maybe_count(rest)?;
+    let (after, rest) = maybe_count(rest)?;
+    let (is_case_map, rest) = get_bool(rest)?;
+    let (case_keys, rest) = words(rest)?;
+    let (name, rest) = maybe_word(rest)?;
+    let (odd_tags, rest) = maybe_count(rest)?;
+    let (steps, rest) = maybe_count(rest)?;
+    Some((Plan { path, is_map, keys, texts, before, cases, after, is_case_map, case_keys, name, odd_tags, steps }, rest))
+}
+
+fn maybe_options<'a>(bytes: &'a [u8]) -> Option<(Option<Options>, &'a [u8])>
+    ensures { wire.val result ≡ wire.maybe specs.options bytes.now }
+{
+    let (is_there, rest) = get_bool(bytes)?;
+    if !is_there {
+        return Some((None, rest));
+    }
+    let (is_map, rest) = get_bool(rest)?;
+    let (keys, rest) = words(rest)?;
+    let (sign, rest) = maybe_i64(rest)?;
+    Some((Some(Options { is_map, keys, sign }), rest))
+}
+
+pub fn step<'a>(bytes: &'a [u8]) -> Option<(Step, &'a [u8])>
+    ensures { wire.val result ≡ specs.step bytes.now }
+{
+    let (is_map, rest) = get_bool(bytes)?;
+    let (nodes, rest) = words(rest)?;
+    let (is_text, rest) = get_bool(rest)?;
+    let (has_fields, rest) = get_bool(rest)?;
+    let (options, rest) = maybe_options(rest)?;
+    Some((Step { is_map, nodes, is_text, has_fields, options }, rest))
+}
+
+pub fn moved<'a>(bytes: &'a [u8]) -> Option<(Move, &'a [u8])>
+    ensures { wire.val result ≡ specs.moved bytes.now }
+{
+    let (paths, rest) = words(bytes)?;
+    let (known, rest) = words(rest)?;
+    let (zones, rest) = words(rest)?;
+    let (groups, rest) = words(rest)?;
+    let (resets, rest) = words(rest)?;
+    Some((Move { paths, known, zones, groups, resets }, rest))
+}
+
+fn maybe_entry<'a>(bytes: &'a [u8]) -> Option<(Option<Entry>, &'a [u8])>
+    ensures { wire.val result ≡ wire.maybe specs.entry bytes.now }
+{
+    let (is_there, rest) = get_bool(bytes)?;
+    if !is_there {
+        return Some((None, rest));
+    }
+    let (hash, rest) = word(rest)?;
+    let (is_broken, rest) = get_bool(rest)?;
+    Some((Some(Entry { hash, is_broken }), rest))
+}
+
+pub fn correction<'a>(bytes: &'a [u8]) -> Option<(Correction, &'a [u8])>
+    ensures { wire.val result ≡ specs.correction bytes.now }
+{
+    let (count, rest) = get_u64(bytes)?;
+    let (has_path, rest) = get_bool(rest)?;
+    let (hash, rest) = maybe_word(rest)?;
+    let (author, rest) = maybe_word(rest)?;
+    let (body, rest) = maybe_word(rest)?;
+    let (entry, rest) = maybe_entry(rest)?;
+    Some((Correction { count, has_path, hash, author, body, entry }, rest))
+}
+
+pub fn mark<'a>(bytes: &'a [u8]) -> Option<(Mark, &'a [u8])>
+    ensures { wire.val result ≡ specs.mark bytes.now }
+{
+    let (path, rest) = maybe_word(bytes)?;
+    let (is_known, rest) = get_bool(rest)?;
+    let (status, rest) = maybe_word(rest)?;
+    let (runs, rest) = get_u64(rest)?;
+    let (run, rest) = maybe_word(rest)?;
+    let (run_path, rest) = maybe_word(rest)?;
+    Some((Mark { path, is_known, status, runs, run, run_path }, rest))
+}

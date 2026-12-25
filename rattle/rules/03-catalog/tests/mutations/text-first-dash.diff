@@ -1,0 +1,13 @@
+# expect: text-last_at.*has goals
+# A tag may hold a dash, so its count stands after the last one. The mutation stops at the first.
+--- a/rules/03-catalog/tp2_paths/src/text.rt
++++ b/rules/03-catalog/tp2_paths/src/text.rt
+@@ -125,7 +125,7 @@
+     let mut at = 0;
+     let mut found = None;
+     for byte in text {
+-        if *byte == mark {
++        if *byte == mark && found.is_none() {
+             found = Some(at);
+         }
+         at += 1;

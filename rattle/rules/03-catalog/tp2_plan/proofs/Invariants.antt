@@ -1,0 +1,104 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌+◌, ◌++◌, ◌≡◌, ◌≤◌
+from Rattle.tp2_plan.crate.given use
+    order-place_in-given, placement-by_rules-given, placement-named-given, placement-named_in-given,
+    placement-tagged-given, plan-are_case_keys-given, plan-are_plan_keys-given, plan-are_timeouts-given,
+    recording-are_passed-given, text-are_at_most-given, text-end_of-given, text-has_control-given, text-without_start-given,
+    variables-are_resolvable-given, variables-has_opening-given, variables-without-given
+use Rattle.tp2_plan.specs as specs
+
+-- What is left to read gives the same answer as the whole.
+abbrev pub text-without_start {𝓁} : text-without_start-given {𝓁, _}
+text-without_start = record {
+  loop-rest = λ now. specs.start_from now.inside now.rest.now ≡ specs.without_start now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub text-end_of {𝓁} : text-end_of-given {𝓁, _}
+text-end_of = record {
+  loop-rest = λ now.
+      (specs.end_from now.inside now.at now.end now.rest.now ≡ specs.end_of now.args.text.now)
+      × (now.at + length now.rest.now ≤ length now.args.text.now);
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub text-has_control {𝓁} : text-has_control-given {𝓁, _}
+text-has_control = record {
+  loop-rest = λ now. specs.has_control now.rest.now ≡ specs.has_control now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub text-are_at_most {𝓁} : text-are_at_most-given {𝓁, _}
+text-are_at_most = record {
+  loop-byte = λ now. specs.are_at_most now.left now.byte-iterator ≡ specs.are_at_most now.args.most now.args.text.now;
+}
+
+abbrev pub variables-without {𝓁} : variables-without-given {𝓁, _}
+variables-without = record {
+  loop-rest = λ now.
+      now.out ++ specs.without_from now.inside now.args.token.now now.rest.now
+        ≡ specs.without now.args.token.now now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub variables-has_opening {𝓁} : variables-has_opening-given {𝓁, _}
+variables-has_opening = record {
+  loop-rest = λ now. specs.has_opening now.rest.now ≡ specs.has_opening now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub variables-are_resolvable {𝓁} : variables-are_resolvable-given {𝓁, _}
+variables-are_resolvable = record {
+  loop-text = λ now. specs.are_resolvable now.text-iterator ≡ specs.are_resolvable now.args.texts.now;
+}
+
+abbrev pub placement-tagged {𝓁} : placement-tagged-given {𝓁, _}
+placement-tagged = record {
+  loop-tag = λ now. specs.tagged now.args.start.now now.tag-iterator ≡ specs.tagged now.args.start.now now.args.tags.now;
+}
+
+abbrev pub placement-by_rules {𝓁} : placement-by_rules-given {𝓁, _}
+placement-by_rules = record {
+  loop-rule = λ now. specs.by_rules now.args.tags.now now.rule-iterator ≡ specs.by_rules now.args.tags.now now.args.rules.now;
+}
+
+abbrev pub placement-named {𝓁} : placement-named-given {𝓁, _}
+placement-named = record {
+  loop-it = λ now. specs.named now.args.tag.now now.it-iterator ≡ specs.named now.args.tag.now now.args.names.now;
+}
+
+abbrev pub placement-named_in {𝓁} : placement-named_in-given {𝓁, _}
+placement-named_in = record {
+  loop-it = λ now.
+      specs.named_in now.args.zone.now now.args.tag.now now.it-iterator
+        ≡ specs.named_in now.args.zone.now now.args.tag.now now.args.zones.now;
+}
+
+abbrev pub order-place_in {𝓁} : order-place_in-given {𝓁, _}
+order-place_in = record {
+  loop-it = λ now.
+      (specs.place_from now.at now.args.text.now now.it-iterator ≡ specs.place_in now.args.text.now now.args.list.now)
+      × (now.at + length now.it-iterator ≤ length now.args.list.now);
+}
+
+abbrev pub plan-are_plan_keys {𝓁} : plan-are_plan_keys-given {𝓁, _}
+plan-are_plan_keys = record {
+  loop-key = λ now. specs.are_plan_keys now.key-iterator ≡ specs.are_plan_keys now.args.keys.now;
+}
+
+abbrev pub plan-are_case_keys {𝓁} : plan-are_case_keys-given {𝓁, _}
+plan-are_case_keys = record {
+  loop-key = λ now. specs.are_case_keys now.key-iterator ≡ specs.are_case_keys now.args.keys.now;
+}
+
+abbrev pub plan-are_timeouts {𝓁} : plan-are_timeouts-given {𝓁, _}
+plan-are_timeouts = record {
+  loop-key = λ now. specs.are_timeouts now.key-iterator ≡ specs.are_timeouts now.args.keys.now;
+}
+
+abbrev pub recording-are_passed {𝓁} : recording-are_passed-given {𝓁, _}
+recording-are_passed = record {
+  loop-status = λ now. specs.are_passed now.status-iterator ≡ specs.are_passed now.args.steps.now;
+}

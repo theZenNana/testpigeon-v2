@@ -1,0 +1,19 @@
+-- The texts the rules name, written byte by byte and not read from the code: a text changed only in `src/` fails its proof.
+
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌
+
+-- `stdio`
+abbrev pub STDIO : List ℕ
+STDIO = [ 115, 116, 100, 105, 111 ]
+
+-- `useless`
+abbrev pub USELESS : List ℕ
+USELESS = [ 117, 115, 101, 108, 101, 115, 115 ]
+
+-- `active`
+abbrev pub ACTIVE : List ℕ
+ACTIVE = [ 97, 99, 116, 105, 118, 101 ]
+
+-- `1`
+abbrev pub ONE : List ℕ
+ONE = [ 49 ]

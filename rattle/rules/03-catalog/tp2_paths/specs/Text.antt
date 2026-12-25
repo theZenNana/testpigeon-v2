@@ -1,0 +1,93 @@
+-- The character sets of the grammars, and the ways to cut a text.
+
+from Prim.Native.Nat use suc
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_paths.types use Area, Digit, Hex, Host, Image, Name, Part, Slug, Suffix, Word, text-Class
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ, ◌&&◌, ◌-◌, ◌∷◌, ◌||◌
+from RattleOwnership.References use RefValue
+
+abbrev pub between : (low high : ℕ) → (byte : ℕ) → Bool
+between low high byte = leb low byte && leb byte high
+
+abbrev pub is_letter : (byte : ℕ) → Bool
+is_letter byte = between 97 122 byte || between 65 90 byte
+
+-- 45 is `-`, 46 `.`, 47 `/`, 58 `:` and 95 `_`.
+abbrev pub belongs : text-Class → (byte : ℕ) → Bool
+belongs Digit byte = between 48 57 byte
+belongs Hex byte = between 48 57 byte || between 97 102 byte
+belongs Area byte = between 97 122 byte || eqb byte 45
+belongs Slug byte = between 97 122 byte || between 48 57 byte || eqb byte 45
+belongs Host byte = between 97 122 byte || between 48 57 byte || eqb byte 45 || eqb byte 46
+belongs Suffix byte = is_letter byte || between 48 57 byte || eqb byte 46
+belongs Word byte = is_letter byte || between 48 57 byte || eqb byte 45 || eqb byte 95
+belongs Name byte = is_letter byte || between 48 57 byte || eqb byte 45 || eqb byte 95 || eqb byte 46
+belongs Image byte = is_letter byte || between 48 57 byte || eqb byte 45 || eqb byte 95 || between 46 47 byte || eqb byte 58
+belongs Part byte = not (eqb byte 47)
+
+abbrev pub all : text-Class → List ℕ → Bool
+all _ [] = true
+all class (byte ∷ rest) = belongs class byte && all class rest
+
+abbrev pub word : text-Class → List ℕ → Bool
+word class text = ltb 0 (length text) && all class text
+
+abbrev pub starts : text-Class → List ℕ → Bool
+starts _ [] = false
+starts class (first ∷ _) = belongs class first
+
+abbrev pub after : (start text : List ℕ) → Option (List ℕ)
+after [] text = Some text
+after (_ ∷ _) [] = None
+after (first ∷ others) (byte ∷ rest) = cond (eqb first byte) (after others rest) None
+
+-- What the contracts see of a part of a text, and of two.
+abbrev pub seen : Option (RefValue (List ℕ)) → Option (List ℕ)
+seen None = None
+seen (Some rest) = Some rest.now
+
+abbrev pub pair : Option (RefValue (List ℕ) × RefValue (List ℕ)) → Option (List ℕ × List ℕ)
+pair None = None
+pair (Some it) = Some (it.0.now, it.1.now)
+
+abbrev pub ends : (end text : List ℕ) → Bool
+ends end text = leb (length end) (length text) && same (drop (length text - length end) text) end
+
+abbrev pub first_from : (at mark : ℕ) → List ℕ → Option ℕ
+first_from _ _ [] = None
+first_from at mark (byte ∷ rest) = cond (eqb byte mark) (Some at) (first_from (suc at) mark rest)
+
+abbrev pub first_at : (mark : ℕ) → List ℕ → Option ℕ
+first_at mark text = first_from 0 mark text
+
+-- `found`: the last one seen before the place `at`.
+abbrev pub last_from : (at : ℕ) → (found : Option ℕ) → (mark : ℕ) → List ℕ → Option ℕ
+last_from _ found _ [] = found
+last_from at found mark (byte ∷ rest) = last_from (suc at) (cond (eqb byte mark) (Some at) found) mark rest
+
+abbrev pub last_at : (mark : ℕ) → List ℕ → Option ℕ
+last_at mark text = last_from 0 None mark text
+
+abbrev pub without_first : (left rest : List ℕ) → Option (List ℕ × List ℕ)
+without_first _ [] = None
+without_first left (_ ∷ right) = Some (left, right)
+
+abbrev pub around : (at : ℕ) → List ℕ → Option (List ℕ × List ℕ)
+around at text = cond (leb at (length text)) (without_first (take at text) (drop at text)) None
+
+abbrev pub around_place : Option ℕ → List ℕ → Option (List ℕ × List ℕ)
+around_place None _ = None
+around_place (Some at) text = around at text
+
+abbrev pub cut : (mark : ℕ) → List ℕ → Option (List ℕ × List ℕ)
+cut mark text = around_place (first_at mark text) text
+
+abbrev pub cut_last : (mark : ℕ) → List ℕ → Option (List ℕ × List ℕ)
+cut_last mark text = around_place (last_at mark text) text
+
+abbrev pub head : (most : ℕ) → List ℕ → List ℕ
+head most text = cond (leb most (length text)) (take most text) text
+
+abbrev pub copy : List ℕ → List ℕ
+copy text = text

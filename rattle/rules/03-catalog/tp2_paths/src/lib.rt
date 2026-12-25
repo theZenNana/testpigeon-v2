@@ -1,0 +1,34 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The grammars of paths and identifiers, each on its own: cases, local scenarios, areas, commits, versions, site addresses
+//! and the options of the stable install. Texts are UTF-8 bytes.
+
+pub mod identifiers;
+pub mod install;
+pub mod invitations;
+pub mod releases;
+pub mod site;
+mod tests;
+pub mod text;
+
+const CASES: [u8; 6] = *b"cases/";
+const YAML: [u8; 5] = *b".yaml";
+const YML: [u8; 4] = *b".yml";
+
+const HTTPS_URL: [u8; 8] = *b"https://";
+const HTTP: [u8; 5] = *b"http:";
+const HTTPS: [u8; 6] = *b"https:";
+
+const REF: [u8; 5] = *b"--ref";
+const PREFIX: [u8; 8] = *b"--prefix";
+
+/// The local scenarios of invitations.rt, by their whole paths.
+const SHARED: [u8; 32] = *b"cases/local/invitation-shared.ts";
+const AUTO: [u8; 30] = *b"cases/local/invitation-auto.ts";
+const MULTIPLE: [u8; 34] = *b"cases/local/invitation-multiple.ts";
+const COLD: [u8; 30] = *b"cases/local/invitation-cold.ts";
+const REFUSED: [u8; 22] = *b"cases/local/refused.ts";
+const CLIENT: [u8; 21] = *b"cases/local/client.ts";
+const ADMIN: [u8; 20] = *b"cases/local/admin.ts";
+const READER: [u8; 21] = *b"cases/local/reader.ts";

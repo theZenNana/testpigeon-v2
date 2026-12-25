@@ -1,0 +1,13 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.tp2_paths_wire.crate.given use releases-seconds-given
+use Rattle.tp2_wire.specs as wire
+
+-- What is left to read gives the same answer as the whole list.
+abbrev pub releases-seconds {𝓁} : releases-seconds-given {𝓁, _}
+releases-seconds = record {
+  loop-left = λ now. wire.items wire.get_i64 now.left now.rest.now now.done ≡ wire.list wire.get_i64 now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}

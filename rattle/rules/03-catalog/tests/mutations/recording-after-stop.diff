@@ -1,0 +1,11 @@
+# expect: recording-check_end.*has goals
+# A run that was interrupted publishes no case. The mutation publishes it.
+--- a/rules/03-catalog/tp2_plan/src/recording.rt
++++ b/rules/03-catalog/tp2_plan/src/recording.rt
+@@ -64,5 +64,5 @@
+         Some(status) => same(status, &RUNNING),
+         None => false,
+     };
+-    if is_running { None } else { Some(EndFlaw::Stopped) }
++    if is_running || status.is_some() { None } else { Some(EndFlaw::Stopped) }
+ }

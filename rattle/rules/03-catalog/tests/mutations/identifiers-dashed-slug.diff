@@ -1,0 +1,13 @@
+# expect: identifiers-is_slug.*has goals
+# A slug never starts with a dash. The mutation lets one in, which a command would read as an option.
+--- a/rules/03-catalog/tp2_paths/src/identifiers.rt
++++ b/rules/03-catalog/tp2_paths/src/identifiers.rt
+@@ -8,7 +8,7 @@
+ pub fn is_slug(text: &[u8]) -> bool
+     ensures { result ≡ specs.is_slug text.now }
+ {
+-    text.len() <= 100 && word(Class::Slug, text) && !matches!(text, [45, ..])
++    text.len() <= 100 && word(Class::Slug, text)
+ }
+ 
+ /// Segments between `/`, none empty, each starting with a letter, a digit, `_` or `-`; a `.` may follow. So no segment is `..`.

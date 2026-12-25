@@ -1,0 +1,11 @@
+//! One run on the machine code. The rules are proved, and the old answers are in the vectors of the domain.
+
+#[cfg(test)]
+use crate::about_ref;
+
+#[test]
+#[partial]
+fn dashed_ref() {
+    let (reply, rest) = about_ref(&[2, 0, 0, 0, 45, 45, 7]).unwrap();
+    assert!(reply == [2] && rest == [7]);
+}

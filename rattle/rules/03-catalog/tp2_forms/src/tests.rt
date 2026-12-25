@@ -1,0 +1,11 @@
+//! One run on the machine code. The rules are proved, and the old answers are in the vectors of the domain.
+
+#[cfg(test)]
+use crate::forms::{Sender, are_evaluations, sender_of};
+
+#[test]
+#[partial]
+fn a_browser_and_no_cases() {
+    assert!(matches!(sender_of(&None), Sender::Page));
+    assert!(are_evaluations(&[]));
+}

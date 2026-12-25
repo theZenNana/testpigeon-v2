@@ -1,0 +1,74 @@
+//! The stable install: its options, the ref it may ask git for, and the folder of a release.
+
+use crate::identifiers::is_version;
+use crate::text::{copy, head};
+use crate::{PREFIX, REF};
+use tp2_model::names::same;
+
+/// Where the values of the options stand among the arguments. Of an option given twice, the last value counts.
+#[derive(Clone, Copy)]
+pub struct Options {
+    pub reference: Option<usize>,
+    pub prefix: Option<usize>,
+}
+
+/// The arguments are pairs of `--ref` or `--prefix` and a value that is not empty. Anything else is refused whole.
+pub fn read_options(args: &[Vec<u8>]) -> Option<Options>
+    ensures { result ≡ specs.read_options args.now }
+{
+    let mut found = Options { reference: None, prefix: None };
+    let mut at = 0;
+    let mut rest = args;
+    while let [name, others @ ..] = rest {
+        let [value, next @ ..] = others else {
+            return None;
+        };
+        if value.len() == 0 {
+            return None;
+        }
+        if same(name, &REF) {
+            found.reference = Some(at + 1);
+        } else if same(name, &PREFIX) {
+            found.prefix = Some(at + 1);
+        } else {
+            return None;
+        }
+        at += 2;
+        rest = next;
+    }
+    Some(found)
+}
+
+#[derive(Clone, Copy)]
+pub enum RefFlaw {
+    /// Nothing asked, and no version tag to take instead.
+    Missing,
+    /// It starts with `-`, so git would read it as an option.
+    Dashed,
+}
+
+pub fn check_ref(name: &[u8]) -> Option<RefFlaw>
+    ensures { result ≡ specs.check_ref name.now }
+{
+    match name {
+        [] => Some(RefFlaw::Missing),
+        [45, ..] => Some(RefFlaw::Dashed),
+        _ => None,
+    }
+}
+
+/// The folder of a release: its version, `-`, and the first 10 characters of its commit. Without a valid version there is none.
+pub fn release_id(version: &Option<Vec<u8>>, commit: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.release_id version.now commit.now }
+{
+    let Some(version) = version else {
+        return None;
+    };
+    if !is_version(version) {
+        return None;
+    }
+    let mut out = copy(version);
+    out.push(45);
+    out.extend_from_slice(&head(10, commit));
+    Some(out)
+}

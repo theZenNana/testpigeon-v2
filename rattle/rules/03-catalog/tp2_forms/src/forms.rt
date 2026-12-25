@@ -1,0 +1,244 @@
+//! The forms of the cases page: a move to another zone, a correction, a mark. A refused form changes nothing. Texts that people
+//! type arrive trimmed, as they are saved.
+
+use crate::{ACTIVE, ONE, STDIO, USELESS};
+use tp2_model::names::{is_eval, is_hash, same};
+use tp2_notes::text::is_filled;
+use tp2_plan::text::is_label;
+use tp2_queue::lists::are_known;
+
+/// Cases to move. Each field has all the values it was sent with.
+#[derive(Drop)]
+pub struct Move {
+    pub paths: Vec<Vec<u8>>,
+    /// The cases of the catalog.
+    pub known: Vec<Vec<u8>>,
+    pub zones: Vec<Vec<u8>>,
+    pub groups: Vec<Vec<u8>>,
+    pub resets: Vec<Vec<u8>>,
+}
+
+#[derive(Clone, Copy)]
+pub enum MoveAnswer {
+    /// To the zone and the group sent.
+    Place,
+    /// Back to the place the catalog gives them.
+    Reset,
+    UnknownCase,
+    SentTwice,
+    BadReset,
+    BadZone,
+    BadGroup,
+}
+
+/// Every case is an evaluation, so the page goes back to their tab.
+pub fn are_evaluations(paths: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.are_evaluations paths.now }
+{
+    for path in paths {
+        if !is_eval(path) {
+            return false;
+        }
+    }
+    true
+}
+
+/// A move needs the name of a zone. Its group may be missing or empty.
+fn check_target(zones: &[Vec<u8>], groups: &[Vec<u8>]) -> MoveAnswer
+    ensures { result ≡ specs.check_target zones.now groups.now }
+{
+    let has_zone = match zones {
+        [zone, ..] => is_label(zone),
+        [] => false,
+    };
+    let has_group = match groups {
+        [group, ..] => group.len() == 0 || is_label(group),
+        [] => true,
+    };
+    if !has_zone {
+        return MoveAnswer::BadZone;
+    }
+    if has_group { MoveAnswer::Place } else { MoveAnswer::BadGroup }
+}
+
+/// At least one case, all from the catalog; the zone, the group and the reset at most once each. A reset is `1` and needs
+/// nothing else.
+pub fn check_move(it: &Move) -> MoveAnswer
+    ensures { result ≡ specs.check_move it.now }
+{
+    if it.paths.len() == 0 || !are_known(&it.paths, &it.known) {
+        return MoveAnswer::UnknownCase;
+    }
+    if it.zones.len() > 1 || it.groups.len() > 1 || it.resets.len() > 1 {
+        return MoveAnswer::SentTwice;
+    }
+    match it.resets.as_slice() {
+        [reset, ..] => if same(reset, &ONE) { MoveAnswer::Reset } else { MoveAnswer::BadReset },
+        [] => check_target(&it.zones, &it.groups),
+    }
+}
+
+/// Who sends a correction.
+#[derive(Clone, Copy)]
+pub enum Sender {
+    /// The page of the console.
+    Page,
+    /// The MCP adapter, with a token of its own.
+    Adapter,
+    /// Any other client: refused before its form is read.
+    Stranger,
+}
+
+/// `client`: the header with which a program names itself. A browser sends none.
+pub fn sender_of(client: &Option<Vec<u8>>) -> Sender
+    ensures { result ≡ specs.sender_of client.now }
+{
+    match client {
+        Some(name) => if same(name, &STDIO) { Sender::Adapter } else { Sender::Stranger },
+        None => Sender::Page,
+    }
+}
+
+/// The case as the catalog has it now.
+#[derive(Drop)]
+pub struct Entry {
+    pub hash: Vec<u8>,
+    /// Its YAML has an error.
+    pub is_broken: bool,
+}
+
+/// A correction. A field is missing unless it was sent exactly once.
+#[derive(Drop)]
+pub struct Correction {
+    /// How many fields the form has, the token included.
+    pub count: u64,
+    pub has_path: bool,
+    pub hash: Option<Vec<u8>>,
+    pub author: Option<Vec<u8>>,
+    pub body: Option<Vec<u8>>,
+    pub entry: Option<Entry>,
+}
+
+#[derive(Clone, Copy)]
+pub enum CorrectionFlaw {
+    Fields,
+    UnknownCase,
+    Author,
+    Body,
+    /// The case changed since the page was read.
+    Stale,
+    Broken,
+}
+
+/// A correction of this case, for the version of the YAML that was read.
+fn check_version(it: &Correction, hash: &[u8], entry: &Entry) -> Option<CorrectionFlaw>
+    ensures { result ≡ specs.check_version it.now hash.now entry.now }
+{
+    if !is_filled(&it.author, 100) {
+        return Some(CorrectionFlaw::Author);
+    }
+    if !is_filled(&it.body, 1200) {
+        return Some(CorrectionFlaw::Body);
+    }
+    if !same(hash, &entry.hash) || !is_hash(hash) {
+        return Some(CorrectionFlaw::Stale);
+    }
+    if entry.is_broken { Some(CorrectionFlaw::Broken) } else { None }
+}
+
+/// Exactly the five fields, each once; a case of the catalog; an author of at most 100 units and a body of at most 1200; the
+/// version of the YAML that the catalog has now, and that YAML is valid.
+pub fn check_correction(it: &Correction) -> Option<CorrectionFlaw>
+    ensures { result ≡ specs.check_correction it.now }
+{
+    let Some(hash) = &it.hash else {
+        return Some(CorrectionFlaw::Fields);
+    };
+    if it.count != 5 || !it.has_path || it.author.is_none() || it.body.is_none() {
+        return Some(CorrectionFlaw::Fields);
+    }
+    match &it.entry {
+        Some(entry) => check_version(it, hash, entry),
+        None => Some(CorrectionFlaw::UnknownCase),
+    }
+}
+
+/// A case marked useless or active again, from its own row or from the page of one of its runs.
+#[derive(Drop)]
+pub struct Mark {
+    pub path: Option<Vec<u8>>,
+    /// The catalog has it.
+    pub is_known: bool,
+    pub status: Option<Vec<u8>>,
+    /// How many runs the form names.
+    pub runs: u64,
+    pub run: Option<Vec<u8>>,
+    /// The case of that run, missing when the run is.
+    pub run_path: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Copy)]
+pub enum MarkAnswer {
+    Refused,
+    Useless,
+    Active,
+}
+
+/// The form names no run, or one run of this case.
+fn is_run_of(it: &Mark, path: &[u8]) -> bool
+    ensures { result ≡ specs.is_run_of it.now path.now }
+{
+    let has_id = match &it.run {
+        Some(id) => id.len() > 0,
+        None => false,
+    };
+    let is_same = match &it.run_path {
+        Some(run_path) => same(run_path, path),
+        None => false,
+    };
+    it.runs == 0 || (has_id && is_same)
+}
+
+fn state_of(status: &[u8]) -> MarkAnswer
+    ensures { result ≡ specs.state_of status.now }
+{
+    if same(status, &USELESS) {
+        return MarkAnswer::Useless;
+    }
+    if same(status, &ACTIVE) { MarkAnswer::Active } else { MarkAnswer::Refused }
+}
+
+/// A known case, one of the two states and, if a run is named, one run of that case.
+pub fn check_mark(it: &Mark) -> MarkAnswer
+    ensures { result ≡ specs.check_mark it.now }
+{
+    let Some(path) = &it.path else {
+        return MarkAnswer::Refused;
+    };
+    let Some(status) = &it.status else {
+        return MarkAnswer::Refused;
+    };
+    if path.len() > 0 && it.is_known && is_run_of(it, path) { state_of(status) } else { MarkAnswer::Refused }
+}
+
+/// The page to go back to.
+#[derive(Clone, Copy)]
+pub enum Back {
+    Run,
+    /// The useless cases, where the case was until now.
+    Useless,
+    Cases,
+}
+
+/// From the page of a run, back to it. Otherwise to the list the case was in.
+pub fn back_from(it: &Mark) -> Back
+    ensures { result ≡ specs.back_from it.now }
+{
+    if it.runs > 0 {
+        return Back::Run;
+    }
+    match check_mark(it) {
+        MarkAnswer::Active => Back::Useless,
+        _ => Back::Cases,
+    }
+}

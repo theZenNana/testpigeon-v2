@@ -1,0 +1,85 @@
+//! The operations of the configuration and of the stable install.
+
+use crate::releases::{maybe_text, put_place};
+use tp2_paths::install::{RefFlaw, check_ref, read_options, release_id};
+use tp2_paths::site::{Site, is_site};
+use tp2_wire::{maybe_word, put_bool, put_u8, word, words};
+
+ghost { use Rattle.tp2_wire.specs as wire };
+
+fn site<'a>(bytes: &'a [u8]) -> Option<(Site, &'a [u8])>
+    ensures { wire.val result ≡ specs.site bytes.now }
+{
+    let (test_url, rest) = word(bytes)?;
+    let (origin, rest) = word(rest)?;
+    let (console_host, rest) = word(rest)?;
+    let (report_host, rest) = word(rest)?;
+    let (lan_ip, rest) = word(rest)?;
+    let (protocol, rest) = word(rest)?;
+    let (username, rest) = word(rest)?;
+    let (password, rest) = word(rest)?;
+    let (search, rest) = word(rest)?;
+    let (fragment, rest) = word(rest)?;
+    let (image, rest) = word(rest)?;
+    let site = Site {
+        test_url, origin, console_host, report_host, lan_ip, protocol, username, password, search, fragment, image,
+    };
+    Some((site, rest))
+}
+
+/// 39: the addresses of an installation can be used.
+pub fn about_site<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_site bytes.now }
+{
+    let (site, rest) = site(bytes)?;
+    let mut out = Vec::new();
+    put_bool(&mut out, is_site(&site));
+    Some((out, rest))
+}
+
+/// 43: the places of the values of `--ref` and `--prefix` among the arguments, or a refusal.
+pub fn about_options<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_options bytes.now }
+{
+    let (args, rest) = words(bytes)?;
+    let mut out = Vec::new();
+    match read_options(&args) {
+        Some(options) => {
+            put_bool(&mut out, true);
+            put_place(&mut out, options.reference);
+            put_place(&mut out, options.prefix);
+        }
+        None => put_bool(&mut out, false),
+    }
+    Some((out, rest))
+}
+
+fn ref_code(flaw: Option<RefFlaw>) -> u8
+    ensures { result ≡ specs.ref_code flaw }
+{
+    match flaw {
+        None => 0,
+        Some(RefFlaw::Missing) => 1,
+        Some(RefFlaw::Dashed) => 2,
+    }
+}
+
+/// 44: why git does not get this name; 0 when it does.
+pub fn about_ref<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_ref bytes.now }
+{
+    let (name, rest) = word(bytes)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, ref_code(check_ref(&name)));
+    Some((out, rest))
+}
+
+/// 45: the folder of a release, missing when the version cannot name one.
+pub fn about_release_id<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_release_id bytes.now }
+{
+    let (version, rest) = maybe_word(bytes)?;
+    let (commit, rest) = word(rest)?;
+    let out = maybe_text(release_id(&version, &commit))?;
+    Some((out, rest))
+}

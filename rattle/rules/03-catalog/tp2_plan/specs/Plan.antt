@@ -1,0 +1,72 @@
+-- Which cases run as Playwright, without a model.
+
+from Rattle.tp2_model.specs use is_hash, is_root_case, is_some, same
+from Rattle.tp2_notes.specs use is_blank
+from Rattle.tp2_plan.specs.Variables use are_resolvable
+from Rattle.tp2_plan.specs.Words use AFTER_ALL, BEFORE_ALL, CASES, GOTO_URL, JAVASCRIPT, NAME, STEPS, TAGS, TIMEOUT
+from Rattle.tp2_plan.types use
+    Fields, Hash, Path, Script, Url, plan-Form, plan-Options, plan-Plan, plan-SpecFlaw, plan-Step
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, ltb, not, true, ℕ, ℤ, ◌&&◌, ◌∷◌, ◌||◌
+from RattleIntegers.Integer use ltb_ℤ, pos
+
+abbrev pub are_plan_keys : List (List ℕ) → Bool
+are_plan_keys [] = true
+are_plan_keys (key ∷ rest) = (same key BEFORE_ALL || same key CASES || same key AFTER_ALL) && are_plan_keys rest
+
+abbrev pub are_case_keys : List (List ℕ) → Bool
+are_case_keys [] = true
+are_case_keys (key ∷ rest) = (same key NAME || same key TAGS || same key STEPS) && are_case_keys rest
+
+abbrev pub is_named : Option (List ℕ) → Bool
+is_named None = false
+is_named (Some name) = not (is_blank name)
+
+abbrev pub is_exactly : (count : ℕ) → Option ℕ → Bool
+is_exactly _ None = false
+is_exactly count (Some it) = eqb it count
+
+abbrev pub is_above : (count : ℕ) → Option ℕ → Bool
+is_above _ None = false
+is_above count (Some it) = ltb count it
+
+abbrev pub is_case : plan-Plan → Bool
+is_case it =
+    it.is_case_map && are_case_keys it.case_keys && is_named it.name && is_exactly 0 it.odd_tags && is_above 0 it.steps
+
+abbrev pub is_plan : plan-Plan → Bool
+is_plan it =
+    is_root_case it.path && it.is_map && are_plan_keys it.keys && is_some it.before && is_some it.after
+      && is_exactly 1 it.cases && is_case it && are_resolvable it.texts
+
+abbrev pub are_timeouts : List (List ℕ) → Bool
+are_timeouts [] = true
+are_timeouts (key ∷ rest) = same key TIMEOUT && are_timeouts rest
+
+abbrev pub is_positive : Option ℤ → Bool
+is_positive None = false
+is_positive (Some sign) = ltb_ℤ (pos 0) sign
+
+abbrev pub are_options : plan-Options → Bool
+are_options it = it.is_map && are_timeouts it.keys && is_positive it.sign
+
+abbrev pub are_allowed : Option plan-Options → Bool
+are_allowed None = true
+are_allowed (Some options) = are_options options
+
+abbrev pub short_form : (node : List ℕ) → Option plan-Form
+short_form node = cond (same node JAVASCRIPT) (Some Script) (cond (same node GOTO_URL) (Some Url) None)
+
+abbrev pub form_with : plan-Step → (nodes : List (List ℕ)) → Option plan-Form
+form_with _ [] = None
+form_with it (node ∷ []) =
+    cond it.is_map
+      (cond it.is_text (short_form node) (cond (it.has_fields && are_allowed it.options) (Some Fields) None))
+      None
+form_with _ (_ ∷ _ ∷ _) = None
+
+abbrev pub form_of : plan-Step → Option plan-Form
+form_of it = form_with it it.nodes
+
+abbrev pub check_spec : (path hash : List ℕ) → Option plan-SpecFlaw
+check_spec path hash = cond (is_root_case path) (cond (is_hash hash) None (Some Hash)) (Some Path)

@@ -1,0 +1,33 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.tp2_catalog_wire.crate.given use answer-handle_batch-given, read-namings-given, read-rules-given, read-zones-given
+use Rattle.tp2_catalog_wire.specs as specs
+use Rattle.tp2_wire.specs as wire
+
+-- What is left to read gives the same answer as the whole list.
+abbrev pub read-rules {𝓁} : read-rules-given {𝓁, _}
+read-rules = record {
+  loop-left = λ now. wire.items specs.rule now.left now.rest.now now.done ≡ wire.list specs.rule now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub read-namings {𝓁} : read-namings-given {𝓁, _}
+read-namings = record {
+  loop-left = λ now. wire.items specs.naming now.left now.rest.now now.done ≡ wire.list specs.naming now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub read-zones {𝓁} : read-zones-given {𝓁, _}
+read-zones = record {
+  loop-left = λ now. wire.items specs.zone now.left now.rest.now now.done ≡ wire.list specs.zone now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}
+
+-- What is written, followed by what is left to write, is the whole answer.
+abbrev pub answer-handle_batch {𝓁} : answer-handle_batch-given {𝓁, _}
+answer-handle_batch = record {
+  records = λ now. specs.batch now.op now.left now.rest.now now.out ≡ specs.handle_batch now.args.op now.args.payload.now;
+  records-measure = λ now. now.left;
+}

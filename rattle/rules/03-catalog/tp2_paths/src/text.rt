@@ -1,0 +1,180 @@
+//! The character sets of the grammars, and the two ways to cut a text: after a known start and at a mark.
+
+/// The sets of characters that names are made of.
+#[derive(Clone, Copy)]
+pub enum Class {
+    /// `0-9`
+    Digit,
+    /// `0-9 a-f`
+    Hex,
+    /// `a-z -`
+    Area,
+    /// `a-z 0-9 -`
+    Slug,
+    /// `a-z 0-9 . -`
+    Host,
+    /// `A-Z a-z 0-9 .`
+    Suffix,
+    /// `A-Z a-z 0-9 _ -`
+    Word,
+    /// `A-Z a-z 0-9 _ - .`
+    Name,
+    /// `A-Z a-z 0-9 . _ : / -`
+    Image,
+    /// Anything but `/`.
+    Part,
+}
+
+pub fn belongs(class: Class, byte: u8) -> bool
+    ensures { result ≡ specs.belongs class byte }
+{
+    let digit = byte >= 48 && byte <= 57;
+    let small = byte >= 97 && byte <= 122;
+    let letter = small || (byte >= 65 && byte <= 90);
+    match class {
+        Class::Digit => digit,
+        Class::Hex => digit || (byte >= 97 && byte <= 102),
+        Class::Area => small || byte == 45,
+        Class::Slug => small || digit || byte == 45,
+        Class::Host => small || digit || byte == 45 || byte == 46,
+        Class::Suffix => letter || digit || byte == 46,
+        Class::Word => letter || digit || byte == 45 || byte == 95,
+        Class::Name => letter || digit || byte == 45 || byte == 95 || byte == 46,
+        Class::Image => letter || digit || byte == 45 || byte == 95 || (byte >= 46 && byte <= 47) || byte == 58,
+        Class::Part => byte != 47,
+    }
+}
+
+/// Every byte is in the set. An empty text passes.
+fn all(class: Class, text: &[u8]) -> bool
+    ensures { result ≡ specs.all class text.now }
+{
+    for byte in text {
+        if !belongs(class, *byte) {
+            return false;
+        }
+    }
+    true
+}
+
+/// At least one byte, and all of them in the set.
+pub fn word(class: Class, text: &[u8]) -> bool
+    ensures { result ≡ specs.word class text.now }
+{
+    text.len() > 0 && all(class, text)
+}
+
+/// The first byte is in the set.
+pub fn starts(class: Class, text: &[u8]) -> bool
+    ensures { result ≡ specs.starts class text.now }
+{
+    match text {
+        [first, ..] => belongs(class, *first),
+        [] => false,
+    }
+}
+
+/// What follows this start, or nothing when the text starts otherwise.
+pub fn after<'a>(start: &[u8], text: &'a [u8]) -> Option<&'a [u8]>
+    ensures { specs.seen result ≡ specs.after start.now text.now }
+{
+    let mut left = start;
+    let mut rest = text;
+    while let [first, others @ ..] = left {
+        let [byte, next @ ..] = rest else {
+            return None;
+        };
+        if *first != *byte {
+            return None;
+        }
+        left = others;
+        rest = next;
+    }
+    Some(rest)
+}
+
+/// The text ends with these bytes.
+pub fn ends(end: &[u8], text: &[u8]) -> bool
+    ensures { result ≡ specs.ends end.now text.now }
+{
+    if text.len() < end.len() {
+        return false;
+    }
+    let (_, last) = text.split_at(text.len() - end.len());
+    last == end
+}
+
+/// The place of the first byte like this one.
+fn first_at(mark: u8, text: &[u8]) -> Option<usize>
+    ensures { result ≡ specs.first_at mark text.now }
+{
+    let mut at = 0;
+    for byte in text {
+        if *byte == mark {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The place of the last byte like this one.
+fn last_at(mark: u8, text: &[u8]) -> Option<usize>
+    ensures { result ≡ specs.last_at mark text.now }
+{
+    let mut at = 0;
+    let mut found = None;
+    for byte in text {
+        if *byte == mark {
+            found = Some(at);
+        }
+        at += 1;
+    }
+    found
+}
+
+/// What stands before this place and what stands after it, without the byte at the place itself.
+fn around<'a>(at: usize, text: &'a [u8]) -> Option<(&'a [u8], &'a [u8])>
+    ensures { specs.pair result ≡ specs.around at text.now }
+{
+    let (left, rest) = text.split_at_checked(at)?;
+    match rest {
+        [_, right @ ..] => Some((left, right)),
+        [] => None,
+    }
+}
+
+/// The text around its first mark, or nothing without one.
+pub fn cut<'a>(mark: u8, text: &'a [u8]) -> Option<(&'a [u8], &'a [u8])>
+    ensures { specs.pair result ≡ specs.cut mark text.now }
+{
+    around(first_at(mark, text)?, text)
+}
+
+/// The text around its last mark, or nothing without one.
+pub fn cut_last<'a>(mark: u8, text: &'a [u8]) -> Option<(&'a [u8], &'a [u8])>
+    ensures { specs.pair result ≡ specs.cut_last mark text.now }
+{
+    around(last_at(mark, text)?, text)
+}
+
+/// The first bytes of a text, at most this many.
+pub fn head(most: usize, text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.head most text.now }
+{
+    let mut out = Vec::new();
+    match text.split_at_checked(most) {
+        Some((start, _)) => out.extend_from_slice(start),
+        None => out.extend_from_slice(text),
+    }
+    out
+}
+
+/// The same bytes in a text of their own.
+pub fn copy(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.copy text.now }
+{
+    let mut out = Vec::new();
+    out.extend_from_slice(text);
+    out
+}

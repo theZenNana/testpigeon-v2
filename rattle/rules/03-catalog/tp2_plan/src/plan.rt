@@ -1,0 +1,188 @@
+//! Which cases run as Playwright, without a model. TypeScript reads the YAML and says what it found. A case with anything the
+//! Playwright runner would not do as written is refused whole.
+
+use crate::variables::are_resolvable;
+use crate::{AFTER_ALL, BEFORE_ALL, CASES, GOTO_URL, JAVASCRIPT, NAME, STEPS, TAGS, TIMEOUT};
+use tp2_model::names::{is_hash, is_root_case, same};
+use tp2_notes::text::is_blank;
+
+/// The outline of a YAML file. A count is missing when the value is no list; a list left out of the file counts 0.
+#[derive(Drop)]
+pub struct Plan {
+    pub path: Vec<u8>,
+    pub is_map: bool,
+    pub keys: Vec<Vec<u8>>,
+    /// Every text in the file, keys included.
+    pub texts: Vec<Vec<u8>>,
+    pub before: Option<u64>,
+    pub cases: Option<u64>,
+    pub after: Option<u64>,
+    /// The first case.
+    pub is_case_map: bool,
+    pub case_keys: Vec<Vec<u8>>,
+    pub name: Option<Vec<u8>>,
+    /// The tags that are no texts.
+    pub odd_tags: Option<u64>,
+    pub steps: Option<u64>,
+}
+
+/// The file has only a setup, its cases and an ending.
+fn are_plan_keys(keys: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.are_plan_keys keys.now }
+{
+    for key in keys {
+        if !(same(key, &BEFORE_ALL) || same(key, &CASES) || same(key, &AFTER_ALL)) {
+            return false;
+        }
+    }
+    true
+}
+
+/// A case has only a name, tags and steps, so one that is skipped or repeated never passes for a plain one.
+fn are_case_keys(keys: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.are_case_keys keys.now }
+{
+    for key in keys {
+        if !(same(key, &NAME) || same(key, &TAGS) || same(key, &STEPS)) {
+            return false;
+        }
+    }
+    true
+}
+
+/// The one case of the file: a name that is not blank, tags that are all texts, at least one step.
+fn is_case(it: &Plan) -> bool
+    ensures { result ≡ specs.is_case it.now }
+{
+    let is_named = match &it.name {
+        Some(name) => !is_blank(name),
+        None => false,
+    };
+    let are_texts = match it.odd_tags {
+        Some(odd) => odd == 0,
+        None => false,
+    };
+    let has_steps = match it.steps {
+        Some(steps) => steps > 0,
+        None => false,
+    };
+    it.is_case_map && are_case_keys(&it.case_keys) && is_named && are_texts && has_steps
+}
+
+/// A root case with one case inside, known keys and only the two known variables.
+pub fn is_plan(it: &Plan) -> bool
+    ensures { result ≡ specs.is_plan it.now }
+{
+    let is_one = match it.cases {
+        Some(cases) => cases == 1,
+        None => false,
+    };
+    is_root_case(&it.path)
+        && it.is_map
+        && are_plan_keys(&it.keys)
+        && it.before.is_some()
+        && it.after.is_some()
+        && is_one
+        && is_case(it)
+        && are_resolvable(&it.texts)
+}
+
+/// The `$` of a step.
+#[derive(Drop)]
+pub struct Options {
+    pub is_map: bool,
+    pub keys: Vec<Vec<u8>>,
+    /// The sign of the timeout, missing when it is no whole number.
+    pub sign: Option<i64>,
+}
+
+#[derive(Drop)]
+pub struct Step {
+    pub is_map: bool,
+    /// The nodes it names.
+    pub nodes: Vec<Vec<u8>>,
+    /// What the node is given: a text, a map, or anything else.
+    pub is_text: bool,
+    pub has_fields: bool,
+    pub options: Option<Options>,
+}
+
+/// How the input of a step is written.
+#[derive(Clone, Copy)]
+pub enum Form {
+    /// The text is the script of `javascript`.
+    Script,
+    /// The text is the address of `gotoUrl`.
+    Url,
+    /// A map of fields, `$` left out.
+    Fields,
+}
+
+fn are_timeouts(keys: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.are_timeouts keys.now }
+{
+    for key in keys {
+        if !same(key, &TIMEOUT) {
+            return false;
+        }
+    }
+    true
+}
+
+/// The only option of a step is a timeout, a whole number above 0. The runner drops it: its own limit is for the whole case.
+fn are_options(it: &Options) -> bool
+    ensures { result ≡ specs.are_options it.now }
+{
+    let is_positive = match it.sign {
+        Some(sign) => sign > 0,
+        None => false,
+    };
+    it.is_map && are_timeouts(&it.keys) && is_positive
+}
+
+/// Only `javascript` and `gotoUrl` take a plain text.
+fn short_form(node: &[u8]) -> Option<Form>
+    ensures { result ≡ specs.short_form node.now }
+{
+    if same(node, &JAVASCRIPT) {
+        return Some(Form::Script);
+    }
+    if same(node, &GOTO_URL) { Some(Form::Url) } else { None }
+}
+
+/// A step names exactly one node and gives it a map, or a text where the node has a short form. The node's own schema is
+/// checked after.
+pub fn form_of(it: &Step) -> Option<Form>
+    ensures { result ≡ specs.form_of it.now }
+{
+    let [node] = it.nodes.as_slice() else {
+        return None;
+    };
+    if !it.is_map {
+        return None;
+    }
+    if it.is_text {
+        return short_form(node);
+    }
+    let are_allowed = match &it.options {
+        Some(options) => are_options(options),
+        None => true,
+    };
+    if it.has_fields && are_allowed { Some(Form::Fields) } else { None }
+}
+
+#[derive(Clone, Copy)]
+pub enum SpecFlaw {
+    Path,
+    Hash,
+}
+
+/// A spec file is written only for a root case at one version of its YAML. Both texts go into the file.
+pub fn check_spec(path: &[u8], hash: &[u8]) -> Option<SpecFlaw>
+    ensures { result ≡ specs.check_spec path.now hash.now }
+{
+    if !is_root_case(path) {
+        return Some(SpecFlaw::Path);
+    }
+    if is_hash(hash) { None } else { Some(SpecFlaw::Hash) }
+}

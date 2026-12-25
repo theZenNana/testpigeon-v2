@@ -5,18 +5,21 @@ use tp2_wire::{put_u8, put_u64, unwrap_frame};
 pub const MAX_FRAME: usize = 8 * 1024 * 1024;
 const PING: u8 = 0;
 
-/// The operations of the qualification and those of the queue.
+/// The operations of the qualification, those of the queue and those of the catalog.
 #[total]
 fn is_op(op: u8) -> bool
     ensures { result ≡ specs.is_op op }
 {
-    tp2_qualify_wire::is_op(op) || tp2_queue_wire::is_op(op)
+    tp2_qualify_wire::is_op(op) || tp2_queue_wire::is_op(op) || tp2_catalog_wire::is_op(op)
 }
 
 #[total]
 fn handle_batch(op: u8, payload: &[u8]) -> Option<Vec<u8>>
     ensures { result ≡ specs.handle_batch op payload.now }
 {
+    if tp2_catalog_wire::is_op(op) {
+        return tp2_catalog_wire::handle_batch(op, payload);
+    }
     if tp2_queue_wire::is_op(op) { tp2_queue_wire::handle_batch(op, payload) } else { tp2_qualify_wire::handle_batch(op, payload) }
 }
 

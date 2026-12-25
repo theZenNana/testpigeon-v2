@@ -1,0 +1,20 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "tp2_plan",
+    proved = True,
+    deps = [
+        "//rules/01-calificare/tp2_model",
+        "//rules/02-queue/tp2_notes",
+        "//rules/02-queue/tp2_queue",
+        "//rules/03-catalog/tp2_paths",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "tp2_plan_test",
+    size = "small",
+    crate = ":tp2_plan",
+    proved = True,
+)

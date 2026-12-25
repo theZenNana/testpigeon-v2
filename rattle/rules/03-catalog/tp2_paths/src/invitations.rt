@@ -1,0 +1,94 @@
+//! The local scenarios: eight virtual cases of one fixed test harness, each with one path and no other name.
+
+use crate::{ADMIN, AUTO, CLIENT, COLD, MULTIPLE, READER, REFUSED, SHARED};
+use tp2_model::names::same;
+
+/// What a scenario plays.
+#[derive(Clone, Copy)]
+pub enum Mode {
+    Shared,
+    Auto,
+    Multiple,
+    Cold,
+    Refused,
+    Client,
+    Admin,
+    Reader,
+}
+
+/// Which local program a scenario opens. It names the test files and the workers whose sources give its version.
+#[derive(Clone, Copy)]
+pub enum Front {
+    /// The rooms of the portal.
+    Portal,
+    /// The pages of the administrators.
+    Staff,
+    /// The gate of the clients.
+    Client,
+}
+
+/// The group a scenario is listed in.
+#[derive(Clone, Copy)]
+pub enum Group {
+    Invitations,
+    Access,
+    Clients,
+    Roles,
+}
+
+/// The scenario with this path. Any other path under `cases/local/` is unknown.
+pub fn mode_of(path: &[u8]) -> Option<Mode>
+    ensures { result ≡ specs.mode_of path.now }
+{
+    if same(path, &SHARED) {
+        return Some(Mode::Shared);
+    }
+    if same(path, &AUTO) {
+        return Some(Mode::Auto);
+    }
+    if same(path, &MULTIPLE) {
+        return Some(Mode::Multiple);
+    }
+    if same(path, &COLD) {
+        return Some(Mode::Cold);
+    }
+    if same(path, &REFUSED) {
+        return Some(Mode::Refused);
+    }
+    if same(path, &CLIENT) {
+        return Some(Mode::Client);
+    }
+    if same(path, &ADMIN) {
+        return Some(Mode::Admin);
+    }
+    if same(path, &READER) { Some(Mode::Reader) } else { None }
+}
+
+/// The administrator and the reader open the staff pages, the client its own gate, everyone else the portal.
+pub fn front_of(mode: Mode) -> Front
+    ensures { result ≡ specs.front_of mode }
+{
+    match mode {
+        Mode::Admin | Mode::Reader => Front::Staff,
+        Mode::Client => Front::Client,
+        _ => Front::Portal,
+    }
+}
+
+/// A scenario outside the portal starts its own pages and needs no web build.
+pub fn is_standalone(front: Front) -> bool
+    ensures { result ≡ specs.is_standalone front }
+{
+    !matches!(front, Front::Portal)
+}
+
+pub fn group_of(mode: Mode) -> Group
+    ensures { result ≡ specs.group_of mode }
+{
+    match mode {
+        Mode::Admin | Mode::Reader => Group::Roles,
+        Mode::Client => Group::Clients,
+        Mode::Refused => Group::Access,
+        _ => Group::Invitations,
+    }
+}

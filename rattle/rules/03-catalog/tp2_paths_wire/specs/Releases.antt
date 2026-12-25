@@ -1,0 +1,31 @@
+-- The answer of each operation of the releases a run tested.
+
+from Rattle.tp2_paths.specs use head_at, release, short
+from Rattle.tp2_paths.types use releases-Release
+from Rattle.tp2_wire.specs use enc_bool, enc_u64, get_i64, list, maybe, sized, then, word
+from RattleGenerated.Prelude use List, None, Option, Some, false, true, ℕ, ◌++◌
+
+abbrev pub maybe_text : Option (List ℕ) → Option (List ℕ)
+maybe_text None = Some (enc_bool false)
+maybe_text (Some text) = then (sized text) λ cell. Some (enc_bool true ++ cell)
+
+abbrev pub about_commit : List ℕ → Option (List ℕ × List ℕ)
+about_commit bytes = then (word bytes) λ commit. then (maybe_text (short commit.0)) λ out. Some (out, commit.1)
+
+abbrev pub release_bytes : Option releases-Release → Option (List ℕ)
+release_bytes None = Some (enc_bool false)
+release_bytes (Some it) =
+    then (sized it.tag) λ tag.
+      then (sized it.count) λ count.
+        then (sized it.commit) λ commit. Some (enc_bool true ++ enc_bool it.is_exact ++ tag ++ count ++ commit)
+
+abbrev pub about_label : List ℕ → Option (List ℕ × List ℕ)
+about_label bytes = then (word bytes) λ text. then (release_bytes (release text.0)) λ out. Some (out, text.1)
+
+abbrev pub place_bytes : Option ℕ → List ℕ
+place_bytes None = enc_bool false
+place_bytes (Some at) = enc_bool true ++ enc_u64 at
+
+abbrev pub about_head : List ℕ → Option (List ℕ × List ℕ)
+about_head bytes =
+    then (list get_i64 bytes) λ entries. then (maybe get_i64 entries.1) λ second. Some (place_bytes (head_at entries.0 second.0), second.1)

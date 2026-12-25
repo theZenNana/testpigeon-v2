@@ -1,0 +1,57 @@
+-- The addresses of one installation.
+
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_paths.specs.Text use after, cut, starts, word
+from Rattle.tp2_paths.specs.Words use HTTP, HTTPS, HTTPS_URL
+from Rattle.tp2_paths.types use Digit, Host, Image, Suffix, site-Site
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], eqb, false, leb, length, ltb, not, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+-- 58 is `:`.
+abbrev pub is_host_and_port : List ℕ → Bool
+is_host_and_port text = elim (cut 58 text) [ None ↦ word Host text | Some it ↦ word Host it.0 && word Digit it.1 ]
+
+abbrev pub is_https : List ℕ → Bool
+is_https url = elim (after HTTPS_URL url) [ None ↦ false | Some rest ↦ is_host_and_port rest ]
+
+-- 48 is `0`, 49 `1`, 50 `2` and 53 `5`.
+abbrev pub is_byte_number : List ℕ → Bool
+is_byte_number [] = false
+is_byte_number (_ ∷ []) = true
+is_byte_number (a ∷ _ ∷ []) = not (eqb a 48)
+is_byte_number (a ∷ b ∷ c ∷ []) = eqb a 49 || (eqb a 50 && (ltb b 53 || (eqb b 53 && leb c 53)))
+is_byte_number (_ ∷ _ ∷ _ ∷ _ ∷ _) = false
+
+abbrev pub is_octet : List ℕ → Bool
+is_octet text = word Digit text && is_byte_number text
+
+-- 46 is `.`.
+abbrev pub are_two : List ℕ → Bool
+are_two text = elim (cut 46 text) [ None ↦ false | Some it ↦ is_octet it.0 && is_octet it.1 ]
+
+abbrev pub are_three : List ℕ → Bool
+are_three text = elim (cut 46 text) [ None ↦ false | Some it ↦ is_octet it.0 && are_two it.1 ]
+
+abbrev pub is_ipv4 : List ℕ → Bool
+is_ipv4 text = elim (cut 46 text) [ None ↦ false | Some it ↦ is_octet it.0 && are_three it.1 ]
+
+abbrev pub is_empty : List ℕ → Bool
+is_empty text = eqb (length text) 0
+
+abbrev pub is_gateway : site-Site → Bool
+is_gateway it =
+    (same it.protocol HTTP || same it.protocol HTTPS)
+      && is_empty it.username && is_empty it.password && is_empty it.search && is_empty it.fragment
+
+abbrev pub is_dotted : List ℕ → Bool
+is_dotted [] = false
+is_dotted (first ∷ _) = eqb first 46
+
+abbrev pub is_image : List ℕ → Bool
+is_image image = starts Suffix image && not (is_dotted image) && word Image image
+
+abbrev pub is_site : site-Site → Bool
+is_site it =
+    is_https it.test_url && same it.origin it.test_url
+      && word Host it.console_host && word Host it.report_host && not (same it.console_host it.report_host)
+      && is_ipv4 it.lan_ip && is_gateway it && is_image it.image

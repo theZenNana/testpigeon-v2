@@ -1,0 +1,67 @@
+//! The release a run tested: its commit, and the name git gives to that commit.
+
+use crate::identifiers::is_commit;
+use crate::text::{Class, copy, cut_last, head, word};
+
+/// The start of a commit that the page shows, 10 characters, or nothing when the text is no commit. Git gets only such a text.
+pub fn short(commit: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.short commit.now }
+{
+    if is_commit(commit) { Some(head(10, commit)) } else { None }
+}
+
+/// The place in the reflog, newest first, of the commit the checkout was on at this second: the first entry not after it.
+pub fn head_at(entries: &[i64], second: Option<i64>) -> Option<usize>
+    ensures { result ≡ specs.head_at entries.now second }
+{
+    let limit = second?;
+    let mut at = 0;
+    for entry in entries {
+        if *entry <= limit {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// `v0.34.0-52-g7c723e59`: 52 commits after the tag `v0.34.0`, at the commit `7c723e59`.
+#[derive(Drop)]
+pub struct Release {
+    pub tag: Vec<u8>,
+    pub count: Vec<u8>,
+    pub commit: Vec<u8>,
+    /// The commit is the tagged one: its count is `0`.
+    pub is_exact: bool,
+}
+
+/// No line ends inside: no `\n`, `\r`, U+2028 or U+2029.
+fn is_line(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_line text.now }
+{
+    let mut rest = text;
+    while let [byte, next @ ..] = rest {
+        if *byte == 10 || *byte == 13 || (*byte == 226 && matches!(next, [128, 168 | 169, ..])) {
+            return false;
+        }
+        rest = next;
+    }
+    true
+}
+
+/// The parts of a name given by `git describe --long`. A tag may hold `-` itself, so the text is cut from its end. Any other text
+/// is a plain commit.
+pub fn release(text: &[u8]) -> Option<Release>
+    ensures { result ≡ specs.release text.now }
+{
+    let (named, last) = cut_last(45, text)?;
+    let (tag, count) = cut_last(45, named)?;
+    let [103, commit @ ..] = last else {
+        return None;
+    };
+    if tag.len() == 0 || !is_line(tag) || !word(Class::Digit, count) || !word(Class::Hex, commit) {
+        return None;
+    }
+    let is_exact = matches!(count, [48]);
+    Some(Release { tag: copy(tag), count: copy(count), commit: copy(commit), is_exact })
+}

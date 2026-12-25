@@ -1,0 +1,13 @@
+# expect: releases-head_at.*has goals
+# A run started on the commit that was HEAD at its second. The mutation wants an older one.
+--- a/rules/03-catalog/tp2_paths/src/releases.rt
++++ b/rules/03-catalog/tp2_paths/src/releases.rt
+@@ -17,7 +17,7 @@
+     let limit = second?;
+     let mut at = 0;
+     for entry in entries {
+-        if *entry <= limit {
++        if *entry < limit {
+             return Some(at);
+         }
+         at += 1;

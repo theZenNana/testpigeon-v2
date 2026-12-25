@@ -1,0 +1,15 @@
+# expect: plans-form_code.*has goals
+# A script and an address have codes of their own. The mutation swaps them, and an address runs as a script.
+--- a/rules/03-catalog/tp2_catalog_wire/src/plans.rt
++++ b/rules/03-catalog/tp2_catalog_wire/src/plans.rt
+@@ -23,8 +23,8 @@
+ {
+     match form {
+         None => 0,
+-        Some(Form::Script) => 1,
+-        Some(Form::Url) => 2,
++        Some(Form::Script) => 2,
++        Some(Form::Url) => 1,
+         Some(Form::Fields) => 3,
+     }
+ }

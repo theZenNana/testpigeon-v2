@@ -1,0 +1,15 @@
+# expect: invitations-front_of.*has goals
+# The reader opens the pages of the administrators. The mutation sends it to the gate of the clients.
+--- a/rules/03-catalog/tp2_paths/src/invitations.rt
++++ b/rules/03-catalog/tp2_paths/src/invitations.rt
+@@ -69,8 +69,8 @@
+     ensures { result ≡ specs.front_of mode }
+ {
+     match mode {
+-        Mode::Admin | Mode::Reader => Front::Staff,
+-        Mode::Client => Front::Client,
++        Mode::Admin => Front::Staff,
++        Mode::Client | Mode::Reader => Front::Client,
+         _ => Front::Portal,
+     }
+ }

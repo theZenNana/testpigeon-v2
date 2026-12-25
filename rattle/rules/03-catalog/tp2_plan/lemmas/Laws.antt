@@ -1,0 +1,42 @@
+-- What the rules of the catalog guarantee together, beyond each function on its own.
+
+from Rattle.tp2_model.specs.Names use same_itself
+from Rattle.tp2_plan.specs.Order use compare_groups, compare_zones
+from Rattle.tp2_plan.specs.Placement use fixed_zone, in_place, placement
+from Rattle.tp2_plan.specs.Plan use check_spec, form_of
+from Rattle.tp2_plan.specs.Recording use check_end
+from Rattle.tp2_plan.specs.Words use ARCHIVE
+from Rattle.tp2_plan.types use
+    Equal, Path, Steps, placement-Case, placement-Pack, placement-Place, plan-Step
+from Rattle.tp2_model.specs use is_e2e, is_root_case
+from RattleGenerated.Prelude use List, None, Option, Some, [], false, length, ltb, true, ℕ, ◌≡◌, ◌∷◌
+from std.Path use refl
+
+-- A case that a person moved stays there: neither its path, its tags nor the pack has a say.
+pub moved_stays :
+    (case : placement-Case) → (pack : placement-Pack) → (place : placement-Place) → case.moved ≡ Some place
+    → ltb 0 (length place.zone) ≡ true → placement case pack ≡ in_place place.zone place.group
+moved_stays case pack place moved named = grind
+
+-- Every old end-to-end case is in the archive, whatever its tags say.
+pub e2e_is_archived : (case : placement-Case) → is_e2e case.path ≡ true → fixed_zone case ≡ Some ARCHIVE
+e2e_is_archived case is = grind
+
+-- A zone and a group stand beside themselves, so the sort never moves equal ones.
+pub zone_equals_itself : (zone : List ℕ) → (listed : List (List ℕ)) → compare_zones zone zone listed ≡ Equal
+zone_equals_itself zone listed = grind
+
+pub group_equals_itself : (group : List ℕ) → (listed : List (List ℕ)) → compare_groups group group listed ≡ Equal
+group_equals_itself group listed = grind
+
+-- A step that names no node, or two, never runs.
+pub no_node_is_refused : (it : plan-Step) → it.nodes ≡ [] → form_of it ≡ None
+no_node_is_refused it none = grind
+
+-- No spec file is written for a case outside the root folder, whatever its hash.
+pub nested_has_no_spec : (path hash : List ℕ) → is_root_case path ≡ false → check_spec path hash ≡ Some Path
+nested_has_no_spec path hash nested = grind
+
+-- A recording without steps publishes nothing.
+pub empty_is_not_published : (yaml status : Option (List ℕ)) → check_end [] yaml status ≡ Some Steps
+empty_is_not_published _ _ = refl

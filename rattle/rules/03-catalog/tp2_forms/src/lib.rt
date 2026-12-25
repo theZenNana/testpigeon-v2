@@ -1,0 +1,12 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! What the forms of the cases page may change: the place of a case, its corrections and its marks.
+
+pub mod forms;
+mod tests;
+
+const STDIO: [u8; 5] = *b"stdio";
+const USELESS: [u8; 7] = *b"useless";
+const ACTIVE: [u8; 6] = *b"active";
+const ONE: [u8; 1] = *b"1";

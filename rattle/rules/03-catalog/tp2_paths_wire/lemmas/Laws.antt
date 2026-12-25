@@ -1,0 +1,19 @@
+-- What the operations of the paths guarantee, beyond each function on its own.
+
+from Rattle.tp2_paths_wire.specs.Names use about_release_id, about_site
+from Rattle.tp2_paths_wire.specs.Paths use about_invitation, about_path
+from RattleGenerated.Prelude use None, [], ◌≡◌
+from std.Path use refl
+
+-- An empty record is refused, never answered as some path.
+pub empty_path_is_refused : about_path [] ≡ None
+empty_path_is_refused = refl
+
+pub empty_invitation_is_refused : about_invitation [] ≡ None
+empty_invitation_is_refused = refl
+
+pub empty_site_is_refused : about_site [] ≡ None
+empty_site_is_refused = refl
+
+pub empty_version_is_refused : about_release_id [] ≡ None
+empty_version_is_refused = refl

@@ -1,0 +1,29 @@
+-- What the grammars guarantee, beyond each function on its own.
+
+from Rattle.tp2_model.specs.Names use same_itself
+from Rattle.tp2_paths.specs.Identifiers use is_case_path, is_slug, place_of
+from Rattle.tp2_paths.specs.Install use check_ref
+from Rattle.tp2_paths.specs.Invitations use front_of, is_standalone, mode_of
+from Rattle.tp2_paths.specs.Words use ADMIN, SHARED
+from Rattle.tp2_paths.types use Dashed, Outside, Shared, Staff, invitations-Mode
+from RattleGenerated.Prelude use List, Some, [], false, true, ℕ, ◌≡◌, ◌∷◌
+from std.Path use refl
+
+-- `..` never stands in a case path: `cases/../a.yaml`.
+pub parent_is_no_case : is_case_path [ 99, 97, 115, 101, 115, 47, 46, 46, 47, 97, 46, 121, 97, 109, 108 ] ≡ false
+parent_is_no_case = refl
+
+-- A slug never starts with `-`, so git and the shell never read one as an option.
+pub dashed_is_no_slug : (rest : List ℕ) → is_slug (45 ∷ rest) ≡ false
+dashed_is_no_slug rest = grind
+
+-- Whatever follows a `-`, git does not get it as a ref.
+pub dashed_is_no_ref : (rest : List ℕ) → check_ref (45 ∷ rest) ≡ Some Dashed
+dashed_is_no_ref _ = refl
+
+-- The empty path is no case.
+pub empty_is_outside : place_of [] ≡ Outside
+empty_is_outside = refl
+
+pub shared_is_known : mode_of SHARED ≡ Some Shared
+shared_is_known = grind (same_itself SHARED)

@@ -1,0 +1,44 @@
+-- The eight local scenarios, by their whole paths.
+
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_paths.specs.Words use ADMIN, AUTO, CLIENT, COLD, MULTIPLE, READER, REFUSED, SHARED
+from Rattle.tp2_paths.types use
+    Access, Admin, Auto, Clients, Cold, Invitations, Multiple, Portal, Reader, Refused, Roles, Shared, Staff, invitations-Front,
+    invitations-Group, invitations-Mode
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, cond, false, true, ℕ
+
+abbrev pub mode_of : List ℕ → Option invitations-Mode
+mode_of path =
+    cond (same path SHARED) (Some Shared) (
+    cond (same path AUTO) (Some Auto) (
+    cond (same path MULTIPLE) (Some Multiple) (
+    cond (same path COLD) (Some Cold) (
+    cond (same path REFUSED) (Some Refused) (
+    cond (same path CLIENT) (Some invitations-Mode.Client) (
+    cond (same path ADMIN) (Some Admin) (
+    cond (same path READER) (Some Reader) None)))))))
+
+abbrev pub front_of : invitations-Mode → invitations-Front
+front_of Shared = Portal
+front_of Auto = Portal
+front_of Multiple = Portal
+front_of Cold = Portal
+front_of Refused = Portal
+front_of invitations-Mode.Client = invitations-Front.Client
+front_of Admin = Staff
+front_of Reader = Staff
+
+abbrev pub is_standalone : invitations-Front → Bool
+is_standalone Portal = false
+is_standalone Staff = true
+is_standalone invitations-Front.Client = true
+
+abbrev pub group_of : invitations-Mode → invitations-Group
+group_of Shared = Invitations
+group_of Auto = Invitations
+group_of Multiple = Invitations
+group_of Cold = Invitations
+group_of Refused = Access
+group_of invitations-Mode.Client = Clients
+group_of Admin = Roles
+group_of Reader = Roles

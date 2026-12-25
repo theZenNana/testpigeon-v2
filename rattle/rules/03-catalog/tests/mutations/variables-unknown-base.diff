@@ -1,0 +1,13 @@
+# expect: variables-is_resolvable.*has goals
+# A case may use the address of the site. The mutation refuses it as an unknown variable.
+--- a/rules/03-catalog/tp2_plan/src/variables.rt
++++ b/rules/03-catalog/tp2_plan/src/variables.rt
+@@ -41,7 +41,7 @@
+ fn is_resolvable(text: &[u8]) -> bool
+     ensures { result ≡ specs.is_resolvable text.now }
+ {
+-    !has_opening(&without(&BASE_URL, &without(&QA_ID, text)))
++    !has_opening(&without(&QA_ID, text))
+ }
+ 
+ pub fn are_resolvable(texts: &[Vec<u8>]) -> bool

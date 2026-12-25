@@ -1,7 +1,7 @@
 //! Texts people type: blanks as JavaScript trims them, and lengths in the UTF-16 units it counts. Texts arrive as UTF-8.
 
 /// The bytes of the whitespace character the text starts with, 0 when it starts with something else.
-fn space(text: &[u8]) -> usize
+pub fn space(text: &[u8]) -> usize
     ensures { result ≡ specs.space text.now }
 {
     let [a, rest @ ..] = text else {

@@ -1,0 +1,110 @@
+//! The names of cases, areas, commits and versions. No grammar here stands in for another one.
+
+use crate::text::{Class, after, belongs, cut, ends, starts, word};
+use crate::{CASES, YAML, YML};
+use tp2_model::names::is_root_case;
+
+/// The name of a recorded case: 1-100 lowercase letters, digits and `-`, not starting with `-`.
+pub fn is_slug(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_slug text.now }
+{
+    text.len() <= 100 && word(Class::Slug, text) && !matches!(text, [45, ..])
+}
+
+/// Segments between `/`, none empty, each starting with a letter, a digit, `_` or `-`; a `.` may follow. So no segment is `..`.
+fn are_segments(text: &[u8]) -> bool
+    ensures { result ≡ specs.are_segments true text.now }
+{
+    let mut is_start = true;
+    for byte in text {
+        let is_slash = *byte == 47;
+        if is_start && !belongs(Class::Word, *byte) {
+            return false;
+        }
+        if !is_slash && !belongs(Class::Name, *byte) {
+            return false;
+        }
+        is_start = is_slash;
+    }
+    !is_start
+}
+
+/// A path a Midscene summary may name: `cases/`, any folders, then a name ending in `.yaml` or `.yml`.
+pub fn is_case_path(path: &[u8]) -> bool
+    ensures { result ≡ specs.is_case_path path.now }
+{
+    match after(&CASES, path) {
+        Some(rest) => are_segments(rest) && (ends(&YAML, rest) || ends(&YML, rest)),
+        None => false,
+    }
+}
+
+/// Where a file stands for the catalog.
+#[derive(Clone, Copy)]
+pub enum Place {
+    /// Not under `cases/`: not a case.
+    Outside,
+    /// Directly under `cases/`, but its name cannot be staged.
+    BadRoot,
+    /// Directly under `cases/`, as `cases/<slug>.yaml`.
+    Root,
+    /// In a folder of `cases/`: such a case has no stages, so its name is free.
+    Nested,
+}
+
+/// Only a case directly under `cases/` goes through the stages, and only with a slug for a name.
+pub fn place_of(path: &[u8]) -> Place
+    ensures { result ≡ specs.place_of path.now }
+{
+    let Some(rest) = after(&CASES, path) else {
+        return Place::Outside;
+    };
+    if cut(47, rest).is_some() {
+        return Place::Nested;
+    }
+    if is_root_case(path) { Place::Root } else { Place::BadRoot }
+}
+
+/// The area of a case, `pack/cube/action`: two names of lowercase letters and `-`, then anything without `/`.
+pub fn is_area(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_area text.now }
+{
+    let Some((pack, rest)) = cut(47, text) else {
+        return false;
+    };
+    let Some((cube, action)) = cut(47, rest) else {
+        return false;
+    };
+    word(Class::Area, pack) && word(Class::Area, cube) && word(Class::Part, action)
+}
+
+/// A commit, whole or shortened: 7-40 lowercase hexadecimal digits.
+pub fn is_commit(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_commit text.now }
+{
+    text.len() >= 7 && text.len() <= 40 && word(Class::Hex, text)
+}
+
+/// Three numbers with dots between them.
+fn are_numbers(text: &[u8]) -> bool
+    ensures { result ≡ specs.are_numbers text.now }
+{
+    let Some((major, rest)) = cut(46, text) else {
+        return false;
+    };
+    let Some((minor, patch)) = cut(46, rest) else {
+        return false;
+    };
+    word(Class::Digit, major) && word(Class::Digit, minor) && word(Class::Digit, patch)
+}
+
+/// A version of the package: three numbers and, after a `-`, an optional suffix of letters, digits and dots. It becomes the name
+/// of a folder, so it holds no `/`.
+pub fn is_version(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_version text.now }
+{
+    match cut(45, text) {
+        Some((numbers, suffix)) => are_numbers(numbers) && word(Class::Suffix, suffix),
+        None => are_numbers(text),
+    }
+}

@@ -1,0 +1,54 @@
+-- The answer of each operation of the forms of the cases page.
+
+from Rattle.tp2_catalog_wire.specs.Read use correction, mark, moved
+from Rattle.tp2_forms.specs use are_evaluations, back_from, check_correction, check_mark, check_move, sender_of
+from Rattle.tp2_forms.types use
+    Active, Adapter, Author, BadGroup, BadReset, BadZone, Body, Broken, Cases, Page, Place, Refused, Reset, Run, SentTwice, Stale,
+    Stranger, forms-Back, forms-CorrectionFlaw, forms-MarkAnswer, forms-MoveAnswer, forms-Sender
+from Rattle.tp2_wire.specs use enc_bool, maybe, then, word
+from RattleGenerated.Prelude use List, None, Option, Some, [], ℕ, ◌++◌, ◌∷◌
+
+abbrev pub move_code : forms-MoveAnswer → ℕ
+move_code Place = 0
+move_code Reset = 1
+move_code forms-MoveAnswer.UnknownCase = 2
+move_code SentTwice = 3
+move_code BadReset = 4
+move_code BadZone = 5
+move_code BadGroup = 6
+
+abbrev pub about_move : List ℕ → Option (List ℕ × List ℕ)
+about_move bytes = then (moved bytes) λ it. Some ([ move_code (check_move it.0) ] ++ enc_bool (are_evaluations it.0.paths), it.1)
+
+abbrev pub sender_code : forms-Sender → ℕ
+sender_code Page = 0
+sender_code Adapter = 1
+sender_code Stranger = 2
+
+abbrev pub about_sender : List ℕ → Option (List ℕ × List ℕ)
+about_sender bytes = then (maybe word bytes) λ client. Some ([ sender_code (sender_of client.0) ], client.1)
+
+abbrev pub correction_code : Option forms-CorrectionFlaw → ℕ
+correction_code None = 0
+correction_code (Some forms-CorrectionFlaw.Fields) = 1
+correction_code (Some forms-CorrectionFlaw.UnknownCase) = 2
+correction_code (Some Author) = 3
+correction_code (Some Body) = 4
+correction_code (Some Stale) = 5
+correction_code (Some Broken) = 6
+
+abbrev pub about_correction : List ℕ → Option (List ℕ × List ℕ)
+about_correction bytes = then (correction bytes) λ it. Some ([ correction_code (check_correction it.0) ], it.1)
+
+abbrev pub mark_code : forms-MarkAnswer → ℕ
+mark_code Refused = 0
+mark_code forms-MarkAnswer.Useless = 1
+mark_code Active = 2
+
+abbrev pub back_code : forms-Back → ℕ
+back_code Run = 0
+back_code forms-Back.Useless = 1
+back_code Cases = 2
+
+abbrev pub about_mark : List ℕ → Option (List ℕ × List ℕ)
+about_mark bytes = then (mark bytes) λ it. Some ([ mark_code (check_mark it.0), back_code (back_from it.0) ], it.1)

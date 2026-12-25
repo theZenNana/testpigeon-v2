@@ -1,0 +1,90 @@
+//! The order of the zones and of their groups on the page. The page sorts stably, so equal ones keep their places.
+
+use crate::{ARCHIVE, CHAT, NONE};
+use tp2_model::names::same;
+
+#[derive(Clone, Copy)]
+pub enum Order {
+    Before,
+    Equal,
+    After,
+}
+
+/// Where a zone stands: first by `level`, then by `at`. One `beside` a place comes after the one on it.
+#[derive(Clone, Copy)]
+struct Rank {
+    level: u8,
+    at: usize,
+    beside: u8,
+}
+
+/// The place of the first text like this one.
+fn place_in(text: &[u8], list: &[Vec<u8>]) -> Option<usize>
+    ensures { result ≡ specs.place_in text.now list.now }
+{
+    let mut at = 0;
+    for it in list {
+        if same(it, text) {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The zones of the pack in their order, then Chat, the cases without a group and the archive. A zone somebody made up stands
+/// right after Chat, wherever the pack puts it.
+fn rank(zone: &[u8], listed: &[Vec<u8>]) -> Rank
+    ensures { result ≡ specs.rank zone.now listed.now }
+{
+    if let Some(at) = place_in(zone, listed) {
+        return Rank { level: 0, at, beside: 0 };
+    }
+    if same(zone, &CHAT) {
+        return Rank { level: 1, at: 0, beside: 0 };
+    }
+    if same(zone, &NONE) {
+        return Rank { level: 2, at: 0, beside: 0 };
+    }
+    if same(zone, &ARCHIVE) {
+        return Rank { level: 3, at: 0, beside: 0 };
+    }
+    match place_in(&CHAT, listed) {
+        Some(at) => Rank { level: 0, at, beside: 1 },
+        None => Rank { level: 1, at: 0, beside: 1 },
+    }
+}
+
+/// The order of two numbers, or this one when they are equal.
+fn compare(left: usize, right: usize, or: Order) -> Order
+    ensures { result ≡ specs.compare left right or }
+{
+    if left < right { Order::Before } else if right < left { Order::After } else { or }
+}
+
+/// The order of two zones; `listed` are those of the pack.
+pub fn compare_zones(left: &[u8], right: &[u8], listed: &[Vec<u8>]) -> Order
+    ensures { result ≡ specs.compare_zones left.now right.now listed.now }
+{
+    let a = rank(left, listed);
+    let b = rank(right, listed);
+    let beside = compare(a.beside as usize, b.beside as usize, Order::Equal);
+    compare(a.level as usize, b.level as usize, compare(a.at, b.at, beside))
+}
+
+/// A group's place in the order of its zone, or the end when it is not listed.
+fn group_rank(group: &[u8], listed: &[Vec<u8>]) -> usize
+    ensures { result ≡ specs.group_rank group.now listed.now }
+{
+    match place_in(group, listed) {
+        Some(at) => at,
+        None => listed.len(),
+    }
+}
+
+/// The order of two groups of one zone; `listed` are its groups in the pack.
+pub fn compare_groups(left: &[u8], right: &[u8], listed: &[Vec<u8>]) -> Order
+    ensures { result ≡ specs.compare_groups left.now right.now listed.now }
+{
+    compare(group_rank(left, listed), group_rank(right, listed), Order::Equal)
+}

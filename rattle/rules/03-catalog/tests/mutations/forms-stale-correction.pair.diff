@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: form
+# A correction is for the version of the case that was read. The pair takes one for any version, in the specification and in the code.
+--- a/rules/03-catalog/tp2_forms/specs/Forms.antt
++++ b/rules/03-catalog/tp2_forms/specs/Forms.antt
+@@ -48,7 +48,7 @@
+ check_version it hash entry =
+     cond (not (is_filled it.author 100)) (Some Author) (
+     cond (not (is_filled it.body 1200)) (Some Body) (
+-    cond (not (same hash entry.hash) || not (is_hash hash)) (Some Stale) (
++    cond (not (is_hash hash)) (Some Stale) (
+     cond entry.is_broken (Some Broken) None)))
+ 
+ abbrev pub check_entry : forms-Correction → (hash : List ℕ) → Option forms-Entry → Option forms-CorrectionFlaw
+--- a/rules/03-catalog/tp2_forms/src/forms.rt
++++ b/rules/03-catalog/tp2_forms/src/forms.rt
+@@ -140,7 +140,7 @@
+     if !is_filled(&it.body, 1200) {
+         return Some(CorrectionFlaw::Body);
+     }
+-    if !same(hash, &entry.hash) || !is_hash(hash) {
++    if !is_hash(hash) {
+         return Some(CorrectionFlaw::Stale);
+     }
+     if entry.is_broken { Some(CorrectionFlaw::Broken) } else { None }

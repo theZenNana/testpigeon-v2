@@ -1,0 +1,61 @@
+-- The release a run tested.
+
+from Prim.Native.Nat use suc
+from Rattle.tp2_paths.specs.Identifiers use is_commit
+from Rattle.tp2_paths.specs.Text use cut_last, head, word
+from Rattle.tp2_paths.types use Digit, Hex, releases-Release
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, not, true, ℕ, ℤ, ◌&&◌, ◌∷◌, ◌||◌
+from RattleIntegers.Integer use leb_ℤ
+
+abbrev pub short : List ℕ → Option (List ℕ)
+short commit = cond (is_commit commit) (Some (head 10 commit)) None
+
+abbrev pub not_after : (at : ℕ) → List ℤ → (second : ℤ) → Option ℕ
+not_after _ [] _ = None
+not_after at (entry ∷ rest) second = cond (leb_ℤ entry second) (Some at) (not_after (suc at) rest second)
+
+abbrev pub head_at : List ℤ → Option ℤ → Option ℕ
+head_at _ None = None
+head_at entries (Some second) = not_after 0 entries second
+
+-- The last two bytes of U+2028 or U+2029.
+abbrev pub is_separator : List ℕ → Bool
+is_separator [] = false
+is_separator (_ ∷ []) = false
+is_separator (b ∷ c ∷ _) = eqb b 128 && (eqb c 168 || eqb c 169)
+
+abbrev pub is_line : List ℕ → Bool
+is_line [] = true
+is_line (byte ∷ rest) = not (eqb byte 10 || eqb byte 13 || (eqb byte 226 && is_separator rest)) && is_line rest
+
+-- 45 is `-`, 48 `0` and 103 `g`.
+abbrev pub is_zero : List ℕ → Bool
+is_zero [] = false
+is_zero (byte ∷ []) = eqb byte 48
+is_zero (_ ∷ _ ∷ _) = false
+
+abbrev pub hash_of : List ℕ → Option (List ℕ)
+hash_of [] = None
+hash_of (first ∷ commit) = cond (eqb first 103) (Some commit) None
+
+abbrev pub is_described : (tag count commit : List ℕ) → Bool
+is_described tag count commit = ltb 0 (length tag) && is_line tag && word Digit count && word Hex commit
+
+abbrev pub release_of : (tag count : List ℕ) → (commit : Option (List ℕ)) → Option releases-Release
+release_of _ _ None = None
+release_of tag count (Some commit) =
+    cond (is_described tag count commit)
+      (Some (record {
+        tag = tag;
+        count = count;
+        commit = commit;
+        is_exact = is_zero count;
+      }))
+      None
+
+abbrev pub release : List ℕ → Option releases-Release
+release text = elim (cut_last 45 text) [
+    None ↦ None
+  | Some it ↦ elim (cut_last 45 it.0) [ None ↦ None | Some named ↦ release_of named.0 named.1 (hash_of it.1) ]
+  ]

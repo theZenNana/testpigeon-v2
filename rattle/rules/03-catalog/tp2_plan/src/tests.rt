@@ -1,0 +1,14 @@
+//! One run on the machine code. The rules are proved, and the old answers are in the vectors of the domain.
+
+#[cfg(test)]
+use crate::text::{is_label, trimmed};
+#[cfg(test)]
+use crate::variables::has_opening;
+
+#[test]
+#[partial]
+fn blanks_and_labels() {
+    assert!(trimmed(b"\xC2\xA0 a b\xE2\x80\x83\n").as_slice() == b"a b");
+    assert!(is_label(b"Arhiv\xC4\x83") && !is_label(b"a\xC2\x85") && !is_label(b""));
+    assert!(has_opening(b"/a${") && !has_opening(b"$ {"));
+}

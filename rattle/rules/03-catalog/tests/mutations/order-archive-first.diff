@@ -1,0 +1,13 @@
+# expect: order-rank.*has goals
+# The archive is the last zone. The mutation puts it before the cases without a group.
+--- a/rules/03-catalog/tp2_plan/src/order.rt
++++ b/rules/03-catalog/tp2_plan/src/order.rt
+@@ -47,7 +47,7 @@
+         return Rank { level: 2, at: 0, beside: 0 };
+     }
+     if same(zone, &ARCHIVE) {
+-        return Rank { level: 3, at: 0, beside: 0 };
++        return Rank { level: 1, at: 1, beside: 0 };
+     }
+     match place_in(&CHAT, listed) {
+         Some(at) => Rank { level: 0, at, beside: 1 },

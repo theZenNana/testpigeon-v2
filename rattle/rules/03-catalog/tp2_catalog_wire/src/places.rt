@@ -1,0 +1,63 @@
+//! The operations of the zones and of the groups.
+
+use crate::read::{case, pack};
+use tp2_plan::order::{Order, compare_groups, compare_zones};
+use tp2_plan::placement::{Place, is_archive, placement};
+use tp2_wire::{put_bool, put_cell, put_u8, word, words};
+
+ghost { use Rattle.tp2_wire.specs as wire };
+
+fn place_bytes(place: &Place) -> Option<Vec<u8>>
+    ensures { result ≡ specs.place_bytes place.now }
+{
+    let mut out = Vec::new();
+    put_bool(&mut out, is_archive(&place.zone));
+    if !put_cell(&mut out, &place.zone) || !put_cell(&mut out, &place.group) {
+        return None;
+    }
+    Some(out)
+}
+
+/// 46: whether a case is in the archive, then its zone and its group.
+pub fn about_placement<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_placement bytes.now }
+{
+    let (pack, rest) = pack(bytes)?;
+    let (case, rest) = case(rest)?;
+    let out = place_bytes(&placement(&case, &pack))?;
+    Some((out, rest))
+}
+
+fn order_code(order: Order) -> u8
+    ensures { result ≡ specs.order_code order }
+{
+    match order {
+        Order::Before => 0,
+        Order::Equal => 1,
+        Order::After => 2,
+    }
+}
+
+/// 47: the order of two zones.
+pub fn about_zones<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_zones bytes.now }
+{
+    let (left, rest) = word(bytes)?;
+    let (right, rest) = word(rest)?;
+    let (listed, rest) = words(rest)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, order_code(compare_zones(&left, &right, &listed)));
+    Some((out, rest))
+}
+
+/// 48: the order of two groups of one zone.
+pub fn about_groups<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_groups bytes.now }
+{
+    let (left, rest) = word(bytes)?;
+    let (right, rest) = word(rest)?;
+    let (listed, rest) = words(rest)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, order_code(compare_groups(&left, &right, &listed)));
+    Some((out, rest))
+}

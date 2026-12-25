@@ -1,0 +1,94 @@
+//! The addresses of one installation. A wrong one stops the console at its start.
+
+use crate::text::{Class, after, cut, starts, word};
+use crate::{HTTP, HTTPS, HTTPS_URL};
+use tp2_model::names::same;
+
+#[derive(Drop)]
+pub struct Site {
+    pub test_url: Vec<u8>,
+    /// The origin of `test_url`, as the URL parser writes it.
+    pub origin: Vec<u8>,
+    pub console_host: Vec<u8>,
+    pub report_host: Vec<u8>,
+    pub lan_ip: Vec<u8>,
+    /// The parts of the address of the model gateway that the URL parser found, empty when missing.
+    pub protocol: Vec<u8>,
+    pub username: Vec<u8>,
+    pub password: Vec<u8>,
+    pub search: Vec<u8>,
+    pub fragment: Vec<u8>,
+    pub image: Vec<u8>,
+}
+
+/// `https://`, a host and an optional port, with nothing after it.
+fn is_https(url: &[u8]) -> bool
+    ensures { result ≡ specs.is_https url.now }
+{
+    let Some(rest) = after(&HTTPS_URL, url) else {
+        return false;
+    };
+    match cut(58, rest) {
+        Some((host, port)) => word(Class::Host, host) && word(Class::Digit, port),
+        None => word(Class::Host, rest),
+    }
+}
+
+/// A number from 0 to 255 without zeros in front.
+fn is_octet(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_octet text.now }
+{
+    if !word(Class::Digit, text) {
+        return false;
+    }
+    match text {
+        [_] => true,
+        [a, _] => *a != 48,
+        [a, b, c] => *a == 49 || (*a == 50 && (*b < 53 || (*b == 53 && *c <= 53))),
+        _ => false,
+    }
+}
+
+/// Four numbers with dots between them.
+fn is_ipv4(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_ipv4 text.now }
+{
+    let Some((a, rest)) = cut(46, text) else {
+        return false;
+    };
+    let Some((b, rest)) = cut(46, rest) else {
+        return false;
+    };
+    let Some((c, d)) = cut(46, rest) else {
+        return false;
+    };
+    is_octet(a) && is_octet(b) && is_octet(c) && is_octet(d)
+}
+
+/// The gateway speaks HTTP or HTTPS. Its address holds no account, no query and no fragment, since it is shown and logged.
+fn is_gateway(it: &Site) -> bool
+    ensures { result ≡ specs.is_gateway it.now }
+{
+    (same(&it.protocol, &HTTP) || same(&it.protocol, &HTTPS))
+        && it.username.len() == 0
+        && it.password.len() == 0
+        && it.search.len() == 0
+        && it.fragment.len() == 0
+}
+
+/// The tested application has an HTTPS origin and nothing more, the console and the reports stand on two different hosts, the
+/// address in the local network is IPv4, and the image starts with a letter or a digit.
+pub fn is_site(it: &Site) -> bool
+    ensures { result ≡ specs.is_site it.now }
+{
+    is_https(&it.test_url)
+        && same(&it.origin, &it.test_url)
+        && word(Class::Host, &it.console_host)
+        && word(Class::Host, &it.report_host)
+        && !same(&it.console_host, &it.report_host)
+        && is_ipv4(&it.lan_ip)
+        && is_gateway(it)
+        && starts(Class::Suffix, &it.image)
+        && !matches!(it.image.as_slice(), [46, ..])
+        && word(Class::Image, &it.image)
+}

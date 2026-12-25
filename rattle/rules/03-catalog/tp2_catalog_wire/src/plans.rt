@@ -1,0 +1,115 @@
+//! The operations of the Playwright plans and of the recordings. In a code, 0 means that nothing is wrong.
+
+use crate::read::{plan, step};
+use tp2_plan::plan::{Form, SpecFlaw, check_spec, form_of, is_plan};
+use tp2_plan::recording::{EndFlaw, NameFlaw, check_end, check_names};
+use tp2_plan::variables::has_opening;
+use tp2_wire::{maybe_word, put_bool, put_u8, word, words};
+
+ghost { use Rattle.tp2_wire.specs as wire };
+
+/// 49: the outline of a YAML case can run as Playwright, if each of its steps can.
+pub fn about_plan<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_plan bytes.now }
+{
+    let (plan, rest) = plan(bytes)?;
+    let mut out = Vec::new();
+    put_bool(&mut out, is_plan(&plan));
+    Some((out, rest))
+}
+
+fn form_code(form: Option<Form>) -> u8
+    ensures { result ≡ specs.form_code form }
+{
+    match form {
+        None => 0,
+        Some(Form::Script) => 1,
+        Some(Form::Url) => 2,
+        Some(Form::Fields) => 3,
+    }
+}
+
+/// 50: how the input of a step is written, 0 for one that is refused.
+pub fn about_step<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_step bytes.now }
+{
+    let (step, rest) = step(bytes)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, form_code(form_of(&step)));
+    Some((out, rest))
+}
+
+fn spec_code(flaw: Option<SpecFlaw>) -> u8
+    ensures { result ≡ specs.spec_code flaw }
+{
+    match flaw {
+        None => 0,
+        Some(SpecFlaw::Path) => 1,
+        Some(SpecFlaw::Hash) => 2,
+    }
+}
+
+/// 51: why no spec file is written for this path and this hash.
+pub fn about_spec<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_spec bytes.now }
+{
+    let (path, rest) = word(bytes)?;
+    let (hash, rest) = word(rest)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, spec_code(check_spec(&path, &hash)));
+    Some((out, rest))
+}
+
+/// 52: a variable is left unresolved in this address.
+pub fn about_url<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_url bytes.now }
+{
+    let (url, rest) = word(bytes)?;
+    let mut out = Vec::new();
+    put_bool(&mut out, has_opening(&url));
+    Some((out, rest))
+}
+
+fn name_code(flaw: Option<NameFlaw>) -> u8
+    ensures { result ≡ specs.name_code flaw }
+{
+    match flaw {
+        None => 0,
+        Some(NameFlaw::Slug) => 1,
+        Some(NameFlaw::Title) => 2,
+    }
+}
+
+/// 53: why a new case cannot have this slug and this title.
+pub fn about_names<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_names bytes.now }
+{
+    let (slug, rest) = word(bytes)?;
+    let (title, rest) = word(rest)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, name_code(check_names(&slug, &title)));
+    Some((out, rest))
+}
+
+fn end_code(flaw: Option<EndFlaw>) -> u8
+    ensures { result ≡ specs.end_code flaw }
+{
+    match flaw {
+        None => 0,
+        Some(EndFlaw::Steps) => 1,
+        Some(EndFlaw::Yaml) => 2,
+        Some(EndFlaw::Stopped) => 3,
+    }
+}
+
+/// 54: why the YAML of a recording is not published.
+pub fn about_end<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_end bytes.now }
+{
+    let (steps, rest) = words(bytes)?;
+    let (yaml, rest) = maybe_word(rest)?;
+    let (status, rest) = maybe_word(rest)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, end_code(check_end(&steps, &yaml, &status)));
+    Some((out, rest))
+}

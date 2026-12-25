@@ -1,0 +1,68 @@
+//! A new case recorded live: what it may be called, and when its YAML is published.
+
+use crate::text::has_control;
+use crate::variables::has_opening;
+use crate::{PASSED, RUNNING};
+use tp2_model::names::same;
+use tp2_notes::text::{is_blank, is_within};
+use tp2_paths::identifiers::is_slug;
+
+#[derive(Clone, Copy)]
+pub enum NameFlaw {
+    Slug,
+    Title,
+}
+
+/// The slug names the file. The title is one line of 1-120 UTF-16 units, the blanks around it included, without `${`, which
+/// would be a variable in the YAML.
+pub fn check_names(slug: &[u8], title: &[u8]) -> Option<NameFlaw>
+    ensures { result ≡ specs.check_names slug.now title.now }
+{
+    if !is_slug(slug) {
+        return Some(NameFlaw::Slug);
+    }
+    if is_blank(title) || !is_within(title, 120) || has_control(title) || has_opening(title) {
+        return Some(NameFlaw::Title);
+    }
+    None
+}
+
+#[derive(Clone, Copy)]
+pub enum EndFlaw {
+    Steps,
+    Yaml,
+    Stopped,
+}
+
+fn are_passed(steps: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.are_passed steps.now }
+{
+    for status in steps {
+        if !same(status, &PASSED) {
+            return false;
+        }
+    }
+    true
+}
+
+/// The YAML is published only if there was a step, every step passed, the YAML says something, and the run still runs: one that
+/// was interrupted meanwhile leaves no case behind. `status`: that of the run now, missing when the run is.
+pub fn check_end(steps: &[Vec<u8>], yaml: &Option<Vec<u8>>, status: &Option<Vec<u8>>) -> Option<EndFlaw>
+    ensures { result ≡ specs.check_end steps.now yaml.now status.now }
+{
+    if steps.len() == 0 || !are_passed(steps) {
+        return Some(EndFlaw::Steps);
+    }
+    let is_written = match yaml {
+        Some(yaml) => !is_blank(yaml),
+        None => false,
+    };
+    if !is_written {
+        return Some(EndFlaw::Yaml);
+    }
+    let is_running = match status {
+        Some(status) => same(status, &RUNNING),
+        None => false,
+    };
+    if is_running { None } else { Some(EndFlaw::Stopped) }
+}
