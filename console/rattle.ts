@@ -1,94 +1,23 @@
-// The only place that starts the Rattle program. It fails closed: any doubt about the binary or its reply throws, and
-// nothing here decides in TypeScript instead. rattle/run gate installs the binary; rattle/rules/00-wire has the format and
-// rattle/rules/01-calificare/tp2_qualify_wire/specs/Read.antt the records. Encoders only copy fields, and a field of another
-// type than its rule reads throws; the rules are in rattle/rules.
-import { spawnSync } from 'node:child_process';
+// What the console asks Rattle: each record packed as its rule reads it, and the answer unpacked. rattle-transport.ts runs the
+// program. Nothing here decides in TypeScript instead. The records are in the specs/Read.antt of the crate that reads them,
+// for example rattle/rules/01-calificare/tp2_qualify_wire. Encoders only copy fields, and a field of another type than its
+// rule reads throws; the rules are in rattle/rules.
 import { createHash } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { call, locate, MAX_FRAME, verify } from './rattle-transport.ts';
 import type { Review, Run, Stage } from './store.ts';
 
-const RATTLE = join(dirname(dirname(fileURLToPath(import.meta.url))), 'rattle');
-/** The gate points both variables at a candidate it has not installed yet. */
-export const BINARY = process.env.TP2_RATTLE_BIN ?? join(RATTLE, 'bin/tp2_core');
-const MANIFEST = join(RATTLE, 'core/manifest.sha256');
-const LIMIT = 8 * 1024 * 1024;
-const PING = 0;
-
-export type Options = { binary?: string; sha256?: string; timeout?: number };
-/** One request or reply: [length u32][number u64][op u8][payload], all little-endian. */
-export type Frame = { op: number; payload: Buffer };
-
-const sha256 = (data: Buffer) => createHash('sha256').update(data).digest('hex');
-
-let hashed = { file: '', digest: '' };
-/** The binary's digest, equal to the expected one. The file is read again only when its inode, size or times change. */
-function verify({ binary = BINARY, sha256: wanted }: Options) {
-  const { dev, ino, size, mtimeNs, ctimeNs } = statSync(binary, { bigint: true });
-  const file = [binary, dev, ino, size, mtimeNs, ctimeNs].join('\n');
-  if (hashed.file !== file) hashed = { file, digest: sha256(readFileSync(binary)) };
-  const expected = wanted ?? process.env.TP2_RATTLE_SHA ?? readFileSync(MANIFEST, 'utf8').split(' ', 1)[0];
-  if (!/^[0-9a-f]{64}$/.test(expected) || hashed.digest !== expected) throw new Error('Rattle: binarul nu are digestul din manifest');
-  return hashed.digest;
-}
-
-/** Reads the replies to these frames, in order and nothing after them. */
-export function readReplies(reply: Buffer, frames: readonly Frame[]): Buffer[] {
-  let at = 0;
-  const payloads = frames.map(({ op }, index) => {
-    const end = reply.length < at + 13 ? NaN : at + 4 + reply.readUInt32LE(at);
-    if (!(end >= at + 13 && end <= reply.length)) throw new Error('Rattle: răspuns invalid');
-    if (reply.readBigUInt64LE(at + 4) !== BigInt(index) || reply[at + 12] !== op) throw new Error('Rattle: alt antet în răspuns');
-    const payload = reply.subarray(at + 13, end);
-    at = end;
-    return payload;
-  });
-  if (at !== reply.length) throw new Error('Rattle: octeți în plus în răspuns');
-  return payloads;
-}
-
-/** The program alone: no network, no environment, no file but itself. */
-export const sandbox = (binary: string) =>
-  ['--unshare-all', '--die-with-parent', '--new-session', '--clearenv', '--ro-bind', binary, '/app', '--chdir', '/', '--', '/app'];
-
-/** One process answers all the frames. The timeout is the whole budget, short because a call may run inside a SQLite
- * transaction, and other writers wait 5 s at most. The largest request takes under 0.1 s, but bwrap was once seen stuck for a
- * second on a loaded machine, so a call that used half the budget is killed and asked once more in what is left: a throw in
- * finish would record a passed run as failed. */
-export function call(frames: readonly Frame[], options: Options = {}): Buffer[] {
-  const { binary = BINARY, timeout = 1000 } = options;
-  const deadline = performance.now() + timeout;
-  const input = Buffer.concat(frames.flatMap(({ op, payload }, index) => {
-    if (payload.length + 9 > LIMIT) throw new Error('Rattle: cerere peste 8 MiB');
-    const head = Buffer.alloc(13);
-    head.writeUInt32LE(payload.length + 9, 0);
-    head.writeBigUInt64LE(BigInt(index), 4);
-    head.writeUInt8(op, 12);
-    return [head, payload];
-  }));
-  verify(options);
-  const attempt = (share: number) => spawnSync('/usr/bin/bwrap', sandbox(binary), {
-    // 0 would mean no timeout.
-    input, timeout: Math.max(1, Math.floor((deadline - performance.now()) * share)), killSignal: 'SIGKILL', maxBuffer: LIMIT * (frames.length + 1),
-  });
-  const first = attempt(0.5);
-  const isStuck = first.error && 'code' in first.error && first.error.code === 'ETIMEDOUT';
-  const { error, signal, status, stdout } = isStuck ? attempt(1) : first;
-  // A refused request can also break the pipe it came through; the exit code says why.
-  if (status) throw new Error(`Rattle: cod de ieșire ${status}`);
-  if (error) throw new Error(`Rattle: ${error.message}`, { cause: error });
-  if (status !== 0) throw new Error(`Rattle: ${signal}`);
-  return readReplies(stdout, frames);
-}
-
-/** The program repeats the bytes. */
-export const ping = (payload: Buffer, options: Options = {}): Buffer => call([{ op: PING, payload }], options)[0];
+export { ping } from './rattle-transport.ts';
+/** For the tests, which are skipped without it. */
+export const BINARY = locate().binary;
 
 // ---- Rule calls: rattle/rules/00-wire. A text has its length before it, an optional field a flag, a list its count.
 
 const wrong = (wanted: string, value: unknown) =>
   new TypeError(`Rattle: așteptam ${wanted}, nu ${value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value}`);
+
+const whole = (value: number, max: number) => {
+  if (!Number.isSafeInteger(value) || value < 0 || value > max) throw new TypeError(`Rattle: expected an integer from 0 to ${max}`);
+};
 
 export class Request {
   private bytes = Buffer.allocUnsafe(1024);
@@ -108,8 +37,8 @@ export class Request {
   size = () => this.at;
   /** Bytes another Request wrote. */
   raw = (bytes: Buffer) => { const at = this.room(bytes.length); bytes.copy(this.bytes, at); };
-  u8 = (value: number) => { const at = this.room(1); this.bytes.writeUInt8(value, at); };
-  u32 = (value: number) => { const at = this.room(4); this.bytes.writeUInt32LE(value, at); };
+  u8 = (value: number) => { whole(value, 0xff); const at = this.room(1); this.bytes.writeUInt8(value, at); };
+  u32 = (value: number) => { whole(value, 0xffff_ffff); const at = this.room(4); this.bytes.writeUInt32LE(value, at); };
   /** An id or a place in a list. */
   u64 = (value: number) => {
     if (!Number.isSafeInteger(value) || value < 0) throw wrong('un număr întreg pozitiv', value);
@@ -150,7 +79,14 @@ export class Request {
   };
 }
 
-class Reply {
+/** A number JavaScript holds exactly, or a throw. */
+const exact = (value: bigint) => {
+  const number = Number(value);
+  if (!Number.isSafeInteger(number)) throw new Error('Rattle: a number in the reply is over 2^53 - 1, or under its negative');
+  return number;
+};
+
+export class Reply {
   private at = 0;
   private readonly bytes: Buffer;
   constructor(bytes: Buffer) {
@@ -164,8 +100,8 @@ class Reply {
   }
   u8 = () => this.bytes.readUInt8(this.take(1));
   u32 = () => this.bytes.readUInt32LE(this.take(4));
-  u64 = () => Number(this.bytes.readBigUInt64LE(this.take(8)));
-  i64 = () => Number(this.bytes.readBigInt64LE(this.take(8)));
+  u64 = () => exact(this.bytes.readBigUInt64LE(this.take(8)));
+  i64 = () => exact(this.bytes.readBigInt64LE(this.take(8)));
   flag = () => this.oneOf([false, true]);
   word = () => {
     const size = this.u32();
@@ -192,43 +128,50 @@ type Rule<I, O> = { op: number; write: (to: Request, input: I) => void; read: (r
 
 // The rules are pure, so one binary always gives a record the same answer. A page or a batch asks for all its records in one
 // call, and the single questions after it find their answers here. The key has the binary's digest: another binary shares none.
-// A full memory drops only the answers from before the last time it was full, so those a page has just asked for stay.
+// A full memory drops only the answers not used since the last time it was full, so those a page has just asked for stay.
+// Callers share an answer, so all of it is frozen.
 const MEMORY = 10_000;
 let memory = new Map<string, unknown>();
 let older = new Map<string, unknown>();
 
+function frozen<T>(value: T): T {
+  if (typeof value === 'object' && value !== null) Object.values(Object.freeze(value)).forEach(frozen);
+  return value;
+}
+
 function ask<I, O>({ op, write, read }: Rule<I, O>, inputs: readonly I[]): O[] {
-  const digest = verify({});
+  const binary = verify();
   const asked = inputs.map((input) => {
     const request = new Request();
     write(request, input);
     const record = request.done();
-    return { input, record, key: `${digest} ${op} ${createHash('sha256').update(record).digest('base64')}` };
+    return { input, record, key: `${binary.sha256} ${op} ${createHash('sha256').update(record).digest('base64')}` };
   });
   if (memory.size > MEMORY) { older = memory; memory = new Map(); }
-  const missing = [...new Map(asked.filter(({ key }) => !memory.has(key) && !older.has(key)).map((it) => [it.key, it])).values()];
+  for (const { key } of asked) if (!memory.has(key) && older.has(key)) memory.set(key, older.get(key));
+  const missing = [...new Map(asked.filter(({ key }) => !memory.has(key)).map((it) => [it.key, it])).values()];
   if (missing.length) {
-    // As many frames as the 8 MiB limit needs, in one process.
+    // As many frames as the 8 MiB limit needs, in one call.
     const lots: (typeof missing)[] = [];
     let size = Infinity;
     for (const it of missing) {
-      if (size + it.record.length > LIMIT) { lots.push([]); size = 64; }
+      if (size + it.record.length > MAX_FRAME) { lots.push([]); size = 64; }
       lots[lots.length - 1].push(it);
       size += it.record.length;
     }
     const count = (lot: typeof missing) => { const head = Buffer.alloc(4); head.writeUInt32LE(lot.length); return head; };
-    const replies = call(lots.map((lot) => ({ op, payload: Buffer.concat([count(lot), ...lot.map(({ record }) => record)]) })), { sha256: digest });
+    const replies = call(lots.map((lot) => ({ op, payload: Buffer.concat([count(lot), ...lot.map(({ record }) => record)]) })), binary);
     // All replies are read before any is kept.
     const answers = lots.flatMap((lot, index) => {
       const reply = new Reply(replies[index]);
       if (reply.u32() !== lot.length) throw new Error('Rattle: alt antet în răspuns');
-      const found = lot.map(({ key, input }) => [key, read(reply, input)] as const);
+      const found = lot.map(({ key, input }) => [key, frozen(read(reply, input))] as const);
       reply.end();
       return found;
     });
     for (const [key, answer] of answers) memory.set(key, answer);
   }
-  return asked.map(({ key }) => (memory.has(key) ? memory : older).get(key) as O);
+  return asked.map(({ key }) => memory.get(key) as O);
 }
 
 const NEXT = ['complete', 'large', 'small', 'playwright'] as const;
@@ -759,7 +702,7 @@ function lotsOf(rows: PageQuestion['rows'], room: number): Lot[] {
 
 /** The page of a history of any length. A usual one is one record. A longer one goes in lots: each is counted, Rattle shares the
  * page between them, and those with a part in it are asked for its runs. Each lot is its own call, so each has the whole timeout. */
-export function askPage({ rows, ...input }: PageQuestion, room = LIMIT / 2): PageAnswer {
+export function askPage({ rows, ...input }: PageQuestion, room = MAX_FRAME / 2): PageAnswer {
   const lots = lotsOf(rows, room);
   const answers = lots.map((lot) => ask(pageRule, [{ ...input, lot }])[0]);
   if (lots.length === 1) return answers[0];

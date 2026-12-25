@@ -98,7 +98,9 @@ A frame is `[length u32][number u64][operation u8][payload]`, little-endian, and
 
 The program answers frames until input closes. It exits with 0 on a clean end, 1 on an interrupted read or write, and 2 on a refused request: over 8 MiB, unknown operation, malformed record, trailing bytes. `core/specs/Lib.antt` states exactly what was read and written in each case, and the proof holds on the machine code.
 
-The console starts one process per call, because calls made inside SQLite transactions are synchronous. A call takes at most one second, including the second attempt. A field of a type other than the expected one throws and is not converted. Cached replies have the binary's digest in their key.
+The console keeps a persistent `bwrap` child inside a dedicated Worker thread (`console/rattle-transport.ts` and `console/rattle-worker.ts`), exposing a synchronous API via `SharedArrayBuffer` and `Atomics.wait` for calls made inside SQLite transactions. The Worker verifies the binary SHA-256 against `core/manifest.sha256` (refusing symlinks), blocks re-entrant calls, enforces the 8 MiB frame limit and 64 MiB batch limit, tears down the entire process group on timeout (1 second budget) or crash so SQLite transactions roll back cleanly, and unrefs itself for clean process exit. Pre-warming runs before `BEGIN IMMEDIATE`. Cached replies are deeply frozen across two generations and keyed by the binary digest; unexpected field types and non-safe integers throw instead of converting.
+
+Two counters tell replies apart. The number in the frame (`req_id`) is one counter for the whole console process: it grows by one with each frame and does not restart with a new program, so a late reply never carries the number of a later request. A reply with another number or operation throws. The generation counts the programs. Each one gets its own Worker and its own pair of `SharedArrayBuffer`s, one for control and one for the frame, so an old Worker cannot write into the memory of the new one. The Worker stamps its generation in the control memory, and the main thread refuses a reply with another stamp.
 
 A history over 4 MiB of request does not go in one frame. `askPage` cuts it into lots of at most 4 MiB. Operation 33 counts each lot, operation 35 takes those counts and says how many runs to skip and to list in each lot, and operation 36 lists them. TypeScript only adds the counters and turns a place in a lot into a place in the history. A shorter history takes one call, operation 33.
 
@@ -123,34 +125,32 @@ rattle/run mutate                                         # all mutations, then 
 rattle/run gate                                           # full gate in 7 steps, the only command that installs
 rattle/run gate --cold                                    # same, with proofs rerun and named from the Bazel log
 rattle/run check-pr --base=<ref> [--head=<ref>] [--mode=auto|promise|impl]
-rattle/run shutdown                                       # stops the Bazel server
+rattle/run shutdown                                       # stops the Bazel server of the default output base
 ```
 
-The gate copies the candidate into a private, read-only directory and compares it with the verdict. Mutations, vectors and protocol tests run against that copy. Only then does it install into `bin/` and write `core/manifest.sha256`.
+The gate generates its own controlled bazelrc (`--nosystem_rc --nohome_rc --noworkspace_rc`). Before it starts Bazel for the first time, it checks the revision and the files of the Rattle checkout and the digests of both binaries. Before it builds, it checks that the build graph takes nothing from `pachete/` in that checkout and only `build/rattle` from its `build/`, the two directories that are not compared with Git. It then copies the candidate into a private read-only directory, and compares it with the verdict. Parallel mutation workers (`w0..w3` on isolated CoW copies, leaving the live working tree untouched), reference vectors, and protocol tests run against that copy. Only then does the gate install content-addressed into `bin/<sha>/tp2_core` (plus `bin/tp2_core`) and replace `core/manifest.sha256`, written first under a new name with an exclusive open. Under `--cold`, the gate requires a clean Git tree and asserts from Bazel's execution log that `RattleContracts`, `RattleTyping`, `RattleTheorem`, and `RattleVerdict` (including test harnesses) ran in `linux-sandbox` with `cacheHit=false` and zero `RattleTake` actions.
 
-Do not call Bazel directly. `rattle/tools/b` keeps a single server and logs timings to `~/.cache/testpigeon2-metrics/runs.jsonl`.
+Do not call Bazel directly. `rattle/tools/b` runs one command at a time for each output base, and Bazel keeps one server for each. The gate, the build and the tests share the server of the default output base. The mutation workers `w0..w3` each have their own, in `~/.cache/testpigeon2-mutate/w0..w3/base`, next to their copies of the tree; those servers end after a minute without work. A `mutate` that fails waits for all four workers. One that is interrupted ends their process groups, Bazel clients included. `rattle/run shutdown` stops only the default server. `tools/b` logs timings to `~/.cache/testpigeon2-metrics/runs.jsonl` (override cache paths with `TP2_CACHE_DIR`, `TP2_BAZEL_ROOT`, `TP2_DISK_CACHE`, `TP2_REPO_CACHE`).
 
 ## One PR, one kind of change
 
-`rattle/run check-pr --base=<ref>` judges commits and picks the mode from the changed files:
+`rattle/run check-pr --base=<ref>` judges the committed `--head` tree via `git archive` (never the dirty working tree) and picks the mode from the changed files:
 
-- **Logic** (`promise`): touches `specs/`, `lemmas/` or `tests/`. The domains with changed logic are exactly those with changed tests, and nothing from the console is included.
-- **Implementation** (`impl`): console, function bodies and proofs. Signatures, contracts and reference tests stay. So do `src/lib.rt` under `rules/`, `console/rattle.test.ts` and `console/rattle-vectors.test.ts`, which compare the binary with the vectors.
+- **Logic** (`promise`): touches `specs/`, `lemmas/` or `tests/`. The domains with changed logic are exactly those with changed tests, nothing from the console is included, and canonical `(rule, input)` identities in `vectors.jsonl` cannot shrink relative to `git merge-base`. The check prints each vector that is new or has another `expected`, without refusing it; the PR explains them.
+- **Implementation** (`impl`): console, function bodies and proofs. Signatures, contracts, crate attributes (`#![total]`, `#![never_panics]`), and reference tests stay. So do `src/lib.rt` and `proofs/Impls.antt` under `rules/`, `console/rattle-transport.ts`, `console/rattle-worker.ts`, every `console/rattle*.test.ts`, new ones included, `package.json`, and `scripts/check-pr.test.ts`.
 
-A change that needs both goes in two PRs, `promise` first. Neither mode accepts deleted reference tests, fewer vectors, or changes in `tools/`, `core/src/main.rt`, `.bazelrc` and `.github/`. The maintainer integrates those by hand. In CI the judge comes from the base branch. Whether the check is required for merge depends on repository settings, not on these files.
+A change that needs both goes in two PRs, `promise` first. Neither mode accepts symlinks, submodules, `.gitattributes` changes, deleted reference tests, dropped vector identities, or changes in `tools/`, `core/src/main.rt`, `core/manifest.sha256`, `.bazelrc` and `.github/`. The maintainer integrates those by hand, and takes the manifest from a run of the gate. In CI the judge comes from the base branch. Whether the check is required for merge depends on repository settings, not on these files.
 
 ## Setting up a new machine
 
 The gate expects the Rattle checkout in `~/.cache/rattle-dovezi/rattle` and Bazel at `~/.cache/rattle-dovezi-rust/bazel` (or `BAZEL`). It verifies the revision and both binaries by digest; the pinned values are in `tools/gate.sh`.
 
-`tools/user.bazelrc` is not tracked in Git. Write it with the machine's paths:
+`tools/user.bazelrc` is not tracked in Git. Write it with only the allowed machine paths and job count:
 
 ```
 common --override_module=rattle=<Rattle checkout>
 build --disk_cache=<a directory used only by testpigeon2>
-build --jobs=2
-build --local_resources=cpu=4
-build --local_resources=memory=16000
+build --jobs=4
 ```
 
 Bazel downloads nothing, so `~/.cache/testpigeon2-bazel/cache/repos` has to be populated once. Do not put a `user.bazelrc` in the Rattle checkout: the gate refuses it.
@@ -161,7 +161,8 @@ Commit `733abbb` contains `rules/06-sonda`: redaction of two secret shapes, URL 
 
 ## Conventions
 
-- Above every rule, a comment in English says when it applies and what it yields. The rules of `01-calificare` and the tools still have theirs in Romanian.
+- Above every rule, a comment in English says when it applies and what it yields. The rules of `01-calificare`, `run`, `tools/lint.ts` and `tools/oracle.sh` still have theirs in Romanian.
+- In `rules/`, each equation of a public `ensures` has `result` alone on one side, or read through one function of `specs/`, and a call of `specs/` without `result` on the other (L07). A function that writes instead of returning says the same about `out.new`.
 - If a proof fails, fix the code or the proof. Do not weaken `ensures` and do not add `requires`.
 - `# expect:` names the proof: `has goals` next to the function name, or the equality with `expected type.*◌≡◌`. A bare `expected type` is refused.
 - A crate has a single `#[test]`, for the link with the machine code. The rest is proof, vectors and mutations.

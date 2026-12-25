@@ -1,6 +1,6 @@
 # path	sha256	killer	pattern
 core/tests/mutations/bad-exit-code.diff	1adab512a242c60a04a902c9fed7840162e293b0dbee596aa3f8be5a0a0c2a31	proof	expected type.*◌≡◌.*0 2|CleanEof|BadFrame
-core/tests/mutations/drop-never-panics.diff	9a50fb089b3b23dfa86ccbd3a93cad7bd3b1209c63f430f31019e03fffd3848b	proof	may_panic|Guarantee|its_claim
+core/tests/mutations/drop-never-panics.diff	5011d05d9d86b65fe0aee98610b36fca074d527d6ce2df6ca07add613583f08b	proof	may_panic|its_claim
 core/tests/mutations/unknown-op.diff	8f5f1a15049bc6a6e1525e7e81f7d25e51983dd21c22c5bbbfd50a5f330784c9	proof	respond-respond.*has goals
 rules/00-wire/tests/mutations/bool-tag.diff	df88dd53969aa130af7a6c7b07e2ff89341d637c99c08a0ae1399cba80c8df46	proof	get_bool.*has goals
 rules/01-calificare/tests/mutations/answer-one-byte-left.diff	9bcb2319fe6d499c827c35ec6e0b592039716cf0f5d066a3fc9b48f0fc8fad23	proof	answer-handle_batch.*has goals

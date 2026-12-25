@@ -12,19 +12,23 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import {
-  CLIENT, REGISTRY, code, importsLemma, lintClient, lintConsumer, lintContracts, lintGuarantee, lintMutation, lintRegistry, lintText,
-  linesOf, touchedBy, type Finding, type Mutant,
+  CLIENT, ENCODER, REGISTRY, code, countTests, importsLemma, lintClient, lintConsumer, lintContracts, lintEncoder, lintGuarantee,
+  lintMutation, lintRegistry, lintText, linesOf, touchedBy, type Finding, type Mutant,
 } from './lint-rules.ts';
 import { selfTest } from './lint-self.ts';
 
 const ROOT = process.cwd();
 
-function walk(dir: string, out: string[] = []): string[] {
+/** Every file under a directory. In rattle/ only its own bin/ and .bazel/ are skipped, which are built and not in Git: a name
+ * skipped at any depth would hide a crate. A link is refused, since it may show a file these rules never read. */
+function walk(dir: string, found: Finding[], out: string[] = []): string[] {
   if (!existsSync(dir)) return out;
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (['.bazel', '.git', 'node_modules', 'bin'].includes(entry.name)) continue;
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) walk(path, out);
+    const rel = relative(ROOT, path);
+    if (rel === 'bin' || rel === '.bazel' || (rel.startsWith('..') && entry.name === 'node_modules')) continue;
+    if (entry.isSymbolicLink()) found.push({ id: 'L01', file: rel, line: 1, msg: 'symbolic link' });
+    else if (entry.isDirectory()) walk(path, found, out);
     else if (entry.isFile()) out.push(path);
   }
   return out;
@@ -34,12 +38,13 @@ function lintRepo(base: string | undefined, head: string, skipRegistry: boolean)
   const found: Finding[] = [];
   const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
   const readOr = (rel: string) => (existsSync(join(ROOT, rel)) ? read(rel) : '');
-  const files = walk(ROOT).map((path) => relative(ROOT, path)).sort();
+  const files = walk(ROOT, found).map((path) => relative(ROOT, path)).sort();
   for (const rel of files) if (/\.(rt|antt|bazel|ts)$/.test(rel) || rel === '.bazelrc') lintText(rel, read(rel), found);
   for (const dir of ['console', 'nodes', 'scripts', 'packs']) {
-    for (const path of walk(join(ROOT, '..', dir))) if (path.endsWith('.ts')) lintConsumer(relative(ROOT, path), readFileSync(path, 'utf8'), found);
+    for (const path of walk(join(ROOT, '..', dir), found)) if (path.endsWith('.ts')) lintConsumer(relative(ROOT, path), readFileSync(path, 'utf8'), found);
   }
   lintClient(readOr(CLIENT), found);
+  for (const rel of [ENCODER, CLIENT]) lintEncoder(rel, readOr(rel), found);
   lintGuarantee(readOr('core/proofs/Lib.antt'), readOr('core/proofs/Guarantee.antt'), found);
 
   const crates = files.filter((rel) => rel.startsWith('rules/') && rel.endsWith('/BUILD.bazel')).map(dirname);
@@ -62,7 +67,7 @@ function lintRepo(base: string | undefined, head: string, skipRegistry: boolean)
       if (!importsLemma(readOr(`${crate}/proofs/Lib.antt`), name)) add('L05', `proofs/Lib.antt nu importă lemmas/${name}`);
     }
     const sources = files.filter((rel) => rel.startsWith(`${crate}/src/`) && rel.endsWith('.rt'));
-    const tests = sources.flatMap((rel) => linesOf(read(rel))).filter((raw) => code(raw, 'rt').trim() === '#[test]').length;
+    const tests = sources.reduce((sum, rel) => sum + countTests(read(rel)), 0);
     if (tests > 1) add('L08', `${tests} funcții #[test]; una singură verifică legătura cu codul mașină`);
     if (!sources.some((rel) => mutated.has(rel))) add('L10', 'crate fără mutație');
     for (const rel of sources) {

@@ -2,9 +2,8 @@
 // Needs the binary that rattle/run gate installs, and bwrap, as rattle.test.ts does.
 //   pnpm exec tsx --test console/rattle-vectors.test.ts
 import assert from 'node:assert/strict';
-import child, { execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { syncBuiltinESMExports } from 'node:module';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,7 +12,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { rules } from '../rattle/rules/02-queue/tests/replay.ts';
 import { eligibleModels, executionModel, isFlowModel, isLiteModel, readRoutes, TRIAGE } from './models.ts';
-import { askBatches, askClaim, askLaunches, askLots, askPage, BINARY, ping, type PageQuestion } from './rattle.ts';
+import { askBatches, askClaim, askLaunches, askLots, askPage, BINARY, type PageQuestion } from './rattle.ts';
 import { reviewNext } from './reviews.ts';
 import { childEnv } from './runner.ts';
 import { card, stageBand, stagedModel } from './scenario-page.ts';
@@ -279,38 +278,12 @@ test('a field of another type is refused, never converted', { skip }, () => {
   for (const bad of [null, 'x', true]) assert.throws(() => ask({ chain: bad }), /așteptam un lanț/);
 });
 
-test('a call stuck once is asked again within the same second, and only once', { skip }, (t) => {
-  const real = child.spawnSync;
-  const limits: number[] = [];
-  let stuck = 1;
-  t.mock.method(child, 'spawnSync', (file: string, args: string[], options: { timeout: number }) => {
-    limits.push(options.timeout);
-    // A stuck program uses all its time.
-    if (stuck > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, options.timeout);
-    return stuck-- > 0 ? { error: Object.assign(new Error('spawnSync ETIMEDOUT'), { code: 'ETIMEDOUT' }) } : real(file, args, options);
-  });
-  syncBuiltinESMExports();
-  try {
-    assert.equal(ping(Buffer.from('a')).toString(), 'a');
-    stuck = 9;
-    const start = performance.now();
-    assert.throws(() => ping(Buffer.from('a')), /ETIMEDOUT/);
-    // One budget for both tries, not one each; the slack is for a loaded machine.
-    assert.ok(performance.now() - start < 1200);
-    assert.equal(limits.length, 4);
-    for (const at of [0, 2]) assert.ok(limits[at] <= 500 && limits[at] + limits[at + 1] <= 1000, limits.join(' '));
-  } finally {
-    t.mock.restoreAll();
-    syncBuiltinESMExports();
-  }
-});
-
 test('a child process finds the program with only the environment runner.ts gives it', { skip }, () => {
   // An empty HOME: no settings of this machine, so the ids below come only from the rule.
   // The gate's candidate is not installed yet, so only its two variables come along.
   const { TP2_RATTLE_BIN, TP2_RATTLE_SHA } = process.env;
   const env = { ...childEnv('sub/gpt-5.6-luna', root, root, {}, 'k', { PATH: process.env.PATH, HOME: root }),
-    ...(TP2_RATTLE_BIN && { TP2_RATTLE_BIN, TP2_RATTLE_SHA }) };
+    ...(TP2_RATTLE_BIN && { TP2_RATTLE_BIN, TP2_RATTLE_SHA, MSQA_OFFLINE: '1' }) };
   const code = `import('${new URL('./models.ts', import.meta.url).href}').then((it) => console.log(it.isLiteModel('sub/gpt-5.6-luna'), it.isLiteModel('x')))`;
   assert.equal(execFileSync(process.execPath, ['--import', 'tsx', '-e', code], { env, encoding: 'utf8' }).trim(), 'true false');
 });

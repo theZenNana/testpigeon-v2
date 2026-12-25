@@ -10,6 +10,7 @@ import {
   askRequest, askRetries, askReviews, askSlow, askStage, askStatuses, askTotals, askUnblocks, askView, askZones, type CaseAnswer, type CaseQuestion,
   type Admission, type AdmissionAnswer, type Shelved, type Switch,
 } from './rattle.ts';
+import { warmRattle } from './rattle-transport.ts';
 import type { StageProof } from './stage-proof.ts';
 import { openScenarios } from './scenarios.ts';
 
@@ -614,6 +615,13 @@ export function openStore(filename: string) {
     }
   };
 
+  /** A transaction that asks Rattle. Starting it takes much longer than a call, so it happens before the lock, and nothing is
+   * locked when it cannot start. The others work without Rattle. */
+  const decision = <T>(work: () => T): T => {
+    warmRattle();
+    return transaction(work);
+  };
+
   // Copies the old two-model case rules once. case_reviews stays for a console rolled back to the old version; the marker
   // keeps its later rows, and a rule reset here, from coming back on reopen. A rename would fail once the old console recreates it.
   transaction(() => {
@@ -689,14 +697,14 @@ export function openStore(filename: string) {
     archiveBatch,
     /** Archives the set archiveKey names, checked under the write lock; 0 when that set changed since. */
     archive: (archiveKey: string): number =>
-      transaction(() => {
+      decision(() => {
         const ids = archivableIds();
         return ids.length && keyOf(ids) === archiveKey ? archiveAll(ids) : 0;
       }),
     /** Archives exactly these runs, checked under the write lock; 0 and nothing archived when any of them is not archivable. */
     archiveIds(ids: readonly string[]): number {
       const unique = [...new Set(ids)];
-      return transaction(() => {
+      return decision(() => {
         const found = new Map(selectShelved.all(JSON.stringify(unique)).map((row) => [String(row.id), toShelved(row)]));
         return askArchivable(unique.map((id) => found.get(id))).all ? archiveAll(unique) : 0;
       });
@@ -724,7 +732,7 @@ export function openStore(filename: string) {
     /** Queues one review per run and model, checked under the write lock; 0 and nothing written when any id or model is not reviewable. */
     requestReviews(ids: string[], models: string[]): number {
       const unique = [...new Set(ids)];
-      return transaction(() => queueReviews(unique, [...new Set(models)]));
+      return decision(() => queueReviews(unique, [...new Set(models)]));
     },
     /** The global reviewers enqueue requires of a browser run without its own rule; [] when automatic review is off. */
     autoReviewModels,
@@ -759,7 +767,7 @@ export function openStore(filename: string) {
         body: 'review: body must be 1-1200 characters',
         trace: 'review: traceId must be a UUID',
       }[flaw]);
-      transaction(() => {
+      decision(() => {
         const now = new Date().toISOString();
         if (!Number(finishRunningReview.run(status, text, traceId ?? null, now, id).changes)) {
           throw new Error(`review ${id}: not running`);
@@ -769,7 +777,7 @@ export function openStore(filename: string) {
     },
     /** Record interrupted attempts and apply the same retry limit as for other errors. */
     interruptReviews(): void {
-      transaction(() => {
+      decision(() => {
         const now = new Date().toISOString();
         retryFailed(interruptRunningReviews.all(now).map((row) => Number(row.id)), now);
       });
@@ -782,7 +790,7 @@ export function openStore(filename: string) {
     /** Freezes each browser run's reviewers and checks its model, the case's or else the global ones; a staged or Playwright run
      * also follows its case's stages. One refused run queues none of them. */
     enqueue(runs: Run[]): void {
-      transaction(() => {
+      decision(() => {
         const reviews = caseReviews();
         const models = caseModels();
         const global = autoReviewModels();
@@ -817,7 +825,7 @@ export function openStore(filename: string) {
     /** Starts a manual recording of a new case, running on its target without a model; finish ends it like any run. */
     beginRecording(run: Run): void {
       const { id, casePath, target } = run;
-      transaction(() => {
+      decision(() => {
         const refusal = askRecording(run, selectAwaited.all().map((row) => String(row.target)));
         if (refusal) throw new Error(`recording ${id}: ${{
           state: 'needs status running, recording and verifyDb true',
@@ -838,13 +846,13 @@ export function openStore(filename: string) {
       });
     },
     claim: (target: string): Run | undefined =>
-      transaction(() => {
+      decision(() => {
         const rows = selectWaiting.all(target);
         const at = askClaim(target, rows.map((row) => ({ status: String(row.status), target: row.target === null ? undefined : String(row.target), blocked: !!row.blocked })));
         return at === undefined ? undefined : toRun(startRun.get(target, new Date().toISOString(), Number(rows[at].at)));
       }),
     finish(run: Run): void {
-      transaction(() => {
+      decision(() => {
         // A run that is no longer running (interrupted by a restart) keeps the verdict already recorded.
         const queued = toRun(selectOne.get(run.id));
         const ending = askFinish(run, queued);
@@ -878,7 +886,7 @@ export function openStore(filename: string) {
     },
     /** Ends a batch's queued runs as interrupted and asks the scheduler to stop its running ones; the number of runs touched. */
     cancel: (batch: string): number =>
-      transaction(() => {
+      decision(() => {
         const of = members(batch);
         const ids = (wanted: 'queued' | 'running') => JSON.stringify(of.filter(({ side }) => side === wanted).map(({ row }) => String(row.id)));
         return Number(cancelQueued.run(new Date().toISOString(), ids('queued')).changes) + Number(cancelRunning.run(ids('running')).changes);
@@ -888,7 +896,7 @@ export function openStore(filename: string) {
     },
     // A stale form must not release a later block on the same target.
     unblock(target?: string, runId?: string): void {
-      transaction(() => {
+      decision(() => {
         const blocked = selectBlocked.all().map((row) => ({
           id: String(row.id), status: String(row.status), target: row.target === null ? undefined : String(row.target), blocked: true, wantedTarget: target, wantedId: runId,
         }));
