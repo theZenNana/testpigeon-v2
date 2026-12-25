@@ -1,12 +1,14 @@
 // The models the console offers and which case may run with which. Browser runs: supported LiteLLM models, listed by the
 // gateway at start, and for cases/e2e/ also the Claude models agent-run routes. Reviews: the Claude and Codex models of
 // ~/.config/agent-run2 (models.yaml route, kept only where runners/<runner>.yaml allows the id). Offline: fixed fixtures.
-// Imports only site.ts: store.ts and packs/app/nodes/port-guard.ts import this file.
+// The rules over these ids are in rattle/rules/01-calificare/tp2_model. Imports only site.ts and rattle.ts: store.ts and
+// packs/app/nodes/port-guard.ts import this file.
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import * as Schema from 'effect/Schema';
 import { parse } from 'yaml';
+import { askModels, askOffers, type Offer } from './rattle.ts';
 import { keyPath, site } from './site.ts';
 
 export type ReviewModel = string;
@@ -21,12 +23,6 @@ export const GEMINI_THRESHOLD = 0.5;
 export const GEMINI = 'google/gemini-decision-2-20261215';
 export const STUDIO = 'Google AI Studio';
 export const routerKeyPath = join(homedir(), '.config/openrouter-voice-50.key');
-// Agent-run ids reach argv and HTML: lowercase letters, digits, dots and dashes only.
-const SAFE_ID = /^[a-z0-9][a-z0-9.-]{0,63}$/;
-// LiteLLM models Midscene drives by screenshot: GLM 5.3 Flash and the GPT-5.x and GPT-6 families.
-const LITE_ID = /^sub\/(glm-5\.3-flash|gpt-5\.[a-z0-9.-]+|gpt-6([.-][a-z0-9.-]+)?)$/;
-// README, model verify 2026-12-15: the gateway lists these but answers 400 on the ChatGPT account.
-const UNSUPPORTED_LITE = new Set(['sub/gpt-5.4', 'sub/gpt-5.4-mini']);
 
 const offline = Boolean(process.env.NODE_TEST_CONTEXT) || process.env.MSQA_OFFLINE === '1';
 const FIXTURE_ROUTES = new Map<string, Runner>([
@@ -50,8 +46,11 @@ export function readRoutes(dir: string): Map<string, Runner> {
   const models = read('models.yaml');
   if (models === undefined) return new Map();
   const allow = { claude: allowed('claude'), codex: allowed('codex') };
-  return new Map(Object.entries(decodeRoute(models).route).filter((entry): entry is [string, Runner] =>
-    (entry[1] === 'claude' || entry[1] === 'codex') && SAFE_ID.test(entry[0]) && allow[entry[1]].has(entry[0])));
+  const routes = Object.entries(decodeRoute(models).route).filter((entry): entry is [string, Runner] =>
+    (entry[1] === 'claude' || entry[1] === 'codex') && allow[entry[1]].has(entry[0]));
+  // Agent-run ids reach argv and HTML, so only safe ones stay.
+  const facts = askModels(routes.map(([id, runner]) => ({ id, claude: runner === 'claude' })));
+  return new Map(routes.filter((_, index) => facts[index].safe));
 }
 
 const ROUTES = offline ? FIXTURE_ROUTES : readRoutes(join(homedir(), '.config/agent-run2'));
@@ -63,9 +62,11 @@ export const isReviewModel = (model: unknown): model is string => typeof model =
 export const reviewerRunner = (id: string): Runner | undefined => ROUTES.get(id);
 /** Only Claude reviewers see the run's screenshots. */
 export const hasImages = (id: string) => ROUTES.get(id) === 'claude';
-export const isLiteModel = (id: string) => LITE_ID.test(id) && !UNSUPPORTED_LITE.has(id);
+const factsOf = (id: string) => askModels([{ id, claude: hasImages(id) }])[0];
+/** A LiteLLM model Midscene drives by screenshot. */
+export const isLiteModel = (id: string) => factsOf(id).lite;
 /** A model a cases/e2e/ flow may run with: configured Claude, through agent-run, or supported LiteLLM. */
-export const isFlowModel = (id: unknown) => typeof id === 'string' && (hasImages(id) || isLiteModel(id));
+export const isFlowModel = (id: unknown) => typeof id === 'string' && factsOf(id).flow;
 
 /** 'claude-opus-5-5' is Claude Opus 5.5, 'gpt-6-astra' GPT-6 Astra, 'sub/glm-5.3-flash' GLM 5.3 Flash. */
 export const modelLabel = (id: string) =>
@@ -99,28 +100,17 @@ export async function discoverModels(): Promise<string[]> {
 }
 
 const OPUS = 'claude-opus-5-5';
-const isEvalCase = (path: string) => path.startsWith('cases/eval/');
-const isE2eCase = (path: string) => path.startsWith('cases/e2e/');
-// 'cases/' is the settings page's global model; native cases sit directly in cases/.
-const takesOpus = (path: string) => path === 'cases/' || /^cases\/[^/]+\.ya?ml$/.test(path);
+const offer = (path: string, models: readonly string[], global?: string, own?: string): Offer =>
+  ({ path, global, own, models: models.map((id) => ({ id, claude: hasImages(id), routed: ROUTES.has(id) })) });
 
-/** cases/eval/: Haiku only. cases/e2e/: configured Claude or supported LiteLLM. Other cases: what the console offers
- * except agent-run models, so LiteLLM in production and fixtures such as model-1 in tests; native cases and the settings
- * default also take Opus 5.5 when it is offered on the Claude runner. */
-export function eligibleModels(path: string, models: readonly string[]): string[] {
-  if (isEvalCase(path)) return models.filter((id) => id === HAIKU);
-  if (isE2eCase(path)) return models.filter(isFlowModel);
-  return models.filter((id) => id !== TRIAGE && (!ROUTES.has(id) || (id === OPUS && hasImages(id) && takesOpus(path))));
-}
+/** The offered models the case at path may run with, in order. 'cases/' is the settings page's global model. */
+export const eligibleModels = (path: string, models: readonly string[]): string[] => [...askOffers([offer(path, models)])[0].eligible];
 
-/** The model a case runs with. cases/eval/ always Haiku. Otherwise the case's override or the global default, '' when that
- * one is not eligible here, never replaced; with neither, Haiku for cases/e2e/ ('' when not offered) and Luna or the
- * first eligible non-agent-run model elsewhere. */
-export function executionModel(path: string, models: readonly string[], defaultModel?: string, override?: string): string {
-  if (isEvalCase(path)) return HAIKU;
-  const eligible = eligibleModels(path, models);
-  const chosen = override ?? defaultModel;
-  if (chosen !== undefined) return eligible.includes(chosen) ? chosen : '';
-  if (isE2eCase(path)) return eligible.includes(HAIKU) ? HAIKU : '';
-  return eligible.includes(LUNA) ? LUNA : eligible.find((id) => !ROUTES.has(id)) ?? '';
+/** The model a case runs with: its override or the global default, '' when that one is not eligible here, never replaced. */
+export const executionModel = (path: string, models: readonly string[], defaultModel?: string, override?: string): string =>
+  askOffers([offer(path, models, defaultModel, override)])[0].model;
+
+/** One call for many cases: eligibleModels and executionModel then answer from memory. */
+export function primeModels(cases: readonly { path: string; own?: string }[], models: readonly string[], defaultModel?: string) {
+  askOffers(cases.flatMap(({ path, own }) => [offer(path, models), offer(path, models, defaultModel, own)]));
 }

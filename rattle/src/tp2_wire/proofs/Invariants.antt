@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from RattleGenerated.Prelude use cond, length, true, ◌++◌, ◌≡◌, ◌≤◌
-from Rattle.tp2_wire.crate.given use decode-given, encode-given, natural-given, skip-given
+from Rattle.tp2_wire.crate.given use decode-given, encode-given, natural-given, skip-given, words-given
 use Rattle.tp2_wire.specs as specs
 
 -- Ce a rămas de citit dă același rezultat ca tot textul.
@@ -26,6 +26,12 @@ natural = record {
 abbrev pub decode {𝓁} : decode-given {𝓁, _}
 decode = record {
   loop-left = λ now. specs.pings now.left now.rest.now now.done ≡ specs.decode now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub words {𝓁} : words-given {𝓁, _}
+words = record {
+  loop-left = λ now. specs.items specs.word now.left now.rest.now now.done ≡ specs.list specs.word now.args.bytes.now;
   loop-left-measure = λ now. now.left;
 }
 

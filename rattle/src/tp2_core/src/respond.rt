@@ -1,12 +1,47 @@
 //! Alege operația și scrie răspunsul.
 
+use crate::answer::answer;
+use tp2_wire::{PING, decode, encode, header, put_header};
+
+/// Răspunsul la fiecare înregistrare, în ordine. O singură înregistrare refuzată, sau octeți în plus la final, refuză lotul.
+#[total]
+fn answers(op: u64, count: u64, start: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.answers op count start.now (specs.reply_header op count) }
+{
+    let mut out = Vec::new();
+    put_header(&mut out, op, count);
+    let mut left = count;
+    let mut rest = start;
+    while left > 0 {
+        let (text, after) = answer(op, rest)?;
+        out.extend_from_slice(&text);
+        rest = after;
+        left -= 1;
+    }
+    if rest.len() != 0 {
+        return None;
+    }
+    Some(out)
+}
+
 /// Răspunsul la o cerere întreagă. O cerere refuzată dă un răspuns gol: unul bun are mereu antet.
 #[total]
 pub fn respond(input: &[u8]) -> Vec<u8>
     ensures { result ≡ specs.respond input.now }
 {
-    match tp2_wire::decode(input) {
-        Some(records) => tp2_wire::encode(&records),
+    let Some((op, count, rest)) = header(input) else {
+        return Vec::new();
+    };
+    let reply = if op == PING {
+        match decode(input) {
+            Some(records) => Some(encode(&records)),
+            None => None,
+        }
+    } else {
+        answers(op, count, rest)
+    };
+    match reply {
+        Some(reply) => reply,
         None => Vec::new(),
     }
 }

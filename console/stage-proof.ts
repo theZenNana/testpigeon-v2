@@ -8,37 +8,33 @@ import { join } from 'node:path';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import { OPUS } from '../nodes/opus-client.ts';
-import { TRIAGE, GEMINI, STUDIO, GEMINI_THRESHOLD } from './models.ts';
+import { askDecisions, askOnlyOpus, askProof } from './rattle.ts';
 import { triageEvidence } from '../nodes/triage.ts';
 
+// Shapes only: rattle/rules/01-calificare/tp2_model says whether a decision or a proof holds.
 const Decision = Schema.Struct({
-  id: Schema.String.check(Schema.isPattern(/^gen-[\w-]{1,150}$/)),
-  model: Schema.Literal(GEMINI),
-  provider: Schema.Literal(STUDIO),
-  score: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
-  mode: Schema.Literals(['record', 'viewport']),
-  digest: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
-  opusTrace: Schema.optional(Schema.String.check(Schema.isUUID())),
+  id: Schema.String,
+  model: Schema.String,
+  provider: Schema.String,
+  score: Schema.Number,
+  mode: Schema.String,
+  digest: Schema.optional(Schema.String),
+  opusTrace: Schema.optional(Schema.String),
   opusAccepted: Schema.optional(Schema.Boolean),
 });
-const isDecision = Schema.is(Decision);
-function validDecision(d: unknown): d is typeof Decision.Type {
-  return isDecision(d) && (d.mode === 'viewport') === !!d.digest &&
-    (d.score < GEMINI_THRESHOLD) === !!d.opusTrace && !!d.opusTrace === (d.opusAccepted !== undefined);
-}
 
 /** Recheck stored decisions before a full run can continue or a Playwright export can open. */
-export const acceptedDecision = (d: unknown) => validDecision(d) && d.opusAccepted !== false;
+export const acceptedDecision = (d: unknown) => askDecisions([d])[0];
 
-const StageProof = Schema.Struct({
+const Shape = Schema.Struct({
   model: Schema.String,
   hash: Schema.String,
-  kind: Schema.Literals(['execution', 'visual', 'agent-visual', 'triage']),
+  kind: Schema.String,
   decision: Schema.optional(Decision),
   runLogSha256: Schema.optional(Schema.String),
 });
-export type StageProof = typeof StageProof.Type;
-const decode = Schema.decodeUnknownOption(Schema.fromJsonString(StageProof));
+export type StageProof = typeof Shape.Type;
+const decode = Schema.decodeUnknownOption(Schema.fromJsonString(Shape));
 
 // The agent-run log as child.ts left it: runDir/haiku.jsonl, a regular file.
 function runLogSha256(runDir: string): string {
@@ -50,9 +46,17 @@ function runLogSha256(runDir: string): string {
 /** For child.ts, with checkClaudeRuns on the same runDir: a claude-opus-5-5 run with no Midscene call counted and no
  * deterministic plan. `metricModels`, the summary's models, may name no other model. */
 export function agentVisualProof(runDir: string, hash: string, metricModels: readonly string[]): StageProof {
-  if (metricModels.some((name) => name !== OPUS)) throw new Error(`the Midscene metrics name another model than ${OPUS}`);
+  if (!askOnlyOpus(metricModels)) throw new Error(`the Midscene metrics name another model than ${OPUS}`);
   return { model: OPUS, hash, kind: 'agent-visual', runLogSha256: runLogSha256(runDir) };
 }
+
+const observe = <T>(read: () => T): { value?: T; error?: unknown } => {
+  try {
+    return { value: read() };
+  } catch (error) {
+    return { error };
+  }
+};
 
 // The proof when it is a regular file that names the requested model and hash; otherwise throws why it proves nothing.
 export function readStageProof(runDir: string, expected: { model: string; hash: string }, summaryModel: string | undefined): StageProof {
@@ -62,21 +66,22 @@ export function readStageProof(runDir: string, expected: { model: string; hash: 
   if (!stat.isFile()) throw new Error('stage-proof.json is not a regular file');
   const proof = Option.getOrUndefined(decode(readFileSync(file, 'utf8')));
   if (!proof) throw new Error('stage-proof.json is malformed');
-  if (proof.model !== expected.model) throw new Error(`stage-proof.json names ${proof.model}, not the requested ${expected.model}`);
-  if (proof.hash !== expected.hash) throw new Error('stage-proof.json is for another case hash');
-  if (proof.model === TRIAGE || proof.kind === 'triage' || proof.decision) {
-    const d = proof.decision;
-    if (proof.model !== TRIAGE || proof.kind !== 'triage' || !validDecision(d) || summaryModel !== undefined)
-      throw new Error('invalid Gemini or Opus proof');
-    const evidence = triageEvidence(runDir);
-    if (d.mode !== evidence.mode || d.digest !== evidence.digest) throw new Error('triage: screenshot changed');
-  }
-  if (proof.kind === 'visual' && summaryModel !== proof.model)
-    throw new Error(`visual run proves ${proof.model} but its summary names ${summaryModel ?? 'no model'}`);
-  if (proof.kind !== 'visual' && summaryModel !== undefined && summaryModel !== proof.model)
-    throw new Error(`${proof.kind} run proves ${proof.model} but its summary names ${summaryModel}`);
-  if (proof.kind === 'agent-visual' && proof.model !== OPUS) throw new Error(`agent-visual run proves ${proof.model}, not ${OPUS}`);
-  if (proof.kind === 'agent-visual' && proof.runLogSha256 !== runLogSha256(runDir))
-    throw new Error('haiku.jsonl is not the agent-run log child.ts checked');
-  return proof;
+  const capture = observe(() => triageEvidence(runDir));
+  const log = observe(() => runLogSha256(runDir));
+  const flaw = askProof({ proof, expected, summary: summaryModel, capture: capture.value, log: log.value });
+  if (flaw === undefined) return proof;
+  // A flaw that is a missing file keeps the reading's own error.
+  if (flaw === 'no-capture') throw capture.error;
+  if (flaw === 'no-log') throw log.error;
+  throw new Error({
+    malformed: 'stage-proof.json is malformed',
+    'other-model': `stage-proof.json names ${proof.model}, not the requested ${expected.model}`,
+    'other-hash': 'stage-proof.json is for another case hash',
+    'invalid-triage': 'invalid Gemini or Opus proof',
+    'other-capture': 'triage: screenshot changed',
+    'visual-summary': `visual run proves ${proof.model} but its summary names ${summaryModel ?? 'no model'}`,
+    'other-summary': `${proof.kind} run proves ${proof.model} but its summary names ${summaryModel}`,
+    'not-opus': `agent-visual run proves ${proof.model}, not ${OPUS}`,
+    'other-log': 'haiku.jsonl is not the agent-run log child.ts checked',
+  }[flaw]);
 }

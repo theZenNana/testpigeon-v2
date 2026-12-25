@@ -6,8 +6,8 @@ import { site } from './site.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { shortPaths } from './result.ts';
-import { isEval, isSlow, latestReviews, pageKind, requiredAnswers, reviewState, snapshotHistory, zoneMatches, type Review, type Run, type Status, type RunMedia, type Store, type ActiveBatch } from './store.ts';
-import { REVIEW_MODELS, modelLabel, hasImages, executionModel, eligibleModels, TRIAGE } from './models.ts';
+import { isEval, isSlow, latestReviews, pageKind, primeReviews, requiredAnswers, reviewState, snapshotHistory, zoneMatches, type Review, type Run, type Status, type RunMedia, type Store, type ActiveBatch } from './store.ts';
+import { REVIEW_MODELS, modelLabel, hasImages, executionModel, eligibleModels, primeModels, TRIAGE } from './models.ts';
 import { Html, html, type Part } from './html.ts';
 import { icon as lucide } from './icons.ts';
 import { ARCHIVE, BROWSER_GROUPS, CHAT, compareGroups, compareZones, placement, type CategoryCase } from './categories.ts';
@@ -16,7 +16,7 @@ import type { FlowEvidence, Frame } from './screenshots.ts';
 import { css } from './style.ts';
 import { guide, logo, mark } from './guide.ts';
 import type { Scenario, ScenarioSummary } from './scenarios.ts';
-import { e2eReady, eligibleModes, isBusy, qualification, qualified, runStage, scenarioPage, stageBand, stagedModel } from './scenario-page.ts';
+import { card, runStage, scenarioPage, stageBand, stagedModel } from './scenario-page.ts';
 import { modeTag, runModes } from './run-modes.ts';
 import { runTags } from './run-tags.ts';
 
@@ -161,6 +161,9 @@ const caseModel = (view: View, path: string) => {
   const entry = view.cases.find(c => c.path === path);
   return entry?.playwright === undefined ? executionModel(path, view.models, view.defaultModel, view.caseModels?.get(path)) : stagedModel(view, entry);
 };
+// Asks for all of a page's cases and reviews in one call; the rows below then answer from memory.
+const primeCases = (view: View, paths: readonly string[]) =>
+  primeModels([...new Set(paths)].map(path => ({ path, own: view.caseModels?.get(path) })), view.models, view.defaultModel);
 const tagsOf = (view: View, run: Run) => runTags(run, view.releaseOf?.(run), view.areas?.[run.casePath]);
 const modelValue = (model: string) => html`<span class="model-value">${glyph('cpu')}${model ? modelLabel(model) : 'Model indisponibil'}</span>`;
 const engineValue = (run: Run, model: string) =>
@@ -513,6 +516,8 @@ const runsPage = (view: View, history: NonNullable<View['history']>) => {
   const evals = kindOf(view) === 'eval';
   const base = tabHref(view.archive ? '/runs?archive=1' : '/runs', evals);
   const { runs, all, counts, active, slow, total, page, pages } = history;
+  primeCases(view, runs.map(run => run.casePath));
+  primeReviews(runs.map(run => ({ reviews: view.reviews?.get(run.id) ?? [], required: isFailed(run) ? run.requiredReviewModels : undefined })));
   const status = pick('status');
   const kinds = { browser: 0, eval: 0 };
   for (const [path, place] of history.categories) kinds[isEval(path) ? 'eval' : 'browser'] += place.count;
@@ -903,7 +908,7 @@ function byCase(view: View) {
 }
 
 // A playwright-aware case reads passed only once its qualification is complete; each run keeps its own verdict.
-const verdict = (view: View, entry: Case, last?: Run) => (last?.status === 'passed' && !qualified(view, entry) ? 'other' : last?.status ?? 'never');
+const verdict = (view: View, entry: Case, last?: Run) => (last?.status === 'passed' && !card(view, entry).qualified ? 'other' : last?.status ?? 'never');
 
 function health(view: View, entries: Case[], history: Map<string, Run[]>) {
   const counts = { passed: 0, failed: 0, error: 0, active: 0, other: 0 };
@@ -1002,6 +1007,7 @@ const dashboard = (view: View) => {
 };
 
 const casesPage = (view: View) => {
+  primeCases(view, view.cases.map(entry => entry.path));
   const params = view.url.searchParams;
   const q = params.get('q') ?? '';
   const restore = params.get('useless') === '1';
@@ -1044,9 +1050,9 @@ const casesPage = (view: View) => {
   // Why LLM automat may not launch a staged case: its next stage would rerun Mic on a case past it, or a run is active.
   const autoOff = (entry: Case) => {
     if (entry.playwright === undefined) return '';
-    const state = qualification(view, entry);
-    return isBusy(state) ? 'Cazul are o rulare în coadă sau în curs'
-      : e2eReady(entry, state) ? 'Etapele LLM sunt trecute. Alege explicit un mod de rulare' : '';
+    const { busy, e2eReady } = card(view, entry);
+    return busy ? 'Cazul are o rulare în coadă sau în curs'
+      : e2eReady ? 'Etapele LLM sunt trecute. Alege explicit un mod de rulare' : '';
   };
   const quick = (entries: Case[], group = false) => {
     if (!launch) return '';
@@ -1069,7 +1075,7 @@ const casesPage = (view: View) => {
     const off = autoOff(entry);
     const local = isInvitation(entry.path);
     return html`<tr data-search="${searchText(entry)}" data-zone="${zone}" data-group="${group}" data-status="${verdict(view, entry, last)}" data-path="${entry.path}" data-title="${entry.title}" data-run-model="${view.caseModels?.get(entry.path) ?? ''}" data-eligible="${JSON.stringify(eligibleModels(entry.path, view.models))}" data-review-mode="${mode}" data-review-models="${JSON.stringify(reviewers)}">
-  ${launch && html`<td class="check"><input type="checkbox" form="batch" name="casePath" value="${entry.path}" id="case-${index}" aria-label="Selectează ${entry.title}"${entry.error && html` disabled`} data-model="${model}" data-available="${String(!off && (local || view.models.includes(model)))}"${off && html` data-auto-off="${off}"`} data-modes="${eligibleModes(view, entry).join(' ')}"></td>`}
+  ${launch && html`<td class="check"><input type="checkbox" form="batch" name="casePath" value="${entry.path}" id="case-${index}" aria-label="Selectează ${entry.title}"${entry.error && html` disabled`} data-model="${model}" data-available="${String(!off && (local || view.models.includes(model)))}"${off && html` data-auto-off="${off}"`} data-modes="${card(view, entry).modes.join(' ')}"></td>`}
   <td data-label="Caz"><a class="strong" href="${scenarioHref(entry.path)}">${entry.title}</a>
     <code class="path" title="${entry.path}">${entry.path.replace(/^cases\//, '')}</code>
     ${entry.playwright !== undefined && stageBand(view, entry)}
@@ -1088,7 +1094,7 @@ const casesPage = (view: View) => {
   <td class="actions"><div class="row-tools"><a href="${scenarioHref(entry.path)}">Istoric ${summary?.total ?? 0}</a>
     ${entry.playwright !== undefined
       // A staged case launches in the chosen mode whatever its last run; E2E and the export stay on its page.
-      ? [quick([entry]), e2eReady(entry, qualification(view, entry)) && html`<a class="button small" href="${scenarioHref(entry.path)}">${glyph('code')}Deschide E2E</a>`]
+      ? [quick([entry]), card(view, entry).e2eReady && html`<a class="button small" href="${scenarioHref(entry.path)}">${glyph('code')}Deschide E2E</a>`]
       : last && !isActive(last) && last.engine !== 'playwright' ? rerunActions(view, last) : quick([entry])}
     <button type="button" class="small" data-open="move-cases" data-move="${entry.path}">Mută</button>
     ${triageButton(entry.path, restore)}</div></td>
@@ -1142,7 +1148,7 @@ const casesPage = (view: View) => {
   const localCases = localOnly && launch && !restore && zoneFilter !== ARCHIVE
     ? current.filter(entry => isInvitation(entry.path)) : [];
   const e2eOn = !localOnly && launch && !evals && !restore && view.targets.includes(TEST_URL);
-  const ready = e2eOn ? current.filter(entry => !isInvitation(entry.path) && eligibleModes(view, entry).includes('playwright')).length : 0;
+  const ready = e2eOn ? current.filter(entry => !isInvitation(entry.path) && card(view, entry).modes.includes('playwright')).length : 0;
   const e2eAll = e2eOn && html`<form method="post" action="/runs" class="direct" id="e2e-all-live" data-live="${digest([ready, view.csrf])}">
     ${formKeys(view)}${hidden('engine', 'playwright')}${hidden('model', 'auto')}${hidden('target', TEST_URL)}${hidden('verifyDb', 'true')}${hidden('playwrightAll', '1')}
     <button type="submit"${!ready && html` disabled`}>${glyph('play')}Rulează E2E · ${ready} pregătite</button>

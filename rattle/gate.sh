@@ -98,7 +98,7 @@ mv -f bin/tp2_core.next bin/tp2_core
 mv -f bin/manifest.json.next bin/manifest.json
 cat bin/manifest.json
 
-# 7. Adaptorul, pe binarul instalat.
+# 7. Adaptorul și testul diferențial, pe binarul instalat.
 cd ..
-TP2_REQUIRE_BINARY=1 pnpm exec tsx --test console/rattle.test.ts
+TP2_REQUIRE_BINARY=1 pnpm exec tsx --test console/rattle.test.ts console/rattle-vectors.test.ts
 echo "gate: totul a trecut"

@@ -1,0 +1,236 @@
+//! Citește datele regulilor. Câmpurile vin în ordinea din structuri.
+
+use tp2_model::decision::Decision;
+use tp2_model::offer::Offered;
+use tp2_model::proof::{Capture, Found, Proof};
+use tp2_model::review::Review;
+use tp2_qualify::card::Facts;
+use tp2_qualify::launch::{Chain, Request};
+use tp2_qualify::stages::{Case, Run, Version};
+use tp2_wire::{flag, maybe_flag, maybe_integer, maybe_word, number, word};
+
+ghost { use Rattle.tp2_wire.specs as wire };
+
+#[total]
+fn decision<'a>(bytes: &'a [u8]) -> Option<(Decision, &'a [u8])>
+    ensures { wire.seen result ≡ specs.decision bytes.now }
+{
+    let (id, rest) = word(bytes)?;
+    let (model, rest) = word(rest)?;
+    let (provider, rest) = word(rest)?;
+    let (score, rest) = number(rest)?;
+    let (mode, rest) = word(rest)?;
+    let (digest, rest) = maybe_word(rest)?;
+    let (opus_trace, rest) = maybe_word(rest)?;
+    let (opus_accepted, rest) = maybe_flag(rest)?;
+    Some((Decision { id, model, provider, score, mode, digest, opus_trace, opus_accepted }, rest))
+}
+
+#[total]
+pub fn maybe_decision<'a>(bytes: &'a [u8]) -> Option<(Option<Decision>, &'a [u8])>
+    ensures { wire.seen result ≡ wire.maybe specs.decision bytes.now }
+{
+    let (is_there, rest) = flag(32, bytes)?;
+    if !is_there {
+        return Some((None, rest));
+    }
+    let (decision, rest) = decision(rest)?;
+    Some((Some(decision), rest))
+}
+
+#[total]
+fn offered<'a>(bytes: &'a [u8]) -> Option<(Offered, &'a [u8])>
+    ensures { wire.seen result ≡ specs.offered bytes.now }
+{
+    let (id, rest) = word(bytes)?;
+    let (claude, rest) = flag(32, rest)?;
+    let (routed, rest) = flag(32, rest)?;
+    Some((Offered { id, claude, routed }, rest))
+}
+
+#[total]
+pub fn offers<'a>(bytes: &'a [u8]) -> Option<(Vec<Offered>, &'a [u8])>
+    ensures { wire.seen result ≡ wire.list specs.offered bytes.now }
+{
+    let (count, start) = number(bytes)?;
+    let mut left = count;
+    let mut rest = start;
+    let mut done = Vec::new();
+    while left > 0 {
+        let (it, after) = offered(rest)?;
+        done.push(it);
+        rest = after;
+        left -= 1;
+    }
+    Some((done, rest))
+}
+
+#[total]
+fn review<'a>(bytes: &'a [u8]) -> Option<(Review, &'a [u8])>
+    ensures { wire.seen result ≡ specs.review bytes.now }
+{
+    let (id, rest) = number(bytes)?;
+    let (model, rest) = word(rest)?;
+    let (status, rest) = word(rest)?;
+    Some((Review { id, model, status }, rest))
+}
+
+#[total]
+pub fn reviews<'a>(bytes: &'a [u8]) -> Option<(Vec<Review>, &'a [u8])>
+    ensures { wire.seen result ≡ wire.list specs.review bytes.now }
+{
+    let (count, start) = number(bytes)?;
+    let mut left = count;
+    let mut rest = start;
+    let mut done = Vec::new();
+    while left > 0 {
+        let (it, after) = review(rest)?;
+        done.push(it);
+        rest = after;
+        left -= 1;
+    }
+    Some((done, rest))
+}
+
+#[total]
+pub fn proof<'a>(bytes: &'a [u8]) -> Option<(Proof, &'a [u8])>
+    ensures { wire.seen result ≡ specs.proof bytes.now }
+{
+    let (model, rest) = word(bytes)?;
+    let (hash, rest) = word(rest)?;
+    let (kind, rest) = word(rest)?;
+    let (decision, rest) = maybe_decision(rest)?;
+    let (log, rest) = maybe_word(rest)?;
+    Some((Proof { model, hash, kind, decision, log }, rest))
+}
+
+#[total]
+fn maybe_capture<'a>(bytes: &'a [u8]) -> Option<(Option<Capture>, &'a [u8])>
+    ensures { wire.seen result ≡ wire.maybe specs.capture bytes.now }
+{
+    let (is_there, rest) = flag(32, bytes)?;
+    if !is_there {
+        return Some((None, rest));
+    }
+    let (mode, rest) = word(rest)?;
+    let (digest, rest) = maybe_word(rest)?;
+    Some((Some(Capture { mode, digest }), rest))
+}
+
+#[total]
+pub fn found<'a>(bytes: &'a [u8]) -> Option<(Found, &'a [u8])>
+    ensures { wire.seen result ≡ specs.found bytes.now }
+{
+    let (model, rest) = word(bytes)?;
+    let (hash, rest) = word(rest)?;
+    let (summary, rest) = maybe_word(rest)?;
+    let (capture, rest) = maybe_capture(rest)?;
+    let (log, rest) = maybe_word(rest)?;
+    Some((Found { model, hash, summary, capture, log }, rest))
+}
+
+#[total]
+pub fn version<'a>(bytes: &'a [u8]) -> Option<(Version, &'a [u8])>
+    ensures { wire.seen result ≡ specs.version bytes.now }
+{
+    let (path, rest) = word(bytes)?;
+    let (hash, rest) = word(rest)?;
+    Some((Version { path, hash }, rest))
+}
+
+#[total]
+pub fn case<'a>(bytes: &'a [u8]) -> Option<(Case, &'a [u8])>
+    ensures { wire.seen result ≡ specs.case bytes.now }
+{
+    let (version, rest) = version(bytes)?;
+    let (playwright, rest) = maybe_flag(rest)?;
+    Some((Case { version, playwright }, rest))
+}
+
+#[total]
+fn run<'a>(bytes: &'a [u8]) -> Option<(Run, &'a [u8])>
+    ensures { wire.seen result ≡ specs.run bytes.now }
+{
+    let (path, rest) = word(bytes)?;
+    let (hash, rest) = maybe_word(rest)?;
+    let (recording, rest) = flag(32, rest)?;
+    let (engine, rest) = maybe_word(rest)?;
+    let (stage, rest) = maybe_word(rest)?;
+    let (status, rest) = word(rest)?;
+    let (model, rest) = maybe_word(rest)?;
+    let (actual_model, rest) = maybe_word(rest)?;
+    let (decision, rest) = maybe_decision(rest)?;
+    let (started, rest) = maybe_integer(rest)?;
+    let (ended, rest) = maybe_integer(rest)?;
+    let (verify_db, rest) = flag(32, rest)?;
+    let run = Run {
+        path,
+        hash,
+        recording,
+        engine,
+        stage,
+        status,
+        model,
+        actual_model,
+        decision,
+        started,
+        ended,
+        verify_db,
+    };
+    Some((run, rest))
+}
+
+#[total]
+pub fn runs<'a>(bytes: &'a [u8]) -> Option<(Vec<Run>, &'a [u8])>
+    ensures { wire.seen result ≡ wire.list specs.run bytes.now }
+{
+    let (count, start) = number(bytes)?;
+    let mut left = count;
+    let mut rest = start;
+    let mut done = Vec::new();
+    while left > 0 {
+        let (it, after) = run(rest)?;
+        done.push(it);
+        rest = after;
+        left -= 1;
+    }
+    Some((done, rest))
+}
+
+#[total]
+pub fn facts<'a>(bytes: &'a [u8]) -> Option<(Facts, &'a [u8])>
+    ensures { wire.seen result ≡ specs.facts bytes.now }
+{
+    let (is_invitation, rest) = flag(32, bytes)?;
+    let (is_broken, rest) = flag(32, rest)?;
+    let (has_test, rest) = flag(32, rest)?;
+    Some((Facts { is_invitation, is_broken, has_test }, rest))
+}
+
+#[total]
+fn maybe_chain<'a>(bytes: &'a [u8]) -> Option<(Option<Chain>, &'a [u8])>
+    ensures { wire.seen result ≡ wire.maybe specs.chain bytes.now }
+{
+    let (is_there, rest) = flag(32, bytes)?;
+    if !is_there {
+        return Some((None, rest));
+    }
+    let (small_model, rest) = maybe_word(rest)?;
+    let (playwright, rest) = maybe_flag(rest)?;
+    Some((Some(Chain { small_model, playwright }), rest))
+}
+
+#[total]
+pub fn request<'a>(bytes: &'a [u8]) -> Option<(Request, &'a [u8])>
+    ensures { wire.seen result ≡ specs.request bytes.now }
+{
+    let (version, rest) = version(bytes)?;
+    let (recording, rest) = flag(32, rest)?;
+    let (engine, rest) = maybe_word(rest)?;
+    let (stage, rest) = maybe_word(rest)?;
+    let (model, rest) = maybe_word(rest)?;
+    let (mode, rest) = maybe_word(rest)?;
+    let (chain, rest) = maybe_chain(rest)?;
+    let (verify_db, rest) = flag(32, rest)?;
+    Some((Request { version, recording, engine, stage, model, mode, chain, verify_db }, rest))
+}

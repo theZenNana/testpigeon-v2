@@ -1,13 +1,15 @@
 load("@rattle//bazel:rules.bzl", "rattle_binary")
 
 DEPS = [
+    "//rules/01-calificare/tp2_model",
+    "//rules/01-calificare/tp2_qualify",
     "//src/tp2_wire",
     "@rattle//library/std",
 ]
 
 # Pentru lucrul zilnic. Livrarea folosește `tp2_core`.
 rattle_binary(
-    name = "tp2_core_dev",
+    name = "tp2_core.quick",
     o3 = False,
     proved = True,
     deps = DEPS,

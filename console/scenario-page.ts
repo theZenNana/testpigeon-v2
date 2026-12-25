@@ -4,37 +4,43 @@ import { ARCHIVE, placement } from './categories.ts';
 import { html, glyph } from './html.ts';
 import { modelLabel } from './models.ts';
 import { site } from './site.ts';
-import { isEval, latestReviews, nextStage, pageKind, scenarioState, stageModel, type Run, type ScenarioState as State } from './store.ts';
+import { askCases, type CaseAnswer, type CaseQuestion } from './rattle.ts';
+import { isEval, latestReviews, pageKind, runsByCase, stateOf, type Run, type ScenarioState } from './store.ts';
 import type { View } from './views.ts';
 import type { Correction, Scenario } from './scenarios.ts';
 
 type Entry = View['cases'][number];
-type Stage = Exclude<State['next'], 'complete'>;
+type Stage = Exclude<ScenarioState['next'], 'complete'>;
+type Card = CaseAnswer & { state: ScenarioState };
 
-// Each view's runs by case, in the caller's newest-first order: built once per render, read by every row.
-const byPath = new WeakMap<View, Map<string, Run[]>>();
-/** The qualification of a case whose playwright is set, from the history http passes, else from view.runs. */
-export function qualification(view: View, entry: Entry): State {
-  let index = byPath.get(view);
-  if (!index) {
-    index = new Map();
-    for (const run of view.qualificationRuns ?? view.runs) {
-      const list = index.get(run.casePath);
-      if (list) list.push(run);
-      else index.set(run.casePath, [run]);
-    }
-    byPath.set(view, index);
+// Each view's cards, built once per render in one call and read by every row. The rules are in rattle/rules/01-calificare.
+const cards = new WeakMap<View, Map<Entry, Card>>();
+const cardsOf = (view: View, entries: readonly Entry[]) => {
+  const index = runsByCase(view.qualificationRuns ?? view.runs);
+  const test = view.targets.includes(site.testUrl);
+  const questions = entries.map((entry): CaseQuestion => ({
+    path: entry.path, hash: entry.hash, playwright: entry.playwright, broken: !!entry.error, test, models: view.models,
+    invitation: isInvitation(entry.path), archived: placement(entry).zone === ARCHIVE,
+    preferred: view.caseModels?.get(entry.path) ?? view.defaultModel, runs: index.get(entry.path),
+  }));
+  return askCases(questions).map((answer, at): Card => ({ ...answer, state: stateOf(answer, questions[at].runs ?? []) }));
+};
+/** What a case shows and may launch, from the history http passes, else from view.runs. */
+export function card(view: View, entry: Entry): Card {
+  let known = cards.get(view);
+  if (!known) {
+    const all = cardsOf(view, view.cases);
+    cards.set(view, known = new Map(view.cases.map((it, at) => [it, all[at]])));
   }
-  return scenarioState(entry, index.get(entry.path) ?? []);
+  let found = known.get(entry);
+  if (!found) known.set(entry, found = cardsOf(view, [entry])[0]);
+  return found;
 }
-const preferred = (view: View, entry: Entry) => view.caseModels?.get(entry.path) ?? view.defaultModel;
-export const stagedModel = (view: View, entry: Entry, state = qualification(view, entry)) =>
-  stageModel(nextStage(state), view.models, preferred(view, entry), entry);
-/** E2E opens once both Midscene stages passed on this version, and stays open to repeat after it passes. */
-export const e2eReady = (entry: Entry, state: State) =>
-  entry.playwright === true && (state.next === 'playwright' || state.next === 'complete');
-/** A playwright-aware case passes only when its qualification is complete; other cases keep their last verdict. */
-export const qualified = (view: View, entry: Entry) => entry.playwright === undefined || qualification(view, entry).complete;
+/** The model of the stage the case runs next, '' when none is offered. */
+export const stagedModel = (view: View, entry: Entry) => {
+  const { models, stage } = card(view, entry);
+  return models[stage];
+};
 
 const STAGE: Record<Stage, string> = { large: '1 Mare', small: '2 Mic', playwright: '3 E2E' };
 const WHERE: Record<Stage, string> = { large: 'modelul mare', small: 'modelul mic', playwright: 'E2E' };
@@ -46,61 +52,48 @@ export const runStage = (run: Run) =>
   run.engine === 'playwright' ? 'E2E · Playwright' : run.stage === 'large' ? 'Etapa 1 · Mare' : run.stage === 'small' ? 'Etapa 2 · Mic' : '';
 const FAILED: Record<string, string> = { failed: 'picată', error: 'eroare', interrupted: 'întreruptă' };
 
+// How each look of a stage reads: its classes, its icon and its hidden text; a failed one names its run's status.
+const LOOK: Record<Card['looks'][Stage], [string, string, string]> = {
+  blocked: ['badge', 'lock', 'blocată'],
+  passed: ['badge s-passed', 'circle-check', 'trecută'],
+  failed: ['badge s-failed', 'circle-x', ''],
+  active: ['badge s-running', 'loader-circle', 'în curs'],
+  current: ['chip', 'circle-dot', 'curentă'],
+};
+
 /** One compact row: 1 Mare · 2 Mic · 3 E2E, or Vizual AI for a visual case. Each stage links to its run and names its
  * model; state is in the icon and the hidden text too, never in the color alone. */
-export function stageBand(view: View, entry: Entry, state = qualification(view, entry)) {
+export function stageBand(view: View, entry: Entry) {
+  const { state, looks, models } = card(view, entry);
   const order: Stage[] = entry.playwright ? ['large', 'small', 'playwright'] : ['large', 'small'];
-  const at = order.indexOf(state.next as Stage);
-  const item = (stage: Stage, index: number) => {
+  const item = (stage: Stage) => {
     const run = state[stage];
     const model = stage === 'playwright' ? 'Playwright, fără model AI'
       : run ? modelLabel(run.actualModel ?? run.model ?? '') || 'model necunoscut'
-      : modelLabel(stageModel(stage, view.models, preferred(view, entry), entry)) || 'model indisponibil';
-    const current = index === at;
-    const [look, icon, text] = at >= 0 && index > at ? ['badge', 'lock', 'blocată']
-      : run?.status === 'passed' && !current ? ['badge s-passed', 'circle-check', 'trecută']
-      : run && FAILED[run.status] ? ['badge s-failed', 'circle-x', FAILED[run.status]]
-      : run && (run.status === 'queued' || run.status === 'running') ? ['badge s-running', 'loader-circle', 'în curs']
-      : ['chip', 'circle-dot', 'curentă'];
+      : modelLabel(models[stage]) || 'model indisponibil';
+    const [look, icon, name] = LOOK[looks[stage]];
+    const text = name || FAILED[run?.status ?? ''];
     const label = html`${glyph(icon)}${STAGE[stage]}<span class="sr-only"> · ${text} · ${model}</span>`;
-    const attributes = html` class="${look}" title="${model}"${current && html` aria-current="step"`}`;
+    const attributes = html` class="${look}" title="${model}"${stage === state.next && html` aria-current="step"`}`;
     return run && icon !== 'lock' ? html`<a href="${`/runs/${encodeURIComponent(run.id)}`}"${attributes}>${label}</a>` : html`<span${attributes}>${label}</span>`;
   };
   return html`<div class="pills stages" role="group" aria-label="Calificare">${order.map(item)}
     ${entry.playwright === false && html`<span class="tag">${glyph('scan-eye')}Vizual AI</span>`}
-    <span class="strong">${state.complete ? 'Complet' : at >= 0 ? `${AT[state[order[at]]?.status ?? ''] ?? 'Urmează'} ${WHERE[order[at]]}` : ''}</span></div>`;
+    <span class="strong">${state.next === 'complete' ? 'Complet' : `${AT[state[state.next]?.status ?? ''] ?? 'Urmează'} ${WHERE[state.next]}`}</span></div>`;
 }
 
 const hidden = (name: string, value: string) => html`<input type="hidden" name="${name}" value="${value}">`;
-export const isBusy = (state: State) => [state.large, state.small, state.playwright].some(run => run?.status === 'queued' || run?.status === 'running');
-type Mode = NonNullable<Run['mode']> | 'playwright';
-/** The explicit modes a case may launch now, on /cases and on its page: none on an invalid, unstaged, eval or busy case;
- * else the stage models offered, the test target for full and E2E, small after large passed on this version, E2E once
- * both did on a deterministic case. */
-export function eligibleModes(view: View, entry: Entry, state = qualification(view, entry)): Mode[] {
-  if (isInvitation(entry.path) && !entry.error && view.targets.includes(site.testUrl)) return ['playwright'];
-  if (entry.error || entry.playwright === undefined || isEval(entry.path) || isBusy(state)) return [];
-  const large = !!stageModel('large', view.models, preferred(view, entry), entry);
-  const small = !!stageModel('small', view.models, preferred(view, entry));
-  const test = view.targets.includes(site.testUrl);
-  const modes: [Mode, boolean][] = [
-    ['full', large && small && test], ['large', large], ['small', small && state.next !== 'large'],
-    ['playwright', test && e2eReady(entry, state)],
-  ];
-  return modes.filter(([, on]) => on).map(([mode]) => mode);
-}
 /** The current step's launch and, once E2E opens, its export. Standalone forms: none sits inside another. */
-function stageActions(view: View, entry: Entry, state: State) {
+function stageActions(view: View, entry: Entry) {
+  const { state, stage, busy, e2eReady: e2e } = card(view, entry);
   const keys = [hidden('csrf', view.csrf), hidden('requestId', randomUUID())];
-  const busy = isBusy(state);
   const midscene = view.targets.length > 0 && (state.next === 'large' || state.next === 'small');
-  const model = midscene ? stagedModel(view, entry, state) : '';
-  const e2e = e2eReady(entry, state);
+  const model = midscene ? stagedModel(view, entry) : '';
   const shared = view.targets.length === 1 && view.targets[0] === site.testUrl;
   return html`<div class="controls">
     ${midscene && html`<form method="post" action="/runs" class="direct">${keys}${hidden('casePath', entry.path)}${hidden('model', model)}
       ${hidden('target', shared ? site.testUrl : '')}${hidden('verifyDb', 'true')}
-      <button type="submit" class="primary"${(busy || !model) && html` disabled`}>${glyph('play')}${model ? `Rulează cu ${modelLabel(model)}` : MISSING[nextStage(state)]}</button></form>`}
+      <button type="submit" class="primary"${(busy || !model) && html` disabled`}>${glyph('play')}${model ? `Rulează cu ${modelLabel(model)}` : MISSING[stage]}</button></form>`}
     ${e2e && view.targets.includes(site.testUrl) && html`<form method="post" action="/runs" class="direct">${keys}${hidden('engine', 'playwright')}
       ${hidden('model', 'auto')}${hidden('target', site.testUrl)}${hidden('verifyDb', 'true')}${hidden('casePath', entry.path)}
       <button type="submit" class="primary"${busy && html` disabled`}>${glyph('play')}${state.next === 'complete' ? 'Reia E2E' : 'Rulează E2E'}</button></form>`}
@@ -109,18 +102,18 @@ function stageActions(view: View, entry: Entry, state: State) {
 }
 
 /** Other ways to run the case, one native form with its own requestId; the server resolves model=auto. Always on the test
- * target with DB checks; eligibleModes opens each radio. */
-function runModes(view: View, entry: Entry, state: State) {
-  const open = eligibleModes(view, entry, state);
-  const label = (stage: 'large' | 'small') => modelLabel(stageModel(stage, view.models, preferred(view, entry), entry)) || 'indisponibil';
-  const modes: [Mode, string][] = [
+ * target with DB checks; the card's modes open each radio. */
+function runModes(view: View, entry: Entry) {
+  const { busy, modes: open, models } = card(view, entry);
+  const label = (stage: 'large' | 'small') => modelLabel(models[stage]) || 'indisponibil';
+  const modes: [Card['modes'][number], string][] = [
     ['full', 'Cap-coadă'], ['large', `LLM mare · ${label('large')}`], ['small', `LLM mic · ${label('small')}`],
-    ...entry.playwright ? [['playwright', 'Playwright E2E'] as [Mode, string]] : [],
+    ...entry.playwright ? [['playwright', 'Playwright E2E'] as [Card['modes'][number], string]] : [],
   ];
   return html`<details class="review-request"><summary>Alte moduri de rulare</summary>
     <form method="post" action="/runs">${hidden('csrf', view.csrf)}${hidden('requestId', randomUUID())}${hidden('casePath', entry.path)}
       ${hidden('model', 'auto')}${hidden('target', site.testUrl)}${hidden('verifyDb', 'true')}
-      <fieldset class="run-modes"${isBusy(state) && html` disabled`}><legend>Mod de rulare</legend>
+      <fieldset class="run-modes"${busy && html` disabled`}><legend>Mod de rulare</legend>
         ${modes.map(([value, text]) => html`<label><input type="radio" name="mode" value="${value}" required${!open.includes(value) && html` disabled`}> ${text}</label>`)}
       </fieldset>
       <p class="muted">Pe app-test, cu verificări DB. ${entry.playwright ? 'Cap-coadă rulează mare, mic, apoi E2E și continuă singur până la primul eșec sau la final. LLM mic cere mare trecut, E2E cere ambele.'
@@ -177,7 +170,7 @@ export function scenarioPage(view: View, scenario: Scenario): string {
   const createdState = !created ? '' : createdOk ? 'Reușită din prima'
     : created.status !== 'passed' ? `Prima încercare: ${statuses[created.status] ?? created.status}`
     : created.hash && validHash ? 'Trecută pe altă versiune' : 'Trecută, versiune neconfirmată';
-  const state = entry?.playwright !== undefined && validHash && !entry.error ? qualification(view, entry) : undefined;
+  const staged = entry?.playwright !== undefined && validHash && !entry.error;
   const content = html`<p class="back"><a href="${'/cases' + (query.size ? `?${query}` : '')}">${glyph('arrow-left')} Înapoi la cazuri</a></p>
     <header class="head"><div><h1 class="analysis-body">${entry?.title ?? scenario.runs[0]?.title ?? scenario.casePath}</h1>
       <p class="muted analysis-body">${category ? [category.zone, category.group].filter(Boolean).join(' · ') : 'Categorie necunoscută'}</p>
@@ -187,9 +180,9 @@ export function scenarioPage(view: View, scenario: Scenario): string {
       <form method="post" action="/runs" class="direct">${hidden('csrf', view.csrf)}${hidden('requestId', randomUUID())}
         ${hidden('model', 'auto')}${hidden('target', '')}${hidden('verifyDb', 'true')}${hidden('casePath', entry.path)}
         <button type="submit" class="primary">${glyph('play')}Rulează local cu Playwright</button></form>`}
-    ${state && entry && html`${stageBand(view, entry, state)}${stageActions(view, entry, state)}
+    ${staged && html`${stageBand(view, entry)}${stageActions(view, entry)}
       ${entry.playwright && html`<p class="muted">Pașii sunt automați. Modelele verifică raportul. Playwright îi repetă fără AI.</p>`}
-      ${!view.useless?.has(entry.path) && category?.zone !== ARCHIVE && view.targets.includes(site.testUrl) && runModes(view, entry, state)}`}
+      ${!view.useless?.has(entry.path) && category?.zone !== ARCHIVE && view.targets.includes(site.testUrl) && runModes(view, entry)}`}
     ${!entry && html`<p class="callout warn">Cazul nu mai este în catalog. Istoricul rămâne disponibil.</p>`}
     ${entry?.error && html`<p class="callout warn analysis-body">Caz invalid: ${entry.error}</p>`}
     <div class="summary"><span class="chip"><b>${scenario.runs.length}</b> rulări, inclusiv arhive</span></div>

@@ -12,8 +12,8 @@ flock 9
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 start=$(date +%s.%N)
-# Serverul Bazel nu moștenește blocajul (9>&-), altfel l-ar ține până la shutdown.
-{ "$bazel" "--output_user_root=$cache/testpigeon2-bazel" "$@" 2>&1 >&3 9>&- | tee "$log" >&2; } 3>&1
+# Serverul Bazel nu moștenește blocajul (9) și nici ieșirea (3), altfel le-ar ține până la shutdown.
+{ "$bazel" "--output_user_root=$cache/testpigeon2-bazel" "$@" 2>&1 >&3 3>&- 9>&- | tee "$log" >&2; } 3>&1
 code=$?
 end=$(date +%s.%N)
 target=

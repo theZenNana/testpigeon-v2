@@ -2,6 +2,8 @@
 
 //! Citește o cerere de la intrare, scrie răspunsul la ieșire. Deciziile stau în `respond`.
 
+mod answer;
+mod read;
 mod respond;
 
 use respond::respond;

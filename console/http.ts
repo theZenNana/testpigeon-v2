@@ -19,10 +19,10 @@ import * as HttpServerResponse from 'effect/http/HttpServerResponse';
 import * as UrlParams from 'effect/http/UrlParams';
 import { automationResponse, automationToken, correctionToken } from './automation-api.ts';
 import { ARCHIVE, placement } from './categories.ts';
-import { eligibleModels, executionModel, isReviewModel } from './models.ts';
+import { eligibleModels, executionModel, isReviewModel, primeModels } from './models.ts';
 import { CASE_PATH, playwrightSpec } from './playwright-plan.ts';
 import { openScreenshot, openVideo, runArtifacts, videos } from './screenshots.ts';
-import { isEval, nextStage, openStore, scenarioState, stageModel, type Placement, type Run, type Store } from './store.ts';
+import { isEval, nextStage, openStore, primeStageModels, scenarioState, scenarioStates, stageModel, type Placement, type Run, type Store } from './store.ts';
 import { css } from './style.ts';
 import { areas, releases } from './run-tags.ts';
 import { kindOf, render, renderRerun, script, tabHref, TEST_URL, type View } from './views.ts';
@@ -431,6 +431,9 @@ const submit = Effect.gen(function* () {
   const useless = state.store.useless();
   const groups = state.store.groups();
   const catalog = new Map(state.cases().map((entry) => [entry.path, entry]));
+  // One call for every case this request may ask about; the single questions below then answer from memory.
+  const named = new Set(all('casePath'));
+  scenarioStates([...catalog.values()].filter((entry) => entry.playwright !== undefined && (everyPlaywright || named.has(entry.path))), history);
   // Every ready case skips one whose Playwright run, a full chain's included, is active on this version: else the busy
   // check below would refuse the whole batch for one case.
   const pending = (entry: Case) => history.some((run) => run.engine === 'playwright' && run.casePath === entry.path &&
@@ -455,9 +458,12 @@ const submit = Effect.gen(function* () {
   // A case without a Midscene stage (playwright absent, or a Playwright run) keeps the model rules it had before stages.
   const stages = cases.map((entry) => playwright || entry.playwright === undefined ? undefined
     : runMode === 'large' || runMode === 'full' ? 'large' : nextStage(scenarioState(entry, history)));
+  const placed = (entry: Case) => ({ ...entry, placement: groups.get(entry.path) ?? entry.placement });
+  primeStageModels(state.models, cases.flatMap((entry) => [{ preferred: preferred(entry), entry: placed(entry) }, { preferred: preferred(entry) }]));
+  primeModels(cases.map(({ path }) => ({ path, own: caseModels.get(path) })), state.models, defaultModel);
   const models = cases.map((entry, index) => {
     const stage = stages[index];
-    return stage ? stageModel(stage, state.models, preferred(entry), { ...entry, placement: groups.get(entry.path) ?? entry.placement })
+    return stage ? stageModel(stage, state.models, preferred(entry), placed(entry))
       : executionModel(entry.path, state.models, defaultModel, caseModels.get(entry.path));
   });
   const chains = runMode === 'full'

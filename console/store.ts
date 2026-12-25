@@ -4,8 +4,11 @@ import { isInvitation, LOCAL } from './invitations.ts';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { ARCHIVE, CHAT, evalPrefix, isEval, placement, type CategoryCase, type Placement } from './categories.ts';
-import { isReviewModel, REVIEW_MODELS, TRIAGE, type ReviewModel } from './models.ts';
-import { acceptedDecision, type StageProof } from './stage-proof.ts';
+import { isReviewModel, REVIEW_MODELS, type ReviewModel } from './models.ts';
+import {
+  askCases, askConflict, askLaunches, askModels, askNextRun, askReviews, askStage, type CaseAnswer, type CaseQuestion, type LaunchQuestion,
+} from './rattle.ts';
+import type { StageProof } from './stage-proof.ts';
 import { openScenarios } from './scenarios.ts';
 
 export { isEval, type Placement } from './categories.ts';
@@ -239,62 +242,63 @@ const runReviewState = `(select case when count(*) = 0 then 'none'
     else 'attention' end
   from run_reviews where id in (select max(id) from run_reviews where run_id = runs.id group by model))`;
 
+/** The latest review of each model, in the order the models first appear. */
 export function latestReviews(reviews: Review[]) {
-  const latest = new Map<string, Review>();
-  for (const review of reviews) if ((latest.get(review.model)?.id ?? -1) < review.id) latest.set(review.model, review);
-  return latest;
+  const { newest } = askReviews([{ required: [], reviews }])[0];
+  return new Map(reviews.map((review, index) => [review.model, reviews[newest[index]!]]));
 }
 
-export function requiredAnswers(models: readonly string[], reviews: Review[]): number {
-  const latest = latestReviews(reviews);
-  return models.filter(model => ['confirmed', 'disputed', 'unclear'].includes(latest.get(model)?.status ?? '')).length;
-}
+/** How many of these models answered: confirmed, disputed or unclear. */
+export const requiredAnswers = (models: readonly string[], reviews: Review[]): number => askReviews([{ required: models, reviews }])[0].answers;
 
 /** required: the run's requiredReviewModels when it failed or errored; another model's answer never stands in for one. */
-export function reviewState(reviews: Review[], required: readonly string[] = []): ReviewState {
-  const latest = latestReviews(reviews);
-  const statuses = [...latest.values()].map((review) => review.status);
-  return !statuses.length ? 'none'
-    : statuses.some((status) => status === 'queued' || status === 'running') ? 'pending'
-    : statuses.every((status) => status === 'confirmed') && required.every((model) => latest.has(model)) ? 'validated' : 'attention';
+export const reviewState = (reviews: Review[], required: readonly string[] = []): ReviewState => askReviews([{ required, reviews }])[0].state;
+
+/** One call for many runs: the three functions above then answer from memory. */
+export function primeReviews(items: readonly { reviews: Review[]; required?: readonly string[] }[]) {
+  askReviews(items.flatMap(({ reviews, required = [] }) => [{ required: [], reviews }, { required, reviews }]));
 }
 
-// The models of each class. The large ones after Opus 5.5 run only as an explicit preference and keep their history valid.
-const STAGE_MODELS: Record<Stage, readonly string[]> = {
-  large: [TRIAGE, 'claude-opus-5-5', 'sub/gpt-6-astra', 'sub/gpt-6.1-sol', 'sub/gpt-5.6-sol', 'sub/gpt-5.6-terra', 'sub/gpt-5.5'],
-  small: ['sub/gpt-5.6-luna', 'sub/glm-5.3-flash'],
-};
-// Defaults outside the automatic Gemini check of active deterministic cases.
-const STAGE_DEFAULTS: Record<Stage, readonly string[]> = { large: ['claude-opus-5-5'], small: STAGE_MODELS.small };
-export const modelStage = (id: string): Stage | undefined =>
-  STAGE_MODELS.large.includes(id) ? 'large' : STAGE_MODELS.small.includes(id) ? 'small' : undefined;
-/** preferred when it is of the stage's class, '' when that one is not offered; else the first offered default of the stage, ''
- * when none is. */
-export const stageModel = (stage: Stage, models: readonly string[], preferred?: string,
-  entry?: CategoryCase & { playwright?: boolean }): string =>
-  preferred !== undefined && preferred !== TRIAGE && modelStage(preferred) === stage ? (models.includes(preferred) ? preferred : '')
-  : stage === 'large' && entry?.playwright && ROOT_CASE.test(entry.path) && placement(entry).zone !== ARCHIVE &&
-      models.includes(TRIAGE) && models.includes('claude-opus-5-5') ? TRIAGE
-  : STAGE_DEFAULTS[stage].find((id) => models.includes(id)) ?? '';
+type StagedCase = CategoryCase & { playwright?: boolean };
+/** The stage a model can confirm, by its class. */
+export const modelStage = (id: string): Stage | undefined => askModels([{ id, claude: false }])[0].stage;
+const modelQuestion = (models: readonly string[], preferred?: string, entry?: StagedCase): CaseQuestion => ({
+  path: entry?.path ?? '', hash: '', playwright: entry?.playwright, archived: !!entry && placement(entry).zone === ARCHIVE, models, preferred,
+});
+/** The model a stage runs with, '' when none is offered. */
+export const stageModel = (stage: Stage, models: readonly string[], preferred?: string, entry?: StagedCase): string =>
+  askCases([modelQuestion(models, preferred, entry)])[0].models[stage];
+/** One call for many cases: stageModel then answers from memory. */
+export function primeStageModels(models: readonly string[], cases: readonly { preferred?: string; entry?: StagedCase }[]) {
+  askCases(cases.map(({ preferred, entry }) => modelQuestion(models, preferred, entry)));
+}
 /** The model stage a case runs next: large until large confirms, small after it, Playwright and complete included. */
-export const nextStage = (state: Pick<ScenarioState, 'next'>): Stage => (state.next === 'large' ? 'large' : 'small');
+export const nextStage = (state: Pick<ScenarioState, 'next'>): Stage => askStage(state.next);
 
-/** One YAML version from history newest first: the newest run of each stage and the first stage not confirmed. A stage
- * confirms on a strict pass started after the stage before it ended; its newest run of any status replaces an older pass. */
-export function scenarioState(entry: { path: string; hash: string; playwright?: boolean }, runs: readonly Run[]): ScenarioState {
-  const mine = runs.filter((run) => run.casePath === entry.path && run.hash === entry.hash && !run.recording);
-  const large = mine.find((run) => run.engine === undefined && run.stage === 'large');
-  const small = mine.find((run) => run.engine === undefined && run.stage === 'small');
-  const playwright = mine.find((run) => run.engine === 'playwright');
-  const passed = (run: Run | undefined, stage?: Stage): run is Run => run?.status === 'passed' && (stage
-    ? run.model !== undefined && run.actualModel === run.model && modelStage(run.model) === stage &&
-      (run.model !== TRIAGE || acceptedDecision(run.decision))
-    : run.model === undefined && run.stage === undefined && run.verifyDb === true);
-  const after = (run: Run, before: Run) => Date.parse(run.startedAt ?? '') >= Date.parse(before.endedAt ?? '');
-  const next = !passed(large, 'large') ? 'large'
-    : !passed(small, 'small') || !after(small, large) ? 'small'
-    : entry.playwright === true && (!passed(playwright) || !after(playwright, small)) ? 'playwright' : 'complete';
-  return { ...(large ? { large } : {}), ...(small ? { small } : {}), ...(playwright ? { playwright } : {}), complete: next === 'complete', next };
+type Version = { path: string; hash: string; playwright?: boolean };
+/** The runs of each case, in the order given. */
+export function runsByCase(runs: readonly Run[]) {
+  const index = new Map<string, Run[]>();
+  for (const run of runs) {
+    const list = index.get(run.casePath);
+    if (list) list.push(run);
+    else index.set(run.casePath, [run]);
+  }
+  return index;
+}
+/** An answer's places in runs, as the runs themselves. */
+export const stateOf = ({ large, small, playwright, next }: CaseAnswer, runs: readonly Run[]): ScenarioState => ({
+  ...(large === undefined ? {} : { large: runs[large] }), ...(small === undefined ? {} : { small: runs[small] }),
+  ...(playwright === undefined ? {} : { playwright: runs[playwright] }), complete: next === 'complete', next,
+});
+/** One YAML version from history newest first: the newest run of each stage and the first stage not confirmed. */
+export const scenarioState = (entry: Version, runs: readonly Run[]): ScenarioState => scenarioStates([entry], runs)[0];
+/** The state of many cases, in one call. */
+export function scenarioStates(entries: readonly Version[], runs: readonly Run[]): ScenarioState[] {
+  const index = runsByCase(runs);
+  const mine = entries.map(({ path }) => index.get(path) ?? []);
+  return askCases(entries.map(({ path, hash, playwright }, at) => ({ path, hash, playwright, runs: mine[at] })))
+    .map((answer, at) => stateOf(answer, mine[at]));
 }
 
 const toReview = (row: Record<string, unknown>): Review => ({
@@ -513,53 +517,47 @@ export function openStore(filename: string) {
     return required;
   };
   const queuedOnTarget = db.prepare("select 1 from runs where status = 'queued' and target = ?");
-  const selectCase = db.prepare("select data from runs where data ->> 'casePath' = ? order by queued_at desc, rowid desc");
+  const selectCases = db.prepare(`select data from runs where data ->> 'casePath' in (select value from json_each(?))
+    order by queued_at desc, rowid desc`);
   const activeOnCase = db.prepare(`select data ->> 'mode' as mode from runs
     where data ->> 'casePath' = ? and id <> ? and status in ('queued','running')`);
-  // A staged or Playwright run against its case's history, under enqueue's write lock; saved is the settings model.
-  const checkStage = (run: Run, saved: string | undefined) => {
-    const refuse = (why: string) => new Error(`run ${run.id}: ${why}`);
-    const { hash, casePath, engine, stage, model, mode, chain } = run;
-    if (typeof hash !== 'string' || !HASH.test(hash)) throw refuse('needs the case hash, 64 lowercase hex');
-    if (typeof casePath !== 'string' || !ROOT_CASE.test(casePath)) throw refuse(`path must match ${ROOT_CASE}`);
-    if (run.recording !== undefined) throw refuse('a recording has no stage');
-    const { next } = scenarioState({ path: casePath, hash, playwright: true }, selectCase.all(casePath).map((row) => toRun(row)!));
-    if (engine === 'playwright') {
-      if (stage !== undefined || model !== undefined || mode !== undefined || chain !== undefined || run.verifyDb !== true) {
-        throw refuse('Playwright takes no stage, no model and no mode and checks the database');
-      }
-      if (next !== 'playwright' && next !== 'complete') throw refuse(`stage ${next} comes before Playwright`);
-      return;
-    }
-    if (engine !== undefined) throw refuse(`unknown engine ${engine}`);
-    if (stage !== 'large' && stage !== 'small') throw refuse(`unknown stage ${stage}`);
-    if (modelStage(model ?? '') !== stage) throw refuse(`stage ${stage} needs a ${stage} model`);
-    if (mode !== undefined && mode !== 'full' && mode !== 'large' && mode !== 'small') throw refuse(`unknown mode ${mode}`);
-    const modeStage = mode === 'small' ? 'small' : 'large';
-    if (mode !== undefined && stage !== modeStage) throw refuse(`mode ${mode} runs stage ${modeStage}`);
-    if (mode === 'full') {
-      if (run.verifyDb !== true) throw refuse('a full run checks the database');
-      if (modelStage(chain?.smallModel ?? '') !== 'small' || typeof chain?.playwright !== 'boolean') {
-        throw refuse('a full run needs chain.smallModel of the small class and chain.playwright true or false');
-      }
-      if (saved !== undefined && modelStage(saved) === 'small' && chain.smallModel !== saved) throw refuse(`case requires model ${saved}`);
-    } else if (chain !== undefined) throw refuse('only a full run has a chain');
-    const needed = nextStage({ next });
-    // Mode large and full repeat stage large on purpose, even after it passed; mode small still waits for it.
-    if (stage !== needed && !(stage === 'large' && mode !== undefined)) throw refuse(`the case needs stage ${needed}`);
-    // The saved model gives way only to a stage of the other class.
-    if (saved !== undefined && modelStage(saved) === stage && model !== saved) throw refuse(`case requires model ${saved}`);
+  // Every run of these cases, newest first, in one scan: a case without runs gets an empty list.
+  const runsOf = (paths: readonly string[]) => {
+    const found = runsByCase(selectCases.all(JSON.stringify(paths)).map((row) => toRun(row)!));
+    return new Map(paths.map((path) => [path, found.get(path) ?? []]));
   };
-  // The one child of a full run that just confirmed its stage by scenarioState's own rules: small after large, Playwright
-  // after small when the chain asks for it, nothing after Playwright. finish calls it under its write lock.
+  const isStaged = (run: Run) => run.stage !== undefined || run.engine !== undefined || run.mode !== undefined || run.chain !== undefined;
+  // A staged or Playwright run against its case's history, under enqueue's write lock; saved is the settings model.
+  const checkStage = (question: LaunchQuestion) => {
+    const { refusal, step } = askLaunches([question])[0];
+    if (refusal === undefined) return;
+    const { run, saved } = question;
+    const { engine, stage, mode } = run;
+    throw new Error(`run ${run.id}: ${{
+      hash: 'needs the case hash, 64 lowercase hex',
+      path: `path must match ${ROOT_CASE}`,
+      recording: 'a recording has no stage',
+      'playwright-extras': 'Playwright takes no stage, no model and no mode and checks the database',
+      'too-early': `stage ${step} comes before Playwright`,
+      engine: `unknown engine ${engine}`,
+      stage: `unknown stage ${stage}`,
+      class: `stage ${stage} needs a ${stage} model`,
+      mode: `unknown mode ${mode}`,
+      'mode-stage': `mode ${mode} runs stage ${step}`,
+      database: 'a full run checks the database',
+      chain: 'a full run needs chain.smallModel of the small class and chain.playwright true or false',
+      saved: `case requires model ${saved}`,
+      'no-chain': 'only a full run has a chain',
+      needs: `the case needs stage ${step}`,
+    }[refusal]}`);
+  };
+  // The one child of a full run that just confirmed its stage. finish calls it under its write lock.
   const continueFull = (parent: Run) => {
     const { id, casePath, chain } = parent;
-    if (!chain) return;
-    const state = scenarioState({ path: casePath, hash: parent.hash ?? '', playwright: chain.playwright },
-      selectCase.all(casePath).map((row) => toRun(row)!));
-    const step = state.next === 'small' && state.large?.id === id ? { stage: 'small' as const, model: chain.smallModel }
-      : state.next === 'playwright' && state.small?.id === id ? { engine: 'playwright' as const } : undefined;
-    if (!step) return;
+    const runs = runsOf([casePath]).get(casePath)!;
+    const next = askNextRun({ path: casePath, hash: parent.hash ?? '', chain: chain?.playwright, parent: runs.findIndex((run) => run.id === id), runs });
+    if (!chain || !next) return;
+    const step = next === 'playwright' ? { engine: next } : { stage: 'small' as const, model: chain.smallModel };
     const child: Run = {
       id: createHash('sha256').update(`${id}\ncontinued`).digest('hex').slice(0, 32),
       casePath, title: parent.title, status: 'queued', queuedAt: new Date().toISOString(), batchId: parent.batchId,
@@ -781,22 +779,29 @@ export function openStore(filename: string) {
         const models = caseModels();
         const global = autoReviewModels();
         const globalModel = defaultModel();
+        const savedModel = (run: Run) => (isEval(run.casePath) ? undefined : models.get(run.casePath) ?? globalModel);
+        // One scan and one call for the whole batch. Below, only a case that an earlier run of this batch changed asks again.
+        const staged = runs.filter((run) => isStaged(run) && !isInvitation(run.casePath));
+        const histories = runsOf([...new Set(staged.map((run) => run.casePath))]);
+        const question = (run: Run): LaunchQuestion =>
+          ({ run, saved: savedModel(run), runs: histories.get(run.casePath) ?? runsOf([run.casePath]).get(run.casePath)! });
+        askLaunches(staged.map(question));
         for (const run of runs) {
           if (run.status !== 'queued') throw new Error(`run ${run.id}: status ${run.status} is not queued`);
           if (run.continuedFrom !== undefined) throw new Error(`run ${run.id}: continuedFrom is written only by finish`);
           const required = frozenReviewers(run.casePath, reviews, global);
-          const model = isEval(run.casePath) ? undefined : models.get(run.casePath) ?? globalModel;
+          const model = savedModel(run);
           if (isInvitation(run.casePath)) {
             if (run.target !== LOCAL || run.engine !== 'playwright' || run.verifyDb !== true || run.model !== undefined ||
                 run.stage !== undefined || run.mode !== undefined || run.chain !== undefined || run.recording !== undefined ||
                 !run.hash || !HASH.test(run.hash)) throw new Error('Invalid local invitation run');
-          } else if (run.stage !== undefined || run.engine !== undefined || run.mode !== undefined || run.chain !== undefined) checkStage(run, model);
+          } else if (isStaged(run)) checkStage(question(run));
           else if (model !== undefined && run.model !== model) throw new Error(`run ${run.id}: case requires model ${model}`);
-          const active = activeOnCase.all(run.casePath, run.id);
-          if (active.length && (run.mode === 'full' || active.some((row) => row.mode === 'full'))) {
+          if (askConflict({ mode: run.mode, active: activeOnCase.all(run.casePath, run.id).map((row) => String(row.mode ?? '')) })) {
             throw new Error(`run ${run.id}: case ${run.casePath} has an active run, and a full run shares its case with none`);
           }
           insertNew.run(JSON.stringify({ ...run, requiredReviewModels: required }));
+          histories.delete(run.casePath);
         }
       });
     },

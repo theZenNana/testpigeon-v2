@@ -1,6 +1,8 @@
 #![targets("x86_64-linux")]
 
 //! Protocolul de lot dintre TypeScript și Rattle: `TP2 1 <op> <n>\n`, apoi `n` înregistrări.
+//! În afară de `ping`, fiecare câmp se termină cu un spațiu, un câmp opțional are în față `0` sau `1`, iar o listă are
+//! în față numărul de elemente.
 //! Formatul exact e definit în `specs/Lib.antt`. Ce nu se potrivește până la ultimul octet e `None`.
 
 mod tests;
@@ -118,6 +120,79 @@ pub fn text<'a>(stop: u8, bytes: &'a [u8]) -> Option<(&'a [u8], &'a [u8])>
     Some((found, others))
 }
 
+/// Citește un text și îl copiază.
+#[total]
+pub fn word<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { specs.seen result ≡ specs.word bytes.now }
+{
+    let (found, rest) = text(32, bytes)?;
+    let mut word = Vec::new();
+    word.extend_from_slice(found);
+    Some((word, rest))
+}
+
+/// Citește un număr de la 0 la `u64::MAX`.
+#[total]
+pub fn number<'a>(bytes: &'a [u8]) -> Option<(u64, &'a [u8])>
+    ensures { specs.seen result ≡ specs.number bytes.now }
+{
+    natural(32, u64::MAX, bytes)
+}
+
+#[total]
+pub fn maybe_word<'a>(bytes: &'a [u8]) -> Option<(Option<Vec<u8>>, &'a [u8])>
+    ensures { specs.seen result ≡ specs.maybe specs.word bytes.now }
+{
+    let (is_there, rest) = flag(32, bytes)?;
+    if !is_there {
+        return Some((None, rest));
+    }
+    let (word, rest) = word(rest)?;
+    Some((Some(word), rest))
+}
+
+#[total]
+pub fn maybe_integer<'a>(bytes: &'a [u8]) -> Option<(Option<i64>, &'a [u8])>
+    ensures { specs.seen result ≡ specs.maybe (specs.integer 32) bytes.now }
+{
+    let (is_there, rest) = flag(32, bytes)?;
+    if !is_there {
+        return Some((None, rest));
+    }
+    let (integer, rest) = integer(32, rest)?;
+    Some((Some(integer), rest))
+}
+
+#[total]
+pub fn maybe_flag<'a>(bytes: &'a [u8]) -> Option<(Option<bool>, &'a [u8])>
+    ensures { specs.seen result ≡ specs.maybe (specs.flag 32) bytes.now }
+{
+    let (is_there, rest) = flag(32, bytes)?;
+    if !is_there {
+        return Some((None, rest));
+    }
+    let (flag, rest) = flag(32, rest)?;
+    Some((Some(flag), rest))
+}
+
+/// Citește o listă de texte.
+#[total]
+pub fn words<'a>(bytes: &'a [u8]) -> Option<(Vec<Vec<u8>>, &'a [u8])>
+    ensures { specs.seen result ≡ specs.list specs.word bytes.now }
+{
+    let (count, start) = number(bytes)?;
+    let mut left = count;
+    let mut rest = start;
+    let mut done = Vec::new();
+    while left > 0 {
+        let (word, after) = word(rest)?;
+        done.push(word);
+        rest = after;
+        left -= 1;
+    }
+    Some((done, rest))
+}
+
 /// Citește antetul și întoarce operația, numărul de înregistrări și restul.
 #[total]
 pub fn header<'a>(bytes: &'a [u8]) -> Option<(u64, u64, &'a [u8])>
@@ -169,7 +244,7 @@ pub fn decode(bytes: &[u8]) -> Option<Vec<Ping>>
 // ---- Scrierea
 
 #[total]
-fn put_header(out: &mut Vec<u8>, op: u64, count: usize)
+pub fn put_header(out: &mut Vec<u8>, op: u64, count: u64)
     ensures { out.new ≡ out.old ++ specs.header_text op count }
 {
     out.extend_from_slice(b"TP2 1 ");
@@ -177,6 +252,32 @@ fn put_header(out: &mut Vec<u8>, op: u64, count: usize)
     out.push(32);
     out.extend_from_slice(count.to_string().as_bytes());
     out.push(10);
+}
+
+#[total]
+pub fn put_flag(out: &mut Vec<u8>, flag: bool)
+    ensures { out.new ≡ out.old ++ specs.flag_text flag }
+{
+    out.push(if flag { 49 } else { 48 });
+    out.push(32);
+}
+
+#[total]
+pub fn put_number(out: &mut Vec<u8>, number: u64)
+    ensures { out.new ≡ out.old ++ specs.number_text number }
+{
+    out.extend_from_slice(number.to_string().as_bytes());
+    out.push(32);
+}
+
+#[total]
+pub fn put_word(out: &mut Vec<u8>, word: &[u8])
+    ensures { out.new ≡ out.old ++ specs.word_text word.now }
+{
+    out.extend_from_slice(word.len().to_string().as_bytes());
+    out.push(58);
+    out.extend_from_slice(word);
+    out.push(32);
 }
 
 #[total]
@@ -199,7 +300,7 @@ pub fn encode(records: &[Ping]) -> Vec<u8>
     ensures { result ≡ specs.encode records.now }
 {
     let mut out = Vec::new();
-    put_header(&mut out, PING, records.len());
+    put_header(&mut out, PING, records.len() as u64);
     for record in records {
         put_ping(&mut out, record);
     }

@@ -4,7 +4,7 @@ pub mod Lemmas
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, drop, eqb, leb, length, pos, take, ℕ, ℤ, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌,
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, pos, take, true, ℕ, ℤ, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌,
     ◌^◌, ◌∷◌, ◌||◌
 from Rattle.core.specs.Numbers.Decimal use of_integer, of_natural
 from Rattle.tp2_wire.types use Ping
@@ -78,6 +78,27 @@ text stop bytes = then (natural 58 (2 ^ 64 - 1) bytes) λ it.
     cond (leb it.0 (length it.1))
       (then (skip [ stop ] (drop it.0 it.1)) λ rest. Some (take it.0 it.1, rest)) None
 
+abbrev pub word : List ℕ → Option (List ℕ × List ℕ)
+word bytes = text 32 bytes
+
+abbrev pub number : List ℕ → Option (ℕ × List ℕ)
+number bytes = natural 32 (2 ^ 64 - 1) bytes
+
+abbrev pub maybe_there : {A : Type 0} → (List ℕ → Option (A × List ℕ)) → Bool × List ℕ → Option (Option A × List ℕ)
+maybe_there read (false, rest) = Some (None, rest)
+maybe_there read (true, rest) = then (read rest) λ it. Some (Some it.0, it.1)
+
+abbrev pub maybe : {A : Type 0} → (List ℕ → Option (A × List ℕ)) → List ℕ → Option (Option A × List ℕ)
+maybe read bytes = then (flag 32 bytes) (maybe_there read)
+
+-- După elementele deja citite, `done`.
+abbrev pub items : {A : Type 0} → (List ℕ → Option (A × List ℕ)) → (count : ℕ) → List ℕ → (done : List A) → Option (List A × List ℕ)
+items _ zero bytes done = Some (done, bytes)
+items read (suc count) bytes done = then (read bytes) λ it. items read count it.1 (done ++ [ it.0 ])
+
+abbrev pub list : {A : Type 0} → (List ℕ → Option (A × List ℕ)) → List ℕ → Option (List A × List ℕ)
+list read bytes = then (number bytes) λ it. items read it.0 it.1 []
+
 -- `TP2 1 `
 abbrev pub magic : List ℕ
 magic = [ 84, 80, 50, 32, 49, 32 ]
@@ -109,6 +130,15 @@ decode bytes = then (header bytes) λ it. cond (eqb it.0 0) (pings it.1 it.2 [])
 
 abbrev pub header_text : (op count : ℕ) → List ℕ
 header_text op count = magic ++ (of_natural op ++ (32 ∷ (of_natural count ++ [ 10 ])))
+
+abbrev pub flag_text : Bool → List ℕ
+flag_text flag = [ cond flag 49 48, 32 ]
+
+abbrev pub number_text : ℕ → List ℕ
+number_text number = of_natural number ++ [ 32 ]
+
+abbrev pub word_text : List ℕ → List ℕ
+word_text word = of_natural (length word) ++ (58 ∷ (word ++ [ 32 ]))
 
 abbrev pub ping_text : Ping → List ℕ
 ping_text it =

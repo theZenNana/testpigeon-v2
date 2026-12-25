@@ -1,3 +1,14 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.tp2_core.crate.needs use answer-answer-returns-goal
+from Rattle.tp2_core.specs.Answer use answer
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+-- Fiecare ramură cere exact operația ei.
+pub answer-answer-returns {𝓁} : answer-answer-returns-goal {𝓁}
+unfolding answer
+answer-answer-returns known = grind_qf

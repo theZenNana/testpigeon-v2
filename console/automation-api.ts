@@ -5,10 +5,11 @@ import { site } from './site.ts';
 import * as Response from 'effect/http/HttpServerResponse';
 import { ARCHIVE, placement } from './categories.ts';
 import type { ConsoleState } from './http.ts';
-import { executionModel } from './models.ts';
+import { executionModel, primeModels } from './models.ts';
 import { cleanEvidence } from './review-evidence.ts';
 import {
-  isEval, latestReviews, nextStage, requiredAnswers, reviewState, scenarioState, stageModel, type ReviewState, type Run, type Status,
+  isEval, latestReviews, nextStage, primeReviews, primeStageModels, requiredAnswers, reviewState, scenarioStates, stageModel, type ReviewState, type Run,
+  type Status,
 } from './store.ts';
 import { TEST_URL } from './views.ts';
 
@@ -32,22 +33,28 @@ function catalog(state: State, includeArchive: boolean) {
   const caseModels = store.caseModels();
   const defaultModel = store.defaultModel();
   const autoReviewModels = store.autoReviewModels();
-  let history: Run[] | undefined; // read once, and only when a staged case needs it
-  const cases = state.cases()
-    .filter(c => c.error === undefined && !isEval(c.path) && !hidden.has(c.path))
+  const listed = state.cases().filter(c => c.error === undefined && !isEval(c.path) && !hidden.has(c.path));
+  const placed = (c: (typeof listed)[number]) => ({ ...c, placement: groups.get(c.path) ?? c.placement });
+  const preferred = (path: string) => caseModels.get(path) ?? defaultModel;
+  const staged = listed.filter(c => c.playwright !== undefined && !isInvitation(c.path));
+  const states = scenarioStates(staged, staged.length ? store.list() : []);
+  const scenarios = new Map(staged.map((c, index) => [c.path, states[index]]));
+  // One call each for the whole catalog; the single questions below then answer from memory.
+  primeStageModels(state.models, staged.map(c => ({ preferred: preferred(c.path), entry: placed(c) })));
+  primeModels(listed.map(({ path }) => ({ path, own: caseModels.get(path) })), state.models, defaultModel);
+  const cases = listed
     .map(c => {
-      const base = { path: c.path, title: c.title, hash: c.hash, ...placement({ ...c, placement: groups.get(c.path) ?? c.placement }) };
+      const base = { path: c.path, title: c.title, hash: c.hash, ...placement(placed(c)) };
       if (isInvitation(c.path)) return { ...base, requiredModel: '', requiredReviewModels: [], playwright: true, next: 'playwright' };
       const requiredReviewModels = reviews.get(c.path) ?? autoReviewModels;
       // playwright absent: an older fixture, e2e or eval case keeps its single model and its old reply.
-      if (c.playwright === undefined) {
+      const scenario = scenarios.get(c.path);
+      if (!scenario) {
         return { ...base, requiredModel: executionModel(c.path, state.models, defaultModel, caseModels.get(c.path)), requiredReviewModels };
       }
-      const scenario = scenarioState(c, history ??= store.list());
       // The model the next ordinary Midscene launch uses: large until a large run passes, small after.
       return {
-        ...base, requiredModel: stageModel(nextStage(scenario), state.models, caseModels.get(c.path) ?? defaultModel,
-          { ...c, placement: groups.get(c.path) ?? c.placement }), requiredReviewModels,
+        ...base, requiredModel: stageModel(nextStage(scenario), state.models, preferred(c.path), placed(c)), requiredReviewModels,
         playwright: c.playwright, complete: scenario.complete, next: scenario.next,
         ...(scenario.large && { largeStatus: scenario.large.status }),
         ...(scenario.small && { smallStatus: scenario.small.status }),
@@ -80,10 +87,9 @@ function saved(runs: Run[]) {
 function stages(state: State, runs: Run[]) {
   const paths = new Set(runs.map(run => run.casePath));
   const staged = state.cases().filter(c => c.playwright !== undefined && c.error === undefined && paths.has(c.path));
-  let history: Run[] | undefined;
   return {
     ...(runs.every(run => run.engine === 'playwright') && { engine: 'playwright' }),
-    ...(staged.length > 0 && { completeCount: staged.filter(c => scenarioState(c, history ??= state.store.list()).complete).length }),
+    ...(staged.length > 0 && { completeCount: scenarioStates(staged, state.store.list()).filter(scenario => scenario.complete).length }),
   };
 }
 // An interrupted run never queued its reviewers, so its saved list asks for nothing.
@@ -94,6 +100,7 @@ function status(state: State, batchId: string, offset: number) {
   const counts: Record<Status, number> = { queued: 0, running: 0, passed: 0, failed: 0, error: 0, interrupted: 0 };
   const reviews: Record<ReviewState, number> = { none: 0, pending: 0, attention: 0, validated: 0 };
   const results = state.store.reviews(runs.map(run => run.id));
+  primeReviews(runs.map(run => ({ reviews: results.get(run.id) ?? [], required: requiredOf(run) })));
   const failures = [];
   let failureCount = 0;
   let unverified = 0;

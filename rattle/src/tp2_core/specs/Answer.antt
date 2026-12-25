@@ -1,0 +1,196 @@
+-- Răspunsul fiecărei operații: o înregistrare citită, regula, rezultatul scris.
+
+from Rattle.tp2_core.specs.Read use
+    capture, case, decision, facts, found, offered, proof, request, review, run, version
+from Rattle.tp2_model.specs use
+    answers, eligible, execution_model, flaw, flow_model, lite_model, newest, only_opus, safe_id
+use Rattle.tp2_model.specs as model
+from Rattle.tp2_model.types use
+    Attention, InvalidTriage, Malformed, NoCapture, NoLog, NotOpus, OtherCapture, OtherHash, OtherLog, OtherModel,
+    OtherSummary, Pending, Unasked, Validated, VisualSummary, offer-Offered, proof-Flaw, review-Newest, review-Review,
+    review-State
+from Rattle.tp2_qualify.specs use
+    check_stage, conflicts, continue_full, e2e_ready, is_accepted, is_busy, is_qualified, is_set, look, model_stage, modes,
+    next_stage, stage_model
+use Rattle.tp2_qualify.specs as qualify
+from Rattle.tp2_qualify.types use
+    BadChain, BadPath, Blocked, Current, Done, Large, Moving, Needs, NoChain, NoDatabase, NoHash, NotSaved, OtherClass,
+    OtherStage, Playwright, PlaywrightExtras, Recording, Small, Stopped, TooEarly, UnknownEngine, UnknownMode, UnknownStage,
+    card-Facts, card-Look, card-Modes, launch-Refusal, stages-Case, stages-Latest, stages-State, stages-Step
+from Rattle.tp2_wire.specs use flag, flag_text, list, maybe, number, number_text, then, word, word_text
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, true, ℕ, ◌++◌, ◌∷◌
+
+-- ---- Codurile. 0 înseamnă că lipsește.
+
+abbrev pub step_code : Option stages-Step → ℕ
+step_code None = 0
+step_code (Some Large) = 1
+step_code (Some Small) = 2
+step_code (Some Playwright) = 3
+
+abbrev pub step_of : ℕ → Option stages-Step
+step_of code =
+    cond (eqb code 1) (Some Large) (cond (eqb code 2) (Some Small) (cond (eqb code 3) (Some Playwright) None))
+
+abbrev pub flaw_code : Option proof-Flaw → ℕ
+flaw_code None = 0
+flaw_code (Some Malformed) = 1
+flaw_code (Some OtherModel) = 2
+flaw_code (Some OtherHash) = 3
+flaw_code (Some InvalidTriage) = 4
+flaw_code (Some NoCapture) = 5
+flaw_code (Some OtherCapture) = 6
+flaw_code (Some VisualSummary) = 7
+flaw_code (Some OtherSummary) = 8
+flaw_code (Some NotOpus) = 9
+flaw_code (Some NoLog) = 10
+flaw_code (Some OtherLog) = 11
+
+-- Codul refuzului și etapa pe care o numește.
+abbrev pub refusal_code : Option launch-Refusal → ℕ × ℕ
+refusal_code None = (0, 0)
+refusal_code (Some NoHash) = (1, 0)
+refusal_code (Some BadPath) = (2, 0)
+refusal_code (Some Recording) = (3, 0)
+refusal_code (Some PlaywrightExtras) = (4, 0)
+refusal_code (Some (TooEarly step)) = (5, step_code (Some step))
+refusal_code (Some UnknownEngine) = (6, 0)
+refusal_code (Some UnknownStage) = (7, 0)
+refusal_code (Some OtherClass) = (8, 0)
+refusal_code (Some UnknownMode) = (9, 0)
+refusal_code (Some (OtherStage step)) = (10, step_code (Some step))
+refusal_code (Some NoDatabase) = (11, 0)
+refusal_code (Some BadChain) = (12, 0)
+refusal_code (Some NotSaved) = (13, 0)
+refusal_code (Some NoChain) = (14, 0)
+refusal_code (Some (Needs step)) = (15, step_code (Some step))
+
+abbrev pub look_code : card-Look → ℕ
+look_code Blocked = 1
+look_code Done = 2
+look_code Stopped = 3
+look_code Moving = 4
+look_code Current = 5
+
+abbrev pub verdict_code : review-State → ℕ
+verdict_code Unasked = 0
+verdict_code Pending = 1
+verdict_code Validated = 2
+verdict_code Attention = 3
+
+abbrev pub latest_text : Option stages-Latest → List ℕ
+latest_text None = flag_text false
+latest_text (Some latest) = flag_text true ++ number_text latest.at
+
+abbrev pub place_text : Option review-Newest → List ℕ
+place_text None = flag_text false
+place_text (Some newest) = flag_text true ++ number_text newest.at
+
+-- ---- Operațiile
+
+abbrev pub about_model : List ℕ → Option (List ℕ × List ℕ)
+about_model bytes =
+    then (flag 32 bytes) λ claude.
+      then (word claude.1) λ id.
+        Some (flag_text (safe_id id.0) ++ flag_text (lite_model id.0) ++ flag_text (flow_model id.0 claude.0)
+          ++ number_text (step_code (model_stage id.0)), id.1)
+
+abbrev pub eligible_text : (path : List ℕ) → List offer-Offered → List ℕ
+eligible_text _ [] = []
+eligible_text path (it ∷ rest) = flag_text (eligible path it) ++ eligible_text path rest
+
+abbrev pub about_offer : List ℕ → Option (List ℕ × List ℕ)
+about_offer bytes =
+    then (word bytes) λ path.
+      then (maybe word path.1) λ global.
+        then (maybe word global.1) λ own.
+          then (list offered own.1) λ models.
+            Some (eligible_text path.0 models.0 ++ word_text (execution_model path.0 models.0 global.0 own.0), models.1)
+
+abbrev pub about_decision : List ℕ → Option (List ℕ × List ℕ)
+about_decision bytes = then (maybe decision bytes) λ it. Some (flag_text (is_accepted it.0), it.1)
+
+abbrev pub about_proof : List ℕ → Option (List ℕ × List ℕ)
+about_proof bytes =
+    then (proof bytes) λ given. then (found given.1) λ seen. Some (number_text (flaw_code (flaw given.0 seen.0)), seen.1)
+
+abbrev pub about_metrics : List ℕ → Option (List ℕ × List ℕ)
+about_metrics bytes = then (list word bytes) λ models. Some (flag_text (only_opus models.0), models.1)
+
+abbrev pub newest_text : (all each : List review-Review) → List ℕ
+newest_text _ [] = []
+newest_text all (it ∷ rest) = place_text (newest it.model all) ++ newest_text all rest
+
+abbrev pub about_reviews : List ℕ → Option (List ℕ × List ℕ)
+about_reviews bytes =
+    then (list word bytes) λ required.
+      then (list review required.1) λ reviews.
+        Some (newest_text reviews.0 reviews.0 ++ number_text (answers reviews.0 required.0)
+          ++ number_text (verdict_code (model.state reviews.0 required.0)), reviews.1)
+
+abbrev pub state_text : stages-Case → stages-State → List ℕ
+state_text case state =
+    latest_text state.large ++ latest_text state.small ++ latest_text state.playwright ++ number_text (step_code state.next)
+      ++ number_text (step_code (Some (next_stage state.next))) ++ flag_text (is_busy state)
+      ++ flag_text (e2e_ready case state) ++ flag_text (is_qualified case state)
+
+abbrev pub modes_text : card-Modes → List ℕ
+modes_text it = flag_text it.full ++ flag_text it.large ++ flag_text it.small ++ flag_text it.playwright
+
+abbrev pub case_text : stages-Case → card-Facts → stages-State → (large small : List ℕ) → List ℕ
+case_text case facts state large small =
+    state_text case state ++ modes_text (modes case state facts (ltb 0 (length large)) (ltb 0 (length small)))
+      ++ number_text (look_code (look Large state)) ++ number_text (look_code (look Small state))
+      ++ number_text (look_code (look Playwright state)) ++ word_text large ++ word_text small
+
+abbrev pub about_case : List ℕ → Option (List ℕ × List ℕ)
+about_case bytes =
+    then (case bytes) λ it.
+      then (facts it.1) λ known.
+        then (flag 32 known.1) λ archived.
+          then (list word archived.1) λ models.
+            then (maybe word models.1) λ preferred.
+              then (list run preferred.1) λ runs.
+                Some (case_text it.0 known.0 (qualify.state it.0.version (is_set it.0.playwright) runs.0)
+                  (stage_model Large it.0 archived.0 models.0 preferred.0)
+                  (stage_model Small it.0 archived.0 models.0 preferred.0), runs.1)
+
+abbrev pub refusal_text : ℕ × ℕ → List ℕ
+refusal_text it = number_text it.0 ++ number_text it.1
+
+abbrev pub about_launch : List ℕ → Option (List ℕ × List ℕ)
+about_launch bytes =
+    then (request bytes) λ it.
+      then (maybe word it.1) λ saved.
+        then (list run saved.1) λ runs. Some (refusal_text (refusal_code (check_stage it.0 saved.0 runs.0)), runs.1)
+
+abbrev pub about_next_run : List ℕ → Option (List ℕ × List ℕ)
+about_next_run bytes =
+    then (version bytes) λ of.
+      then (maybe (flag 32) of.1) λ chain.
+        then (number chain.1) λ parent.
+          then (list run parent.1) λ runs.
+            Some (number_text (step_code (continue_full of.0 chain.0 parent.0 runs.0)), runs.1)
+
+abbrev pub about_sharing : List ℕ → Option (List ℕ × List ℕ)
+about_sharing bytes =
+    then (maybe word bytes) λ mode. then (list word mode.1) λ active. Some (flag_text (conflicts mode.0 active.0), active.1)
+
+abbrev pub about_step : List ℕ → Option (List ℕ × List ℕ)
+about_step bytes = then (number bytes) λ code. Some (number_text (step_code (Some (next_stage (step_of code.0)))), code.1)
+
+-- Închisă: `respond` nu are nevoie de ce e în ea.
+unfoldable pub answer : (op : ℕ) → List ℕ → Option (List ℕ × List ℕ)
+answer op bytes =
+    cond (eqb op 1) (about_model bytes)
+      (cond (eqb op 2) (about_offer bytes)
+        (cond (eqb op 3) (about_decision bytes)
+          (cond (eqb op 4) (about_proof bytes)
+            (cond (eqb op 5) (about_metrics bytes)
+              (cond (eqb op 6) (about_reviews bytes)
+                (cond (eqb op 7) (about_case bytes)
+                  (cond (eqb op 8) (about_launch bytes)
+                    (cond (eqb op 9) (about_next_run bytes)
+                      (cond (eqb op 10) (about_sharing bytes)
+                        (cond (eqb op 11) (about_step bytes) None))))))))))
