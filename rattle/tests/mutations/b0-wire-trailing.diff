@@ -1,0 +1,14 @@
+expect: decode
+Acceptă octeți în plus după ultima înregistrare.
+--- a/src/tp2_wire/src/lib.rt
++++ b/src/tp2_wire/src/lib.rt
+@@ -160,9 +160,6 @@
+         rest = after;
+         left -= 1;
+     }
+-    if rest.len() != 0 {
+-        return None;
+-    }
+     Some(done)
+ }
+

@@ -1,0 +1,36 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use cond, length, true, ◌++◌, ◌≡◌, ◌≤◌
+from Rattle.tp2_wire.crate.given use decode-given, encode-given, natural-given, skip-given
+use Rattle.tp2_wire.specs as specs
+
+-- Ce a rămas de citit dă același rezultat ca tot textul.
+abbrev pub skip {𝓁} : skip-given {𝓁, _}
+skip = record {
+  loop-left = λ now. specs.skip now.left.now now.rest.now ≡ specs.skip now.args.expected.now now.args.bytes.now;
+  loop-left-measure = λ now. length now.left;
+}
+
+abbrev pub natural {𝓁} : natural-given {𝓁, _}
+natural = record {
+  loop-rest = λ now.
+      (cond now.is_empty (specs.natural now.stop now.most now.rest.now)
+          (specs.digits now.stop now.most now.value now.rest.now)
+        ≡ specs.natural now.stop now.most now.args.bytes.now)
+      × (now.is_empty ≡ true → now.value ≡ 0)
+      × (now.value ≤ now.most);
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub decode {𝓁} : decode-given {𝓁, _}
+decode = record {
+  loop-left = λ now. specs.pings now.left now.rest.now now.done ≡ specs.decode now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}
+
+-- Ce e scris, urmat de ce a rămas de scris, e tot textul.
+abbrev pub encode {𝓁} : encode-given {𝓁, _}
+encode = record {
+  loop-record = λ now. now.out ++ specs.pings_text now.record-iterator ≡ specs.encode now.args.records.now;
+}

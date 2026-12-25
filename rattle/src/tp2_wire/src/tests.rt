@@ -1,0 +1,60 @@
+//! Exemple scrise de mână pentru protocol.
+
+#[cfg(test)]
+use crate::{decode, encode};
+
+#[cfg(test)]
+fn echo(input: &[u8]) -> Vec<u8> {
+    match decode(input) {
+        Some(records) => encode(&records),
+        None => Vec::new(),
+    }
+}
+
+#[test]
+fn keeps_each_kind_of_field() {
+    let input = b"TP2 1 0 3\n-9223372036854775808 1 5:hello\n9223372036854775807 0 0:\n0 1 3:a\n:\n";
+    assert!(echo(input) == input);
+}
+
+#[test]
+fn accepts_an_empty_batch() {
+    assert!(echo(b"TP2 1 0 0\n") == b"TP2 1 0 0\n");
+}
+
+#[test]
+fn refuses_extra_bytes() {
+    assert!(decode(b"TP2 1 0 0\n\n").is_none());
+    assert!(decode(b"TP2 1 0 1\n1 0 1:a\n1").is_none());
+}
+
+#[test]
+fn refuses_a_wrong_count() {
+    assert!(decode(b"TP2 1 0 2\n1 0 1:a\n").is_none());
+    assert!(decode(b"TP2 1 0 1\n1 0 1:a\n1 0 1:a\n").is_none());
+}
+
+#[test]
+fn refuses_a_truncated_request() {
+    assert!(decode(b"").is_none());
+    assert!(decode(b"TP2 1 0 1").is_none());
+    assert!(decode(b"TP2 1 0 1\n1 0 5:abc\n").is_none());
+    assert!(decode(b"TP2 1 0 1\n1 0 1:a").is_none());
+}
+
+#[test]
+fn refuses_a_bad_header() {
+    assert!(decode(b"TP2 2 0 0\n").is_none());
+    assert!(decode(b"TP2 1 1 0\n").is_none());
+    assert!(decode(b"TP2 1  0\n").is_none());
+    assert!(decode(b"TP2 1 0 18446744073709551616\n").is_none());
+}
+
+#[test]
+fn refuses_a_bad_field() {
+    assert!(decode(b"TP2 1 0 1\n9223372036854775808 0 0:\n").is_none());
+    assert!(decode(b"TP2 1 0 1\n-9223372036854775809 0 0:\n").is_none());
+    assert!(decode(b"TP2 1 0 1\n- 0 0:\n").is_none());
+    assert!(decode(b"TP2 1 0 1\n1x 0 0:\n").is_none());
+    assert!(decode(b"TP2 1 0 1\n1 2 0:\n").is_none());
+}

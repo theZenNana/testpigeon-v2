@@ -1,0 +1,50 @@
+#![targets("x86_64-linux")]
+
+//! Citește o cerere de la intrare, scrie răspunsul la ieșire. Deciziile stau în `respond`.
+
+mod respond;
+
+use respond::respond;
+use std::io::{self, Errno};
+
+const DONE: u8 = 0;
+const IO_FAILED: u8 = 1;
+const REFUSED: u8 = 2;
+
+#[unconfined]
+fn main() -> u8 {
+    let Ok(request) = read_input() else {
+        return IO_FAILED;
+    };
+    let reply = respond(&request);
+    if reply.is_empty() {
+        return REFUSED;
+    }
+    match write_all(&reply) {
+        Ok(()) => DONE,
+        Err(_) => IO_FAILED,
+    }
+}
+
+#[unconfined]
+fn read_input() -> Result<Vec<u8>, Errno> {
+    let mut request = Vec::new();
+    let mut buffer = [0; 65536];
+    loop {
+        let count = io::read(0, &mut buffer)?;
+        if count == 0 {
+            return Ok(request);
+        }
+        request.extend_from_slice(&buffer[..count]);
+    }
+}
+
+/// O scriere poate lua doar o parte din octeți.
+#[unconfined]
+fn write_all(mut bytes: &[u8]) -> Result<(), Errno> {
+    while bytes.len() > 0 {
+        let written = io::write(1, bytes)?;
+        bytes = &bytes[written..];
+    }
+    Ok(())
+}

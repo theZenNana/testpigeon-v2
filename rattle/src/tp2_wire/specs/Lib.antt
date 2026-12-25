@@ -1,0 +1,123 @@
+pub mod Lemmas
+
+-- Protocolul de lot: `TP2 1 <op> <n>\n`, apoi `n` înregistrări. Un cititor întoarce valoarea și octeții rămași.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, leb, length, pos, take, ℕ, ℤ, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌,
+    ◌^◌, ◌∷◌, ◌||◌
+from Rattle.core.specs.Numbers.Decimal use of_integer, of_natural
+from Rattle.tp2_wire.types use Ping
+from RattleIntegers.Integer use negsuc
+from RattleOwnership.References use RefValue
+
+-- ---- Cum arată în contracte ce întorc funcțiile
+
+abbrev pub seen_rest : Option (RefValue (List ℕ)) → Option (List ℕ)
+seen_rest None = None
+seen_rest (Some rest) = Some rest.now
+
+abbrev pub seen : {A : Type 0} → Option (A × RefValue (List ℕ)) → Option (A × List ℕ)
+seen None = None
+seen (Some it) = Some (it.0, it.1.now)
+
+abbrev pub seen_text : Option (RefValue (List ℕ) × RefValue (List ℕ)) → Option (List ℕ × List ℕ)
+seen_text None = None
+seen_text (Some it) = Some (it.0.now, it.1.now)
+
+abbrev pub seen_header : Option (ℕ × ℕ × RefValue (List ℕ)) → Option (ℕ × ℕ × List ℕ)
+seen_header None = None
+seen_header (Some it) = Some (it.0, it.1, it.2.now)
+
+-- ---- Citirea
+
+abbrev pub then : {A B : Type 0} → Option A → (A → Option B) → Option B
+then None _ = None
+then (Some it) next = next it
+
+abbrev pub skip : (expected bytes : List ℕ) → Option (List ℕ)
+skip [] bytes = Some bytes
+skip (_ ∷ _) [] = None
+skip (first ∷ others) (byte ∷ rest) = cond (eqb first byte) (skip others rest) None
+
+abbrev pub is_digit : ℕ → Bool
+is_digit byte = leb 48 byte && leb byte 57
+
+-- După cifrele care au dat `value`.
+abbrev pub digits : (stop most value : ℕ) → List ℕ → Option (ℕ × List ℕ)
+digits _ _ _ [] = None
+digits stop most value (byte ∷ rest) =
+    cond (eqb byte stop) (Some (value, rest))
+      (cond (is_digit byte && leb (value * 10 + (byte - 48)) most)
+        (digits stop most (value * 10 + (byte - 48)) rest) None)
+
+-- Cel puțin o cifră.
+abbrev pub natural : (stop most : ℕ) → List ℕ → Option (ℕ × List ℕ)
+natural _ _ [] = None
+natural stop most (byte ∷ rest) = cond (eqb byte stop) None (digits stop most 0 (byte ∷ rest))
+
+abbrev pub negative : ℕ → ℤ
+negative zero = pos 0
+negative (suc n) = negsuc n
+
+abbrev pub integer : (stop : ℕ) → List ℕ → Option (ℤ × List ℕ)
+integer _ [] = None
+integer stop (byte ∷ rest) =
+    cond (eqb byte 45)
+      (then (natural stop (2 ^ 63) rest) λ it. Some (negative it.0, it.1))
+      (then (natural stop (2 ^ 63 - 1) (byte ∷ rest)) λ it. Some (pos it.0, it.1))
+
+abbrev pub flag : (stop : ℕ) → List ℕ → Option (Bool × List ℕ)
+flag _ [] = None
+flag _ (_ ∷ []) = None
+flag stop (first ∷ second ∷ rest) =
+    cond (eqb second stop && (eqb first 48 || eqb first 49)) (Some (eqb first 49, rest)) None
+
+abbrev pub text : (stop : ℕ) → List ℕ → Option (List ℕ × List ℕ)
+text stop bytes = then (natural 58 (2 ^ 64 - 1) bytes) λ it.
+    cond (leb it.0 (length it.1))
+      (then (skip [ stop ] (drop it.0 it.1)) λ rest. Some (take it.0 it.1, rest)) None
+
+-- `TP2 1 `
+abbrev pub magic : List ℕ
+magic = [ 84, 80, 50, 32, 49, 32 ]
+
+abbrev pub header : List ℕ → Option (ℕ × ℕ × List ℕ)
+header bytes =
+    then (skip magic bytes) λ rest.
+      then (natural 32 (2 ^ 64 - 1) rest) λ op.
+        then (natural 10 (2 ^ 64 - 1) op.1) λ count.
+          Some (op.0, count.0, count.1)
+
+abbrev pub ping : List ℕ → Option (Ping × List ℕ)
+ping bytes =
+    then (integer 32 bytes) λ number.
+      then (flag 32 number.1) λ is_set.
+        then (text 10 is_set.1) λ found.
+          Some (record { number = number.0; flag = is_set.0; text = found.0 }, found.1)
+
+-- Exact atâtea înregistrări, și niciun octet după ultima.
+abbrev pub pings : (count : ℕ) → List ℕ → (done : List Ping) → Option (List Ping)
+pings zero [] done = Some done
+pings zero (_ ∷ _) _ = None
+pings (suc count) bytes done = then (ping bytes) λ it. pings count it.1 (done ++ [ it.0 ])
+
+abbrev pub decode : List ℕ → Option (List Ping)
+decode bytes = then (header bytes) λ it. cond (eqb it.0 0) (pings it.1 it.2 []) None
+
+-- ---- Scrierea
+
+abbrev pub header_text : (op count : ℕ) → List ℕ
+header_text op count = magic ++ (of_natural op ++ (32 ∷ (of_natural count ++ [ 10 ])))
+
+abbrev pub ping_text : Ping → List ℕ
+ping_text it =
+    of_integer it.number
+      ++ (32 ∷ cond it.flag 49 48 ∷ 32 ∷ (of_natural (length it.text) ++ (58 ∷ (it.text ++ [ 10 ]))))
+
+abbrev pub pings_text : List Ping → List ℕ
+pings_text [] = []
+pings_text (first ∷ rest) = ping_text first ++ pings_text rest
+
+abbrev pub encode : List Ping → List ℕ
+encode records = header_text 0 (length records) ++ pings_text records

@@ -1,0 +1,7 @@
+-- Răspunsul programului, după operația cerută.
+
+from RattleGenerated.Prelude use List, None, Some, [], ℕ
+from Rattle.tp2_wire.specs use decode, encode
+
+abbrev pub respond : List ℕ → List ℕ
+respond input = elim (decode input) [ None ↦ [] | Some records ↦ encode records ]

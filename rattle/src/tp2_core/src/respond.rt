@@ -1,0 +1,12 @@
+//! Alege operația și scrie răspunsul.
+
+/// Răspunsul la o cerere întreagă. O cerere refuzată dă un răspuns gol: unul bun are mereu antet.
+#[total]
+pub fn respond(input: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.respond input.now }
+{
+    match tp2_wire::decode(input) {
+        Some(records) => tp2_wire::encode(&records),
+        None => Vec::new(),
+    }
+}
