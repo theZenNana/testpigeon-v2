@@ -1,0 +1,14 @@
+# expect: history-put_parts.*has goals
+# What a lot skips comes before what it gives. The mutation swaps them.
+--- a/rules/02-queue/tp2_history_wire/src/history.rt
++++ b/rules/02-queue/tp2_history_wire/src/history.rt
+@@ -127,8 +127,8 @@
+     ensures { out.new ≡ out.old ++ specs.parts_bytes parts.now }
+ {
+     for it in parts {
++        put_u64(out, it.left);
+         put_u64(out, it.skip);
+-        put_u64(out, it.left);
+     }
+ }
+

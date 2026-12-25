@@ -1,0 +1,13 @@
+# expect: notes-check_note.*has goals
+# Infinity is no moment of a video. The mutation takes it.
+--- a/rules/02-queue/tp2_notes/src/notes.rt
++++ b/rules/02-queue/tp2_notes/src/notes.rt
+@@ -40,7 +40,7 @@
+     if !is_filled(&it.author, 100) {
+         return Some(NoteFlaw::Author);
+     }
+-    if it.is_timed && it.second >= INFINITY {
++    if it.is_timed && it.second > INFINITY {
+         return Some(NoteFlaw::Second);
+     }
+     let Some(status) = &it.run else {

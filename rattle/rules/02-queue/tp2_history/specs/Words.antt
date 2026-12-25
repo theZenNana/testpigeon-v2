@@ -1,0 +1,47 @@
+-- The texts the rules name, written byte by byte and not read from the code: a text changed only in `src/` fails its proof.
+
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌
+
+-- `1`
+abbrev pub ON : List ℕ
+ON = [ 49 ]
+
+-- `eval`
+abbrev pub EVAL : List ℕ
+EVAL = [ 101, 118, 97, 108 ]
+
+-- `browser`
+abbrev pub BROWSER : List ℕ
+BROWSER = [ 98, 114, 111, 119, 115, 101, 114 ]
+
+-- `Chat`
+abbrev pub CHAT : List ℕ
+CHAT = [ 67, 104, 97, 116 ]
+
+-- `Evaluri`
+abbrev pub EVALUATIONS : List ℕ
+EVALUATIONS = [ 69, 118, 97, 108, 117, 114, 105 ]
+
+-- `active`
+abbrev pub ACTIVE : List ℕ
+ACTIVE = [ 97, 99, 116, 105, 118, 101 ]
+
+-- `slow`
+abbrev pub SLOW : List ℕ
+SLOW = [ 115, 108, 111, 119 ]
+
+-- `none`
+abbrev pub UNASKED : List ℕ
+UNASKED = [ 110, 111, 110, 101 ]
+
+-- `pending`
+abbrev pub PENDING : List ℕ
+PENDING = [ 112, 101, 110, 100, 105, 110, 103 ]
+
+-- `validated`
+abbrev pub VALIDATED : List ℕ
+VALIDATED = [ 118, 97, 108, 105, 100, 97, 116, 101, 100 ]
+
+-- `attention`
+abbrev pub ATTENTION : List ℕ
+ATTENTION = [ 97, 116, 116, 101, 110, 116, 105, 111, 110 ]

@@ -1,0 +1,163 @@
+//! The operations of the history.
+
+use crate::read::{filters, link, numbers, places, rows, switch};
+use tp2_history::lots::{Part, parts, total};
+use tp2_history::page::{Counter, Fact, count, facts, page, pages, part, window};
+use tp2_history::place::{Link, Place, is_counted, is_eval_page, is_in_zone, is_on, is_shown};
+use tp2_history::slow::is_slow;
+use tp2_model::names::is_eval;
+use tp2_queue::status::{Phase, phase};
+use tp2_wire::{get_bool, get_i64, get_u64, maybe_bool, maybe_i64, maybe_word, put_bool, put_u64, word};
+
+ghost { use Rattle.tp2_wire.specs as wire };
+
+fn put_shown(out: &mut Vec<u8>, places: &[Place], evals: bool, link: &Link)
+    ensures { out.new ≡ out.old ++ specs.shown_bytes evals link.now places.now }
+{
+    for it in places {
+        put_bool(out, is_shown(it, evals, link));
+    }
+}
+
+/// 30: whether a link opens the evaluations and the archive, then which of these cases its page shows.
+pub fn about_view<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_view bytes.now }
+{
+    let (link, rest) = link(bytes)?;
+    let (archive, rest) = switch(rest)?;
+    let (places, rest) = places(rest)?;
+    let evals = is_eval_page(&link.case, &link.kind, &link.zone);
+    let mut out = Vec::new();
+    put_bool(&mut out, evals);
+    put_bool(&mut out, is_on(&archive));
+    put_shown(&mut out, &places, evals, &link);
+    Some((out, rest))
+}
+
+/// 31: a zone fits the filter of a tab.
+pub fn about_zone<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_zone bytes.now }
+{
+    let (evals, rest) = get_bool(bytes)?;
+    let (filter, rest) = maybe_word(rest)?;
+    let (zone, rest) = word(rest)?;
+    let mut out = Vec::new();
+    put_bool(&mut out, is_in_zone(evals, &filter, &zone));
+    Some((out, rest))
+}
+
+/// 32: a run is too slow.
+pub fn about_slow<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_slow bytes.now }
+{
+    let (path, rest) = word(bytes)?;
+    let (status, rest) = word(rest)?;
+    let (duration, rest) = maybe_i64(rest)?;
+    let (started, rest) = maybe_i64(rest)?;
+    let (now, rest) = get_i64(rest)?;
+    let is_running = matches!(phase(&status), Phase::Running);
+    let mut out = Vec::new();
+    put_bool(&mut out, is_slow(is_eval(&path), duration, is_running, started, now));
+    Some((out, rest))
+}
+
+fn put_counts(out: &mut Vec<u8>, facts: &[Fact])
+    ensures { out.new ≡ out.old ++ specs.counts_bytes facts.now }
+{
+    put_u64(out, count(Counter::Queued, facts) as u64);
+    put_u64(out, count(Counter::Running, facts) as u64);
+    put_u64(out, count(Counter::Passed, facts) as u64);
+    put_u64(out, count(Counter::Failed, facts) as u64);
+    put_u64(out, count(Counter::Error, facts) as u64);
+    put_u64(out, count(Counter::Interrupted, facts) as u64);
+    put_u64(out, count(Counter::All, facts) as u64);
+    put_u64(out, count(Counter::Active, facts) as u64);
+    put_u64(out, count(Counter::Slow, facts) as u64);
+    put_u64(out, count(Counter::Listed, facts) as u64);
+    put_u64(out, count(Counter::Shots, facts) as u64);
+    put_u64(out, count(Counter::Films, facts) as u64);
+}
+
+fn put_places(out: &mut Vec<u8>, places: &[usize])
+    ensures { out.new ≡ out.old ++ specs.places_bytes places.now }
+{
+    for at in places {
+        put_u64(out, *at as u64);
+    }
+}
+
+/// 33: the counters of a page, how many pages there are, the one shown and the places of its runs, after their number.
+pub fn about_page<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_page bytes.now }
+{
+    let (filters, rest) = filters(bytes)?;
+    let (asked, rest) = maybe_i64(rest)?;
+    let (rows, rest) = rows(rest)?;
+    let facts = facts(&rows, &filters);
+    let pages = pages(count(Counter::Listed, &facts) as u64);
+    let page = page(asked, pages);
+    let places = window(&facts, page);
+    let mut out = Vec::new();
+    put_counts(&mut out, &facts);
+    put_u64(&mut out, pages);
+    put_u64(&mut out, page);
+    put_u64(&mut out, places.len() as u64);
+    put_places(&mut out, &places);
+    Some((out, rest))
+}
+
+/// 34: a run counts in these totals, and in those of running and of failed ones.
+pub fn about_totals<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_totals bytes.now }
+{
+    let (path, rest) = word(bytes)?;
+    let (status, rest) = word(rest)?;
+    let (is_archived, rest) = get_bool(rest)?;
+    let (evals, rest) = maybe_bool(rest)?;
+    let (wants_archive, rest) = get_bool(rest)?;
+    let is_counted = is_counted(&path, is_archived, evals, wants_archive);
+    let mut out = Vec::new();
+    put_bool(&mut out, is_counted);
+    put_bool(&mut out, is_counted && matches!(phase(&status), Phase::Running));
+    put_bool(&mut out, is_counted && matches!(phase(&status), Phase::Failed));
+    Some((out, rest))
+}
+
+fn put_parts(out: &mut Vec<u8>, parts: &[Part])
+    ensures { out.new ≡ out.old ++ specs.parts_bytes parts.now }
+{
+    for it in parts {
+        put_u64(out, it.skip);
+        put_u64(out, it.left);
+    }
+}
+
+/// 35: for a history counted in lots by operation 33, how many pages there are, the one shown and the part of each lot in it.
+pub fn about_lots<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_lots bytes.now }
+{
+    let (asked, rest) = maybe_i64(bytes)?;
+    let (lots, rest) = numbers(rest)?;
+    let pages = pages(total(&lots));
+    let page = page(asked, pages);
+    let mut out = Vec::new();
+    put_u64(&mut out, pages);
+    put_u64(&mut out, page);
+    put_parts(&mut out, &parts(&lots, page));
+    Some((out, rest))
+}
+
+/// 36: the places in a lot of the runs it gives the page, after their number.
+pub fn about_part<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_part bytes.now }
+{
+    let (filters, rest) = filters(bytes)?;
+    let (skip, rest) = get_u64(rest)?;
+    let (left, rest) = get_u64(rest)?;
+    let (rows, rest) = rows(rest)?;
+    let places = part(&facts(&rows, &filters), skip, left);
+    let mut out = Vec::new();
+    put_u64(&mut out, places.len() as u64);
+    put_places(&mut out, &places);
+    Some((out, rest))
+}

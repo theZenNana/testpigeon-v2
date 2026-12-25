@@ -1,0 +1,12 @@
+-- Membership in a list of names.
+
+from Rattle.tp2_model.specs use same
+from RattleGenerated.Prelude use Bool, List, [], false, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub has : (text : List ℕ) → List (List ℕ) → Bool
+has _ [] = false
+has text (it ∷ rest) = same it text || has text rest
+
+abbrev pub are_known : (known reviewers : List (List ℕ)) → Bool
+are_known _ [] = true
+are_known known (it ∷ rest) = has it known && are_known known rest

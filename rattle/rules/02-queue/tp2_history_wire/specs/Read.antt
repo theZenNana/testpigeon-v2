@@ -1,0 +1,78 @@
+-- How the data of the history's rules is read. The fields come in the order of the structs.
+
+from Rattle.tp2_history.specs use is_on
+from Rattle.tp2_history.types use page-Filters, page-Row, place-Link, place-Place, place-Switch
+from Rattle.tp2_qualify_wire.specs use review
+from Rattle.tp2_wire.specs use get_bool, get_i64, list, maybe, then, word
+from RattleGenerated.Prelude use List, Option, Some, ℕ
+
+abbrev pub switch : List ℕ → Option (place-Switch × List ℕ)
+switch bytes =
+    then (get_bool bytes) λ is_true.
+      then (maybe word is_true.1) λ text.
+        Some (record {
+          is_true = is_true.0;
+          text = text.0;
+        }, text.1)
+
+abbrev pub link : List ℕ → Option (place-Link × List ℕ)
+link bytes =
+    then (maybe word bytes) λ case.
+      then (maybe word case.1) λ kind.
+        then (maybe word kind.1) λ zone.
+          then (maybe word zone.1) λ group.
+            Some (record {
+              case = case.0;
+              kind = kind.0;
+              zone = zone.0;
+              group = group.0;
+            }, group.1)
+
+abbrev pub place : List ℕ → Option (place-Place × List ℕ)
+place bytes =
+    then (word bytes) λ path.
+      then (word path.1) λ zone.
+        then (word zone.1) λ group.
+          Some (record {
+            path = path.0;
+            zone = zone.0;
+            group = group.0;
+          }, group.1)
+
+abbrev pub filters : List ℕ → Option (page-Filters × List ℕ)
+filters bytes =
+    then (get_bool bytes) λ evals.
+      then (get_i64 evals.1) λ now.
+        then (switch now.1) λ media.
+          then (switch media.1) λ video.
+            then (switch video.1) λ shots.
+              then (word shots.1) λ status.
+                then (word status.1) λ review.
+                  Some (record {
+                    evals = evals.0;
+                    now = now.0;
+                    has_media = is_on media.0;
+                    has_video = is_on video.0;
+                    has_shots = is_on shots.0;
+                    status = status.0;
+                    review = review.0;
+                  }, review.1)
+
+abbrev pub row : List ℕ → Option (page-Row × List ℕ)
+row bytes =
+    then (word bytes) λ status.
+      then (maybe get_i64 status.1) λ duration.
+        then (maybe get_i64 duration.1) λ started.
+          then (get_bool started.1) λ has_shots.
+            then (get_bool has_shots.1) λ has_video.
+              then (list word has_video.1) λ required.
+                then (list review required.1) λ given.
+                  Some (record {
+                    status = status.0;
+                    duration = duration.0;
+                    started = started.0;
+                    has_shots = has_shots.0;
+                    has_video = has_video.0;
+                    required = required.0;
+                    reviews = given.0;
+                  }, given.1)

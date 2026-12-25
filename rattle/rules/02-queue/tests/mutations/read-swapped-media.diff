@@ -1,0 +1,14 @@
+# expect: read-row.*has goals
+# The screenshots come before the film. The mutation reads them the other way round.
+--- a/rules/02-queue/tp2_history_wire/src/read.rt
++++ b/rules/02-queue/tp2_history_wire/src/read.rt
+@@ -56,8 +56,8 @@
+     let (status, rest) = word(bytes)?;
+     let (duration, rest) = maybe_i64(rest)?;
+     let (started, rest) = maybe_i64(rest)?;
++    let (has_video, rest) = get_bool(rest)?;
+     let (has_shots, rest) = get_bool(rest)?;
+-    let (has_video, rest) = get_bool(rest)?;
+     let (required, rest) = words(rest)?;
+     let (reviews, rest) = reviews(rest)?;
+     Some((Row { status, duration, started, has_shots, has_video, required, reviews }, rest))

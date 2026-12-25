@@ -1,0 +1,13 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Operations 28-36, those of the scheduler and of the history: each reads a record, calls its rule and writes the answer.
+//! The batches are in tp2_queue_wire.
+
+mod history;
+mod read;
+mod schedule;
+mod tests;
+
+pub use history::{about_lots, about_page, about_part, about_slow, about_totals, about_view, about_zone};
+pub use schedule::{about_elapsed, about_loops};

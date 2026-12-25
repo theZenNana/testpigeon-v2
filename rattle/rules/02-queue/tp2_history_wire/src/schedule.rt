@@ -1,0 +1,38 @@
+//! The operations of the scheduler.
+
+use tp2_queue::schedule::{adds_local, elapsed, is_behind};
+use tp2_wire::{get_bool, get_i64, get_u64, maybe_i64, put_bool, put_i64};
+
+ghost { use Rattle.tp2_wire.specs as wire };
+
+/// 28: how long a run that broke took.
+pub fn about_elapsed<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_elapsed bytes.now }
+{
+    let (end, rest) = get_i64(bytes)?;
+    let (is_started, rest) = get_bool(rest)?;
+    let (started, rest) = maybe_i64(rest)?;
+    let (queued, rest) = maybe_i64(rest)?;
+    let mut out = Vec::new();
+    match elapsed(end, is_started, started, queued) {
+        Some(time) => {
+            put_bool(&mut out, true);
+            put_i64(&mut out, time);
+        }
+        None => put_bool(&mut out, false),
+    }
+    Some((out, rest))
+}
+
+/// 29: after a pass that indexed so many runs, whether another follows at once; with so many targets, whether the local one
+/// joins them.
+pub fn about_loops<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_loops bytes.now }
+{
+    let (indexed, rest) = get_u64(bytes)?;
+    let (targets, rest) = get_u64(rest)?;
+    let mut out = Vec::new();
+    put_bool(&mut out, is_behind(indexed));
+    put_bool(&mut out, adds_local(targets));
+    Some((out, rest))
+}

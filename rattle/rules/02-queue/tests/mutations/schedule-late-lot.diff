@@ -1,0 +1,13 @@
+# expect: schedule-is_behind.*has goals
+# A full lot is followed at once by another. The mutation waits.
+--- a/rules/02-queue/tp2_queue/src/schedule.rt
++++ b/rules/02-queue/tp2_queue/src/schedule.rt
+@@ -16,7 +16,7 @@
+ pub fn is_behind(indexed: u64) -> bool
+     ensures { result ≡ specs.is_behind indexed }
+ {
+-    indexed == LOT
++    indexed > LOT
+ }
+ 
+ /// The local target joins the configured ones. A console without any target runs nothing, local cases included.

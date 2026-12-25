@@ -7,4 +7,5 @@ mod answer;
 mod read;
 mod tests;
 
-pub use answer::{handle_batch, is_op};
+pub use answer::{handle_batch, is_op, refusal_code};
+pub use read::{request, review, reviews, run, runs};

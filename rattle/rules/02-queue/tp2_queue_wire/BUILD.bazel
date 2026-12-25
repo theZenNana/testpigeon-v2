@@ -1,0 +1,22 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "tp2_queue_wire",
+    proved = True,
+    deps = [
+        "//rules/00-wire:tp2_wire",
+        "//rules/01-calificare/tp2_model",
+        "//rules/01-calificare/tp2_qualify_wire",
+        "//rules/02-queue/tp2_history_wire",
+        "//rules/02-queue/tp2_notes",
+        "//rules/02-queue/tp2_queue",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "tp2_queue_wire_test",
+    size = "small",
+    crate = ":tp2_queue_wire",
+    proved = True,
+)

@@ -1,10 +1,24 @@
 //! Dispecerul, fără intrări sau ieșiri: [req_id u64LE][op u8][date] -> [req_id u64LE][op u8][răspuns], sau nimic.
 
-use tp2_qualify_wire::{handle_batch, is_op};
 use tp2_wire::{put_u8, put_u64, unwrap_frame};
 
 pub const MAX_FRAME: usize = 8 * 1024 * 1024;
 const PING: u8 = 0;
+
+/// The operations of the qualification and those of the queue.
+#[total]
+fn is_op(op: u8) -> bool
+    ensures { result ≡ specs.is_op op }
+{
+    tp2_qualify_wire::is_op(op) || tp2_queue_wire::is_op(op)
+}
+
+#[total]
+fn handle_batch(op: u8, payload: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.handle_batch op payload.now }
+{
+    if tp2_queue_wire::is_op(op) { tp2_queue_wire::handle_batch(op, payload) } else { tp2_qualify_wire::handle_batch(op, payload) }
+}
 
 /// `ping` repetă octeții primiți. O operație necunoscută e refuzată înainte de lot, deci și cu zero înregistrări.
 #[total]

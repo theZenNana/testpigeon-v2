@@ -1,0 +1,89 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ◌++◌, ◌≡◌
+from Rattle.tp2_queue_wire.crate.given use
+    answer-handle_batch-given, notes-put_due-given, notes-put_due_models-given, queue-cells-given, queue-put_shelf-given,
+    queue-put_sides-given, read-actives-given, read-choice_list-given, read-entries-given, read-members-given, read-shelf-given,
+    read-waitings-given
+use Rattle.tp2_queue_wire.specs as specs
+use Rattle.tp2_wire.specs as wire
+
+-- What is left to read gives the same answer as the whole list.
+abbrev pub read-actives {𝓁} : read-actives-given {𝓁, _}
+read-actives = record {
+  loop-left = λ now. wire.items specs.active now.left now.rest.now now.done ≡ wire.list specs.active now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub read-entries {𝓁} : read-entries-given {𝓁, _}
+read-entries = record {
+  loop-left = λ now. wire.items specs.entry now.left now.rest.now now.done ≡ wire.list specs.entry now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub read-waitings {𝓁} : read-waitings-given {𝓁, _}
+read-waitings = record {
+  loop-left = λ now. wire.items specs.waiting now.left now.rest.now now.done ≡ wire.list specs.waiting now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub read-members {𝓁} : read-members-given {𝓁, _}
+read-members = record {
+  loop-left = λ now. wire.items specs.member now.left now.rest.now now.done ≡ wire.list specs.member now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub read-shelf {𝓁} : read-shelf-given {𝓁, _}
+read-shelf = record {
+  loop-left = λ now. wire.items (wire.maybe specs.shelved) now.left now.rest.now now.done ≡ wire.list (wire.maybe specs.shelved) now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub read-choice_list {𝓁} : read-choice_list-given {𝓁, _}
+read-choice_list = record {
+  loop-left = λ now. wire.items specs.chosen now.left now.rest.now now.done ≡ wire.list specs.chosen now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}
+
+-- What is written, followed by what is left to write, is the whole answer.
+abbrev pub queue-put_sides {𝓁} : queue-put_sides-given {𝓁, _}
+queue-put_sides = record {
+  loop-it = λ now.
+      (now.out.old ++ specs.sides_bytes now.all.now now.wanted.now now.it-iterator
+          ≡ now.args.out.old ++ specs.sides_bytes now.all.now now.wanted.now now.args.each.now)
+      × (now.out.new ≡ now.args.out.new);
+}
+
+abbrev pub queue-put_shelf {𝓁} : queue-put_shelf-given {𝓁, _}
+queue-put_shelf = record {
+  loop-it = λ now.
+      (now.out.old ++ specs.shelf_bytes now.it-iterator
+          ≡ now.args.out.old ++ specs.shelf_bytes now.args.runs.now)
+      × (now.out.new ≡ now.args.out.new);
+}
+
+abbrev pub notes-put_due_models {𝓁} : notes-put_due_models-given {𝓁, _}
+notes-put_due_models = record {
+  loop-model = λ now.
+      (now.out.old ++ specs.due_models_bytes now.it.now now.model-iterator
+          ≡ now.args.out.old ++ specs.due_models_bytes now.it.now now.args.models.now)
+      × (now.out.new ≡ now.args.out.new);
+}
+
+abbrev pub notes-put_due {𝓁} : notes-put_due-given {𝓁, _}
+notes-put_due = record {
+  loop-it = λ now.
+      (now.out.old ++ specs.due_bytes now.models.now now.it-iterator
+          ≡ now.args.out.old ++ specs.due_bytes now.models.now now.args.runs.now)
+      × (now.out.new ≡ now.args.out.new);
+}
+
+abbrev pub queue-cells {𝓁} : queue-cells-given {𝓁, _}
+queue-cells = record { loop-text = λ now. specs.cells_from now.out now.text-iterator ≡ specs.cells now.args.texts.now; }
+
+abbrev pub answer-handle_batch {𝓁} : answer-handle_batch-given {𝓁, _}
+answer-handle_batch = record {
+  records = λ now. specs.batch now.op now.left now.rest.now now.out ≡ specs.handle_batch now.args.op now.args.payload.now;
+  records-measure = λ now. now.left;
+}

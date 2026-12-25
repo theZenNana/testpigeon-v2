@@ -1,0 +1,13 @@
+# expect: choices-is_browser_case.*has goals
+# An evaluation has no choices of its own. The mutation gives it some.
+--- a/rules/02-queue/tp2_notes/src/choices.rt
++++ b/rules/02-queue/tp2_notes/src/choices.rt
+@@ -46,7 +46,7 @@
+         return false;
+     }
+     let (start, _) = path.split_at(CASES.len());
+-    same(start, &CASES) && !is_eval(path)
++    same(start, &CASES)
+ }
+ 
+ fn are_browser_cases(paths: &[Vec<u8>]) -> bool

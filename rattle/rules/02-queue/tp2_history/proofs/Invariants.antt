@@ -1,0 +1,37 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌++◌, ◌+◌, ◌≡◌, ◌≤◌
+from Rattle.tp2_history.crate.given use lots-parts-given, lots-total-given, page-count-given, page-facts-given, page-part-given
+use Rattle.tp2_history.specs as specs
+
+-- What is written, followed by what is left to write, is the whole answer.
+abbrev pub page-facts {𝓁} : page-facts-given {𝓁, _}
+page-facts = record {
+  loop-it = λ now.
+      (now.facts ++ specs.facts_from now.at now.it-iterator now.filters.now ≡ specs.facts now.args.rows.now now.args.filters.now)
+      × (now.at + length now.it-iterator ≤ length now.args.rows.now);
+}
+
+abbrev pub page-count {𝓁} : page-count-given {𝓁, _}
+page-count = record {
+  loop-it = λ now.
+      (now.count + specs.count now.counter now.it-iterator ≡ specs.count now.args.counter now.args.facts.now)
+      × (now.count + length now.it-iterator ≤ length now.args.facts.now);
+}
+
+abbrev pub page-part {𝓁} : page-part-given {𝓁, _}
+page-part = record {
+  loop-it = λ now.
+      now.places ++ specs.window_from now.skip now.left now.it-iterator
+          ≡ specs.window_from now.args.skip now.args.left now.args.facts.now;
+}
+
+abbrev pub lots-total {𝓁} : lots-total-given {𝓁, _}
+lots-total = record { loop-listed = λ now. specs.total_from now.sum now.listed-iterator ≡ specs.total now.args.lots.now; }
+
+abbrev pub lots-parts {𝓁} : lots-parts-given {𝓁, _}
+lots-parts = record {
+  loop-listed = λ now.
+      now.parts ++ specs.parts_from now.skip now.left now.listed-iterator ≡ specs.parts now.args.lots.now now.args.page;
+}

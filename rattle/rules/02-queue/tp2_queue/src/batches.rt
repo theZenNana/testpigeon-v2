@@ -1,0 +1,98 @@
+//! The batches a person can cancel and the runs one click archives.
+
+use crate::status::{Phase, is_finished, phase};
+use tp2_model::names::same;
+
+#[derive(Drop)]
+pub struct Member {
+    pub id: Vec<u8>,
+    pub batch: Option<Vec<u8>>,
+    pub status: Vec<u8>,
+    pub is_recording: bool,
+    pub is_cancelled: bool,
+}
+
+/// What cancelling its batch does to a run.
+#[derive(Clone, Copy)]
+pub enum Side {
+    /// Nothing: it ended, or it is a recording, which has its own page and its own stop.
+    Out,
+    /// It ends interrupted.
+    Queued,
+    /// The scheduler is asked to stop it.
+    Running,
+    /// It was asked already.
+    Stopping,
+}
+
+/// A run stored without a batch is a batch of its own.
+fn key<'a>(it: &'a Member) -> &'a [u8]
+    ensures { result.now ≡ specs.key it.now }
+{
+    match &it.batch {
+        Some(batch) => batch,
+        None => &it.id,
+    }
+}
+
+/// The run's side in the batch asked for, or in its own when none is.
+pub fn side(it: &Member, wanted: &Option<Vec<u8>>) -> Side
+    ensures { result ≡ specs.side it.now wanted.now }
+{
+    let is_asked = match wanted {
+        Some(wanted) => same(key(it), wanted),
+        None => true,
+    };
+    if !is_asked || it.is_recording {
+        return Side::Out;
+    }
+    match phase(&it.status) {
+        Phase::Queued => Side::Queued,
+        Phase::Running => if it.is_cancelled { Side::Stopping } else { Side::Running },
+        _ => Side::Out,
+    }
+}
+
+/// The place of the first run of the same batch, which stands for the batch.
+pub fn first_of(it: &Member, all: &[Member]) -> usize
+    ensures { result ≡ specs.first_of it.now all.now }
+{
+    let mut at = 0;
+    for other in all {
+        if same(key(other), key(it)) {
+            return at;
+        }
+        at += 1;
+    }
+    at
+}
+
+#[derive(Drop)]
+pub struct Shelved {
+    pub status: Vec<u8>,
+    pub is_blocked: bool,
+    pub is_archived: bool,
+}
+
+/// A finished run leaves the current history unless it still holds its target. An archived one already left.
+pub fn is_archivable(it: &Shelved) -> bool
+    ensures { result ≡ specs.is_archivable it.now }
+{
+    is_finished(&it.status) && !it.is_blocked && !it.is_archived
+}
+
+/// Chosen runs are archived all together. One that is missing or not archivable keeps every other in place.
+pub fn are_archivable(chosen: &[Option<Shelved>]) -> bool
+    ensures { result ≡ specs.are_archivable chosen.now }
+{
+    for it in chosen {
+        let is_ready = match it {
+            Some(it) => is_archivable(it),
+            None => false,
+        };
+        if !is_ready {
+            return false;
+        }
+    }
+    true
+}

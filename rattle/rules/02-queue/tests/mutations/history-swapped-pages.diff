@@ -1,0 +1,14 @@
+# expect: history-about_page.*has goals
+# The number of pages comes before the page shown. The mutation swaps them.
+--- a/rules/02-queue/tp2_history_wire/src/history.rt
++++ b/rules/02-queue/tp2_history_wire/src/history.rt
+@@ -106,8 +106,8 @@
+     let places = window(&facts, page);
+     let mut out = Vec::new();
+     put_counts(&mut out, &facts);
++    put_u64(&mut out, page);
+     put_u64(&mut out, pages);
+-    put_u64(&mut out, page);
+     put_u64(&mut out, places.len() as u64);
+     put_places(&mut out, &places);
+     Some((out, rest))

@@ -1,0 +1,20 @@
+-- Durations in signed milliseconds, never in floating point.
+
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, eqb, false, ltb, true, ℕ, ℤ, ◌&&◌
+from RattleIntegers.Integer use leb_ℤ, negsuc, pos, ◌-ℤ◌
+
+abbrev pub fits_64 : ℤ → Bool
+fits_64 n = leb_ℤ (negsuc 9223372036854775807) n && leb_ℤ n (pos 9223372036854775807)
+
+abbrev pub since : (end : ℤ) → (from : Option ℤ) → Option ℤ
+since _ None = None
+since end (Some from) = cond (fits_64 (end -ℤ from)) (Some (end -ℤ from)) None
+
+abbrev pub elapsed : (end : ℤ) → (is_started : Bool) → (started queued : Option ℤ) → Option ℤ
+elapsed end is_started started queued = since end (cond is_started started queued)
+
+abbrev pub is_behind : (indexed : ℕ) → Bool
+is_behind indexed = eqb indexed 20
+
+abbrev pub adds_local : (targets : ℕ) → Bool
+adds_local targets = ltb 0 targets

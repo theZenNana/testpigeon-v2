@@ -1,0 +1,51 @@
+-- What the store keeps of a report, and what follows.
+
+from Rattle.tp2_model.specs use is_eval, names_it
+from Rattle.tp2_queue.specs.Recording use is_running
+from Rattle.tp2_queue.specs.Status use is_ended, is_failure, phase
+from Rattle.tp2_queue.specs.Words use FULL
+from Rattle.tp2_queue.types use
+    Error, Failed, Frozen, Global, Ignored, Interrupted, Nobody, Passed, Queued, Refused, Running, Saved, Unknown, ending-Ending,
+    ending-Report, ending-Reviewers, ending-Stored, status-Phase
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, false, not, true, ◌&&◌, ◌||◌
+
+abbrev pub is_passed : status-Phase → Bool
+is_passed Queued = false
+is_passed Running = false
+is_passed Passed = true
+is_passed Failed = false
+is_passed Error = false
+is_passed Interrupted = false
+is_passed Unknown = false
+
+abbrev pub is_interrupted : status-Phase → Bool
+is_interrupted Queued = false
+is_interrupted Running = false
+is_interrupted Passed = false
+is_interrupted Failed = false
+is_interrupted Error = false
+is_interrupted Interrupted = true
+is_interrupted Unknown = false
+
+abbrev pub reviewers_of : ending-Report → ending-Stored → ending-Reviewers
+reviewers_of report stored =
+    cond (is_failure report.status && not (is_eval stored.path)) (cond stored.has_reviewers Frozen Global) Nobody
+
+abbrev pub continues : ending-Report → ending-Stored → Bool
+continues report stored =
+    names_it stored.mode FULL && is_passed (phase report.status) && not report.is_blocked && not stored.is_cancelled
+
+abbrev pub finish_stored : ending-Report → Option ending-Stored → ending-Ending
+finish_stored _ None = Ignored
+finish_stored report (Some stored) =
+    cond (is_running (phase stored.status))
+      (Saved (record {
+        takes_hash = stored.is_recording;
+        is_cancelled = stored.is_cancelled && is_interrupted (phase report.status);
+        reviewers = reviewers_of report stored;
+        continues = continues report stored;
+      }))
+      Ignored
+
+abbrev pub finish : ending-Report → Option ending-Stored → ending-Ending
+finish report stored = cond (is_ended report.status) (finish_stored report stored) Refused

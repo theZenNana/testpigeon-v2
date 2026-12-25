@@ -1,0 +1,43 @@
+-- When a manual recording starts.
+
+from Rattle.tp2_model.specs use is_root_case
+from Rattle.tp2_queue.specs.Lists use has
+from Rattle.tp2_queue.specs.Status use phase
+from Rattle.tp2_queue.types use
+    Awaited, BadPath, Error, Extras, Failed, Interrupted, NoTarget, NotRecording, NotStarted, Passed, Queued, Running, Unknown,
+    recording-Recording, recording-Refusal, status-Phase
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, true, ℕ, ℤ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub is_running : status-Phase → Bool
+is_running Queued = false
+is_running Running = true
+is_running Passed = false
+is_running Failed = false
+is_running Error = false
+is_running Interrupted = false
+is_running Unknown = false
+
+abbrev pub if_text : (List ℕ → Bool) → Option (List ℕ) → Bool
+if_text _ None = false
+if_text test (Some text) = test text
+
+abbrev pub is_dated : Option ℤ → Bool
+is_dated None = false
+is_dated (Some _) = true
+
+abbrev pub has_extras : recording-Recording → Bool
+has_extras it = it.has_hash || it.has_model || it.has_mode || it.has_chain || it.is_continuation
+
+abbrev pub check_on : recording-Recording → (target : Option (List ℕ)) → (awaited : List (List ℕ)) → Option recording-Refusal
+check_on _ None _ = Some NoTarget
+check_on _ (Some []) _ = Some NoTarget
+check_on it (Some (byte ∷ rest)) awaited =
+    cond (is_dated it.started)
+      (cond (has_extras it) (Some Extras)
+        (cond (if_text is_root_case it.path) (cond (has (byte ∷ rest) awaited) (Some Awaited) None) (Some BadPath)))
+      (Some NotStarted)
+
+abbrev pub check_recording : recording-Recording → (awaited : List (List ℕ)) → Option recording-Refusal
+check_recording it awaited =
+    cond (if_text (λ status. is_running (phase status)) it.status && it.is_recording && it.verify_db)
+      (check_on it it.target awaited) (Some NotRecording)

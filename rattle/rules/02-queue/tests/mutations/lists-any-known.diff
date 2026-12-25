@@ -1,0 +1,17 @@
+# expect: lists-are_known.*has goals
+# Every reviewer must be known. In the mutation one is enough.
+--- a/rules/02-queue/tp2_queue/src/lists.rt
++++ b/rules/02-queue/tp2_queue/src/lists.rt
+@@ -19,9 +19,9 @@
+     ensures { result ≡ specs.are_known known.now reviewers.now }
+ {
+     for it in reviewers {
+-        if !has(it, known) {
+-            return false;
++        if has(it, known) {
++            return true;
+         }
+     }
+-    true
++    false
+ }

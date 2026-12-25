@@ -1,0 +1,47 @@
+-- The batches a person can cancel and the runs one click archives.
+
+from Prim.Native.Nat use suc
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_queue.specs.Status use is_finished, phase
+from Rattle.tp2_queue.types use
+    Error, Failed, Interrupted, Out, Passed, Queued, Running, Stopping, Unknown, batches-Member, batches-Shelved, batches-Side,
+    status-Phase
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, not, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub or_id : (batch : Option (List ℕ)) → (id : List ℕ) → List ℕ
+or_id None id = id
+or_id (Some batch) _ = batch
+
+abbrev pub key : batches-Member → List ℕ
+key it = or_id it.batch it.id
+
+abbrev pub is_in : (wanted : Option (List ℕ)) → batches-Member → Bool
+is_in None _ = true
+is_in (Some wanted) it = same (key it) wanted
+
+abbrev pub side_of : status-Phase → (is_cancelled : Bool) → batches-Side
+side_of Queued _ = batches-Side.Queued
+side_of Running is_cancelled = cond is_cancelled Stopping batches-Side.Running
+side_of Passed _ = Out
+side_of Failed _ = Out
+side_of Error _ = Out
+side_of Interrupted _ = Out
+side_of Unknown _ = Out
+
+abbrev pub side : batches-Member → (wanted : Option (List ℕ)) → batches-Side
+side it wanted = cond (is_in wanted it && not it.is_recording) (side_of (phase it.status) it.is_cancelled) Out
+
+abbrev pub first_of : batches-Member → List batches-Member → ℕ
+first_of _ [] = 0
+first_of it (other ∷ rest) = cond (same (key other) (key it)) 0 (suc (first_of it rest))
+
+abbrev pub is_archivable : batches-Shelved → Bool
+is_archivable it = is_finished it.status && not it.is_blocked && not it.is_archived
+
+abbrev pub is_ready : Option batches-Shelved → Bool
+is_ready None = false
+is_ready (Some it) = is_archivable it
+
+abbrev pub are_archivable : List (Option batches-Shelved) → Bool
+are_archivable [] = true
+are_archivable (it ∷ rest) = is_ready it && are_archivable rest

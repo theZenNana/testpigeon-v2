@@ -1,0 +1,138 @@
+-- The answer of each operation of the queue: a record read, the rule, the result written. The code 0 means that nothing
+-- stands in the way.
+
+from Rattle.tp2_qualify_wire.specs use refusal_code, run
+from Rattle.tp2_queue.specs use
+    admit, are_archivable, check_recording, claim, finish, first_of, is_answer, is_ended, is_failure, is_finished, is_ready, lost_reviewer,
+    reviewers, side, unblocks
+from Rattle.tp2_queue.types use
+    Awaited, BadInvitation, BadPath, Busy, Continuation, Extras, Frozen, Global, Ignored, LostReviewer, NoTarget, Nobody,
+    NotQueued, NotRecording, NotStarted, OtherModel, Out, Queued, Refused, Running, Saved, Stage, Stopping, admission-Case,
+    admission-Reason, batches-Member, batches-Shelved, batches-Side, ending-Ending, ending-Reviewers, ending-Saved, recording-Refusal
+from Rattle.tp2_queue_wire.specs.Read use
+    active, case, entry, member, recording, report, shelved, stored, waiting
+from Rattle.tp2_wire.specs use enc_bool, enc_u64, list, maybe, sized, then, word
+from RattleGenerated.Prelude use List, None, Option, Some, [], false, length, true, ℕ, ◌++◌, ◌∷◌
+
+abbrev pub about_status : List ℕ → Option (List ℕ × List ℕ)
+about_status bytes =
+    then (word bytes) λ status.
+      Some (enc_bool (is_ended status.0) ++ enc_bool (is_finished status.0) ++ enc_bool (is_failure status.0)
+        ++ enc_bool (is_answer status.0), status.1)
+
+-- After the bytes already written, `out`.
+abbrev pub cells_from : (out : List ℕ) → List (List ℕ) → Option (List ℕ)
+cells_from out [] = Some out
+cells_from out (text ∷ rest) = then (sized text) λ cell. cells_from (out ++ cell) rest
+
+abbrev pub cells : List (List ℕ) → Option (List ℕ)
+cells texts = cells_from [] texts
+
+abbrev pub staged_code : ℕ × ℕ → ℕ × ℕ × ℕ
+staged_code it = (5, it.0, it.1)
+
+abbrev pub reason_code : admission-Reason → ℕ × ℕ × ℕ
+reason_code NotQueued = (1, 0, 0)
+reason_code Continuation = (2, 0, 0)
+reason_code LostReviewer = (3, 0, 0)
+reason_code BadInvitation = (4, 0, 0)
+reason_code (Stage refusal) = staged_code (refusal_code (Some refusal))
+reason_code OtherModel = (6, 0, 0)
+reason_code Busy = (7, 0, 0)
+
+abbrev pub reviewers_bytes : Option (List (List ℕ)) → Option (List ℕ)
+reviewers_bytes None = Some (enc_bool false)
+reviewers_bytes (Some texts) = then (cells texts) λ written. Some (enc_bool true ++ enc_u64 (length texts) ++ written)
+
+abbrev pub frozen_bytes : admission-Case → Option (List ℕ)
+frozen_bytes case = reviewers_bytes (reviewers case)
+
+abbrev pub refused_bytes : (at : ℕ) → ℕ × ℕ × ℕ → List ℕ
+refused_bytes at code = [ code.0, code.1, code.2 ] ++ enc_u64 at
+
+abbrev pub admission_bytes : Option (ℕ × admission-Reason) → List ℕ
+admission_bytes None = [ 0 ]
+admission_bytes (Some it) = refused_bytes it.0 (reason_code it.1)
+
+abbrev pub about_admission : List ℕ → Option (List ℕ × List ℕ)
+about_admission bytes =
+    then (case bytes) λ of.
+      then (list word of.1) λ known.
+        then (list word known.1) λ times.
+          then (list run times.1) λ runs.
+            then (list active runs.1) λ others.
+              then (list entry others.1) λ entries.
+                then (frozen_bytes of.0) λ frozen.
+                  Some (frozen ++ enc_bool (lost_reviewer of.0 known.0)
+                    ++ admission_bytes (admit of.0 known.0 0 entries.0 times.0 runs.0 others.0), entries.1)
+
+abbrev pub recording_code : Option recording-Refusal → ℕ
+recording_code None = 0
+recording_code (Some NotRecording) = 1
+recording_code (Some NoTarget) = 2
+recording_code (Some NotStarted) = 3
+recording_code (Some Extras) = 4
+recording_code (Some BadPath) = 5
+recording_code (Some Awaited) = 6
+
+abbrev pub about_recording : List ℕ → Option (List ℕ × List ℕ)
+about_recording bytes =
+    then (recording bytes) λ asked.
+      then (list word asked.1) λ awaited. Some ([ recording_code (check_recording asked.0 awaited.0) ], awaited.1)
+
+abbrev pub place_bytes : Option ℕ → List ℕ
+place_bytes None = enc_bool false
+place_bytes (Some at) = enc_bool true ++ enc_u64 at
+
+abbrev pub about_claim : List ℕ → Option (List ℕ × List ℕ)
+about_claim bytes =
+    then (word bytes) λ target. then (list waiting target.1) λ runs. Some (place_bytes (claim target.0 runs.0), runs.1)
+
+abbrev pub reviewers_code : ending-Reviewers → ℕ
+reviewers_code Nobody = 0
+reviewers_code Frozen = 1
+reviewers_code Global = 2
+
+abbrev pub saved_bytes : ending-Saved → List ℕ
+saved_bytes it =
+    enc_bool it.takes_hash ++ enc_bool it.is_cancelled ++ [ reviewers_code it.reviewers ] ++ enc_bool it.continues
+
+abbrev pub ending_bytes : ending-Ending → List ℕ
+ending_bytes Refused = [ 0 ]
+ending_bytes Ignored = [ 1 ]
+ending_bytes (Saved it) = [ 2 ] ++ saved_bytes it
+
+abbrev pub about_finish : List ℕ → Option (List ℕ × List ℕ)
+about_finish bytes =
+    then (report bytes) λ said. then (maybe stored said.1) λ kept. Some (ending_bytes (finish said.0 kept.0), kept.1)
+
+abbrev pub side_code : batches-Side → ℕ
+side_code Out = 0
+side_code Queued = 1
+side_code Running = 2
+side_code Stopping = 3
+
+abbrev pub sides_bytes : (all : List batches-Member) → (wanted : Option (List ℕ)) → (each : List batches-Member) → List ℕ
+sides_bytes _ _ [] = []
+sides_bytes all wanted (it ∷ rest) =
+    [ side_code (side it wanted) ] ++ enc_u64 (first_of it all) ++ sides_bytes all wanted rest
+
+abbrev pub about_batches : List ℕ → Option (List ℕ × List ℕ)
+about_batches bytes =
+    then (maybe word bytes) λ wanted.
+      then (list member wanted.1) λ all. Some (sides_bytes all.0 wanted.0 all.0, all.1)
+
+abbrev pub about_unblock : List ℕ → Option (List ℕ × List ℕ)
+about_unblock bytes =
+    then (waiting bytes) λ it.
+      then (maybe word it.1) λ id.
+        then (maybe word id.1) λ target.
+          then (maybe word target.1) λ wanted. Some (enc_bool (unblocks it.0 id.0 target.0 wanted.0), wanted.1)
+
+abbrev pub shelf_bytes : List (Option batches-Shelved) → List ℕ
+shelf_bytes [] = []
+shelf_bytes (it ∷ rest) = enc_bool (is_ready it) ++ shelf_bytes rest
+
+abbrev pub about_archive : List ℕ → Option (List ℕ × List ℕ)
+about_archive bytes =
+    then (list (maybe shelved) bytes) λ runs. Some (shelf_bytes runs.0 ++ enc_bool (are_archivable runs.0), runs.1)

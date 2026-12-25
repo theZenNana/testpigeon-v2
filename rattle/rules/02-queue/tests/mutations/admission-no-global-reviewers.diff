@@ -1,0 +1,13 @@
+# expect: admission-reviewers.*has goals
+# A case without its own reviewers takes the global ones. The mutation leaves it with none.
+--- a/rules/02-queue/tp2_queue/src/admission.rt
++++ b/rules/02-queue/tp2_queue/src/admission.rt
+@@ -67,7 +67,7 @@
+     }
+     match &case.own_reviewers {
+         Some(own) => Some(own),
+-        None => Some(&case.global_reviewers),
++        None => Some(&[]),
+     }
+ }
+ 

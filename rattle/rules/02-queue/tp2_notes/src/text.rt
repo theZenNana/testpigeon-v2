@@ -1,0 +1,97 @@
+//! Texts people type: blanks as JavaScript trims them, and lengths in the UTF-16 units it counts. Texts arrive as UTF-8.
+
+/// The bytes of the whitespace character the text starts with, 0 when it starts with something else.
+fn space(text: &[u8]) -> usize
+    ensures { result ≡ specs.space text.now }
+{
+    let [a, rest @ ..] = text else {
+        return 0;
+    };
+    if *a == 32 || (*a >= 9 && *a <= 13) {
+        return 1;
+    }
+    let [b, rest @ ..] = rest else {
+        return 0;
+    };
+    if *a == 194 && *b == 160 {
+        return 2;
+    }
+    let [c, ..] = rest else {
+        return 0;
+    };
+    if is_wide_space(*a, *b, *c) { 3 } else { 0 }
+}
+
+/// U+1680, U+2000-200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF.
+fn is_wide_space(a: u8, b: u8, c: u8) -> bool
+    ensures { result ≡ specs.is_wide_space a b c }
+{
+    match (a, b) {
+        (225, 154) => c == 128,
+        (226, 128) => (c >= 128 && c <= 138) || c == 168 || c == 169 || c == 175,
+        (226, 129) => c == 159,
+        (227, 128) => c == 128,
+        (239, 187) => c == 191,
+        _ => false,
+    }
+}
+
+/// Nothing but whitespace, or nothing at all.
+pub fn is_blank(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_blank text.now }
+{
+    let mut inside = 0;
+    let mut rest = text;
+    while let [_, after @ ..] = rest {
+        if inside > 0 {
+            inside -= 1;
+        } else {
+            let size = space(rest);
+            if size == 0 {
+                return false;
+            }
+            inside = size - 1;
+        }
+        rest = after;
+    }
+    true
+}
+
+/// A whitespace character stands somewhere in the text. No other character has the bytes of one inside it.
+pub fn has_space(text: &[u8]) -> bool
+    ensures { result ≡ specs.has_space text.now }
+{
+    let mut rest = text;
+    while let [_, after @ ..] = rest {
+        if space(rest) > 0 {
+            return true;
+        }
+        rest = after;
+    }
+    false
+}
+
+/// At most `most` UTF-16 units: one for each character, two for one above U+FFFF, none for its later bytes.
+pub fn is_within(text: &[u8], most: usize) -> bool
+    ensures { result ≡ specs.is_within most text.now }
+{
+    let mut left = most;
+    for byte in text {
+        let units = if *byte >= 240 { 2 } else if *byte < 128 || *byte >= 192 { 1 } else { 0 };
+        if left < units {
+            return false;
+        }
+        left -= units;
+    }
+    true
+}
+
+/// A field a person fills in: present, not blank and not too long. The blanks around it count towards its length.
+pub fn is_filled(text: &Option<Vec<u8>>, most: usize) -> bool
+    ensures { result ≡ specs.is_filled text.now most }
+{
+    match text {
+        Some(text) => !is_blank(text) && is_within(text, most),
+        None => false,
+    }
+}

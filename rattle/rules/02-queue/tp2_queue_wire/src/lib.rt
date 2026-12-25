@@ -1,0 +1,12 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Operations 13-36: reads the records of a batch, calls the rules of tp2_queue, tp2_notes and tp2_history, writes the answers.
+
+mod answer;
+mod notes;
+mod queue;
+mod read;
+mod tests;
+
+pub use answer::{handle_batch, is_op};

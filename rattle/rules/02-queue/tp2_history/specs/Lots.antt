@@ -1,0 +1,31 @@
+-- A page of a history that comes in lots.
+
+from Rattle.tp2_history.specs.Page use before
+from Rattle.tp2_history.types use lots-Part
+from RattleGenerated.Prelude use List, [], cond, leb, ltb, ℕ, ◌+◌, ◌-◌, ◌∷◌
+
+-- 18446744073709551615 is the most a counter of 64 bits holds.
+abbrev pub plus : (sum listed : ℕ) → ℕ
+plus sum listed = cond (leb (sum + listed) 18446744073709551615) (sum + listed) 18446744073709551615
+
+abbrev pub total_from : (sum : ℕ) → List ℕ → ℕ
+total_from sum [] = sum
+total_from sum (listed ∷ rest) = total_from (plus sum listed) rest
+
+abbrev pub total : List ℕ → ℕ
+total lots = total_from 0 lots
+
+-- What a lot gives, when `skip` listed runs still come before the page and `left` places are still free on it.
+abbrev pub given_by : (skip left listed : ℕ) → ℕ
+given_by skip left listed = cond (ltb (listed - skip) left) (listed - skip) left
+
+abbrev pub parts_from : (skip left : ℕ) → List ℕ → List lots-Part
+parts_from _ _ [] = []
+parts_from skip left (listed ∷ rest) =
+    record {
+      skip = skip;
+      left = given_by skip left listed;
+    } ∷ parts_from (skip - listed) (left - given_by skip left listed) rest
+
+abbrev pub parts : List ℕ → (page : ℕ) → List lots-Part
+parts lots page = parts_from (before page) 50 lots

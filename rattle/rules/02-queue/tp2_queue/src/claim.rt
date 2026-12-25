@@ -1,0 +1,72 @@
+//! Which run a free target takes, and which blocks a person may lift.
+
+use crate::LOCAL;
+use crate::status::{Phase, is_ended, phase};
+use tp2_model::names::same;
+use tp2_model::proof::names_it;
+
+/// A run that waits, works or holds its target.
+#[derive(Drop)]
+pub struct Waiting {
+    pub status: Vec<u8>,
+    pub target: Option<Vec<u8>>,
+    pub is_blocked: bool,
+}
+
+/// A target works on one run at a time, and a blocked run keeps it until a person lifts the block.
+fn is_held(target: &[u8], runs: &[Waiting]) -> bool
+    ensures { result ≡ specs.is_held target.now runs.now }
+{
+    for it in runs {
+        if names_it(&it.target, target) && (it.is_blocked || matches!(phase(&it.status), Phase::Running)) {
+            return true;
+        }
+    }
+    false
+}
+
+/// A target takes the runs pinned to it and those pinned to none. The local target takes only its own.
+fn is_open_to(target: &[u8], it: &Waiting) -> bool
+    ensures { result ≡ specs.is_open_to target.now it.now }
+{
+    let fits = match &it.target {
+        Some(pinned) => same(pinned, target),
+        None => !same(target, &LOCAL),
+    };
+    fits && matches!(phase(&it.status), Phase::Queued)
+}
+
+/// The place of the first queued run a free target may take. `runs` come oldest first.
+pub fn claim(target: &[u8], runs: &[Waiting]) -> Option<usize>
+    ensures { result ≡ specs.claim target.now runs.now }
+{
+    if is_held(target, runs) {
+        return None;
+    }
+    let mut at = 0;
+    for it in runs {
+        if is_open_to(target, it) {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The run, or its target, is the one asked for. Without a question any is.
+fn is_asked(wanted: &Option<Vec<u8>>, found: &Option<Vec<u8>>) -> bool
+    ensures { result ≡ specs.is_asked wanted.now found.now }
+{
+    match wanted {
+        Some(wanted) => names_it(found, wanted),
+        None => true,
+    }
+}
+
+/// Lifting a block touches only runs that ended, and only the target and the run the form named: an old form must not
+/// release a later block on the same target.
+pub fn unblocks(it: &Waiting, id: &Option<Vec<u8>>, target: &Option<Vec<u8>>, run: &Option<Vec<u8>>) -> bool
+    ensures { result ≡ specs.unblocks it.now id.now target.now run.now }
+{
+    it.is_blocked && is_ended(&it.status) && is_asked(target, &it.target) && is_asked(run, id)
+}

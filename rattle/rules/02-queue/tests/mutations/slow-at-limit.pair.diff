@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: isSlow
+# A run of exactly a minute is not too slow. In the pair it is, in the specification and in the code.
+--- a/rules/02-queue/tp2_history/specs/Slow.antt
++++ b/rules/02-queue/tp2_history/specs/Slow.antt
+@@ -10,7 +10,7 @@
+ 
+ abbrev pub is_long : Option ℤ → Bool
+ is_long None = false
+-is_long (Some time) = ltb_ℤ (pos 60000) time
++is_long (Some time) = ltb_ℤ (pos 59999) time
+ 
+ abbrev pub is_slow : (is_eval : Bool) → (duration : Option ℤ) → (is_running : Bool) → (started : Option ℤ) → (now : ℤ) → Bool
+ is_slow is_eval duration is_running started now = not is_eval && is_long (time duration is_running started now)
+--- a/rules/02-queue/tp2_history/src/slow.rt
++++ b/rules/02-queue/tp2_history/src/slow.rt
+@@ -18,7 +18,7 @@
+     ensures { result ≡ specs.is_slow is_eval duration is_running started now }
+ {
+     match time(duration, is_running, started, now) {
+-        Some(time) => !is_eval && time > LIMIT,
++        Some(time) => !is_eval && time >= LIMIT,
+         None => false,
+     }
+ }

@@ -2,9 +2,10 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Numbers.Bits use of_little_endian
 pub from Rattle.std.specs.System.Io use Exchange, Own, Transfers, all_calls
 from Rattle.std.specs.System.Io use count_of, is_transfer
-from Rattle.tp2_qualify_wire.specs use handle_batch, is_op
+use Rattle.tp2_qualify_wire.specs as qualify
+use Rattle.tp2_queue_wire.specs as queue
 from Rattle.tp2_wire.specs use enc_u32, enc_u64, unwrap_frame
-from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, take, true, ◌++◌, ◌∷◌
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, take, true, ◌++◌, ◌∷◌, ◌||◌
 from RattleIntegers.Integer use negsuc, pos
 from RattleLanguage.Options use all
 from std.Logic use ◌⊎◌
@@ -12,6 +13,13 @@ from std.Path use ◌≡◌
 
 abbrev pub max_frame : ℕ
 max_frame = 8388608
+
+-- The operations of the qualification and those of the queue.
+abbrev pub is_op : ℕ → Bool
+is_op op = qualify.is_op op || queue.is_op op
+
+abbrev pub handle_batch : (op : ℕ) → List ℕ → Option (List ℕ)
+handle_batch op payload = cond (queue.is_op op) (queue.handle_batch op payload) (qualify.handle_batch op payload)
 
 -- Dispecerul: ping (0) repetă octeții primiți, iar o operație cunoscută răspunde la lotul ei. Orice altă operație e refuzată
 -- înainte de a citi lotul, deci și când lotul e gol.

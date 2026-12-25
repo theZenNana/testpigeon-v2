@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: listRuns
+# The counters of media stay at zero on the list of slow runs. The pair counts there too, in the specification and in the code.
+--- a/rules/02-queue/tp2_history/specs/Page.antt
++++ b/rules/02-queue/tp2_history/specs/Page.antt
+@@ -52,7 +52,7 @@
+ abbrev pub fact : (at : ℕ) → page-Row → page-Filters → page-Fact
+ fact at it filters =
+     let listed = is_listed it.status (is_late it filters) filters.status in
+-    let counts = listed && not (same filters.status SLOW) in
++    let counts = listed in
+     record {
+       at = at;
+       phase = phase it.status;
+--- a/rules/02-queue/tp2_history/src/page.rt
++++ b/rules/02-queue/tp2_history/src/page.rt
+@@ -114,7 +114,7 @@
+     let is_running = matches!(phase, Phase::Running);
+     let is_slow = is_slow(filters.evals, it.duration, is_running, it.started, filters.now);
+     let is_listed = is_listed(&it.status, is_slow, &filters.status);
+-    let counts = is_listed && !same(&filters.status, &SLOW);
++    let counts = is_listed;
+     Fact { at, phase, is_slow, is_listed, has_shots: counts && it.has_shots, has_video: counts && it.has_video }
+ }
+ 

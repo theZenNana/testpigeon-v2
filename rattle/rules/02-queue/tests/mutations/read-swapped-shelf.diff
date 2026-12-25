@@ -1,0 +1,14 @@
+# expect: read-shelved.*has goals
+# The blocked flag comes before the archived one. The mutation reads them the other way round.
+--- a/rules/02-queue/tp2_queue_wire/src/read.rt
++++ b/rules/02-queue/tp2_queue_wire/src/read.rt
+@@ -207,8 +207,8 @@
+     ensures { wire.val result ≡ specs.shelved bytes.now }
+ {
+     let (status, rest) = word(bytes)?;
++    let (is_archived, rest) = get_bool(rest)?;
+     let (is_blocked, rest) = get_bool(rest)?;
+-    let (is_archived, rest) = get_bool(rest)?;
+     Some((Shelved { status, is_blocked, is_archived }, rest))
+ }
+ 

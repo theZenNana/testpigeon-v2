@@ -1,0 +1,13 @@
+# expect: recording-check_recording.*has goals
+# A recording checks the database. The mutation starts one that does not.
+--- a/rules/02-queue/tp2_queue/src/recording.rt
++++ b/rules/02-queue/tp2_queue/src/recording.rt
+@@ -42,7 +42,7 @@
+         Some(status) => matches!(phase(status), Phase::Running),
+         None => false,
+     };
+-    if !is_running || !it.is_recording || !it.verify_db {
++    if !is_running || !it.is_recording {
+         return Some(Refusal::NotRecording);
+     }
+     let Some(target) = &it.target else {

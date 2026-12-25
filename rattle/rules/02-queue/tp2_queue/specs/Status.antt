@@ -1,0 +1,53 @@
+-- What a status word says.
+
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_queue.specs.Words use CONFIRMED, DISPUTED, ERROR, FAILED, INTERRUPTED, PASSED, QUEUED, RUNNING, UNCLEAR
+from Rattle.tp2_queue.types use Error, Failed, Interrupted, Passed, Queued, Running, Unknown, status-Phase
+from RattleGenerated.Prelude use Bool, List, cond, false, not, true, ℕ, ◌||◌
+
+abbrev pub phase : List ℕ → status-Phase
+phase status =
+    cond (same status QUEUED) Queued
+      (cond (same status RUNNING) Running
+        (cond (same status PASSED) Passed
+          (cond (same status FAILED) Failed
+            (cond (same status ERROR) Error (cond (same status INTERRUPTED) Interrupted Unknown)))))
+
+abbrev pub ended : status-Phase → Bool
+ended Queued = false
+ended Running = false
+ended Passed = true
+ended Failed = true
+ended Error = true
+ended Interrupted = true
+ended Unknown = true
+
+abbrev pub finished : status-Phase → Bool
+finished Queued = false
+finished Running = false
+finished Passed = true
+finished Failed = true
+finished Error = true
+finished Interrupted = true
+finished Unknown = false
+
+abbrev pub failure : status-Phase → Bool
+failure Queued = false
+failure Running = false
+failure Passed = false
+failure Failed = true
+failure Error = true
+failure Interrupted = false
+failure Unknown = false
+
+abbrev pub is_ended : List ℕ → Bool
+is_ended status = ended (phase status)
+
+abbrev pub is_finished : List ℕ → Bool
+is_finished status = finished (phase status)
+
+abbrev pub is_failure : List ℕ → Bool
+is_failure status = failure (phase status)
+
+abbrev pub is_answer : List ℕ → Bool
+is_answer status = same status CONFIRMED || same status DISPUTED || same status UNCLEAR

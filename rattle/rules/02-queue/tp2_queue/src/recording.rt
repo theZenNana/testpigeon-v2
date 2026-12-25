@@ -1,0 +1,68 @@
+//! A manual recording of a new case: it takes its target at once, without passing through the queue.
+
+use crate::lists::has;
+use crate::status::{Phase, phase};
+use tp2_model::names::is_root_case;
+
+/// The recording asked for. A field of another type arrives missing.
+#[derive(Drop)]
+pub struct Recording {
+    pub status: Option<Vec<u8>>,
+    pub is_recording: bool,
+    pub verify_db: bool,
+    pub target: Option<Vec<u8>>,
+    /// Milliseconds, missing when the date cannot be read.
+    pub started: Option<i64>,
+    pub has_hash: bool,
+    pub has_model: bool,
+    pub has_mode: bool,
+    pub has_chain: bool,
+    pub is_continuation: bool,
+    pub path: Option<Vec<u8>>,
+}
+
+/// Why the recording does not start.
+#[derive(Clone, Copy)]
+pub enum Refusal {
+    NotRecording,
+    NoTarget,
+    NotStarted,
+    Extras,
+    BadPath,
+    Awaited,
+}
+
+/// A recording is already running, checks the database, has a target and a start, writes a new case directly under `cases/`
+/// and knows no version, model, mode or parent yet. A run that waits for the same target goes first. `awaited`: the targets
+/// that queued runs ask for.
+pub fn check_recording(it: &Recording, awaited: &[Vec<u8>]) -> Option<Refusal>
+    ensures { result ≡ specs.check_recording it.now awaited.now }
+{
+    let is_running = match &it.status {
+        Some(status) => matches!(phase(status), Phase::Running),
+        None => false,
+    };
+    if !is_running || !it.is_recording || !it.verify_db {
+        return Some(Refusal::NotRecording);
+    }
+    let Some(target) = &it.target else {
+        return Some(Refusal::NoTarget);
+    };
+    if target.len() == 0 {
+        return Some(Refusal::NoTarget);
+    }
+    if it.started.is_none() {
+        return Some(Refusal::NotStarted);
+    }
+    if it.has_hash || it.has_model || it.has_mode || it.has_chain || it.is_continuation {
+        return Some(Refusal::Extras);
+    }
+    let is_case = match &it.path {
+        Some(path) => is_root_case(path),
+        None => false,
+    };
+    if !is_case {
+        return Some(Refusal::BadPath);
+    }
+    if has(target, awaited) { Some(Refusal::Awaited) } else { None }
+}

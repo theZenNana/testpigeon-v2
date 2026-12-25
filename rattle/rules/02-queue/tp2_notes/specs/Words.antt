@@ -1,0 +1,15 @@
+-- The texts the rules name, written byte by byte and not read from the code: a text changed only in `src/` fails its proof.
+
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌
+
+-- `error`
+abbrev pub ERROR : List ℕ
+ERROR = [ 101, 114, 114, 111, 114 ]
+
+-- `cases/`
+abbrev pub CASES : List ℕ
+CASES = [ 99, 97, 115, 101, 115, 47 ]
+
+-- `.yaml`
+abbrev pub YAML : List ℕ
+YAML = [ 46, 121, 97, 109, 108 ]

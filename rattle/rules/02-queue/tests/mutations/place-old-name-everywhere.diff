@@ -1,0 +1,13 @@
+# expect: place-is_in_zone.*has goals
+# The old name finds the chat zone only on the evaluations tab. The mutation finds it on both.
+--- a/rules/02-queue/tp2_history/src/place.rt
++++ b/rules/02-queue/tp2_history/src/place.rt
+@@ -58,7 +58,7 @@
+ pub fn is_in_zone(evals: bool, filter: &Option<Vec<u8>>, zone: &[u8]) -> bool
+     ensures { result ≡ specs.is_in_zone evals filter.now zone.now }
+ {
+-    allows(filter, zone) || (evals && is(filter, &EVALUATIONS) && same(zone, &CHAT))
++    allows(filter, zone) || (is(filter, &EVALUATIONS) && same(zone, &CHAT))
+ }
+ 
+ /// A case and where the catalog, or a person, put it.

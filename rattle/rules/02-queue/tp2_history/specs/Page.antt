@@ -1,0 +1,128 @@
+-- What a page of the history lists and what its counters say.
+
+from Prim.Native.Nat use suc
+from Rattle.tp2_history.specs.Slow use is_slow
+from Rattle.tp2_history.specs.Words use ACTIVE, ATTENTION, PENDING, SLOW, UNASKED, VALIDATED
+from Rattle.tp2_history.types use
+    Active, All, Films, Listed, Shots, Slow, page-Counter, page-Fact, page-Filters, page-Row
+from Rattle.tp2_model.specs use same, state
+from Rattle.tp2_model.types use Attention, Pending, Unasked, Validated, review-State
+from Rattle.tp2_queue.specs use is_failure, is_finished, phase
+from Rattle.tp2_queue.types use Error, Failed, Interrupted, Passed, Queued, Running, Unknown, status-Phase
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, not, true, ℕ, ℤ, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌∷◌, ◌||◌
+from RattleIntegers.Integer use negsuc, pos
+
+abbrev pub is_state : review-State → (wanted : List ℕ) → Bool
+is_state Unasked wanted = same wanted UNASKED
+is_state Pending wanted = same wanted PENDING
+is_state Validated wanted = same wanted VALIDATED
+is_state Attention wanted = same wanted ATTENTION
+
+abbrev pub is_reviewed : page-Row → (evals : Bool) → (wanted : List ℕ) → Bool
+is_reviewed it evals wanted =
+    not evals && is_finished it.status
+      && is_state (cond (is_failure it.status) (state it.reviews it.required) (state it.reviews [])) wanted
+
+abbrev pub passes : page-Row → page-Filters → Bool
+passes it filters =
+    (not filters.has_media || it.has_shots || it.has_video) && (not filters.has_video || it.has_video)
+      && (not filters.has_shots || it.has_shots)
+      && (eqb (length filters.review) 0 || is_reviewed it filters.evals filters.review)
+
+abbrev pub is_queued : status-Phase → Bool
+is_queued phase = elim phase [
+  Queued ↦ true | Running ↦ false | Passed ↦ false | Failed ↦ false | Error ↦ false | Interrupted ↦ false | Unknown ↦ false ]
+
+abbrev pub is_running : status-Phase → Bool
+is_running phase = elim phase [
+  Queued ↦ false | Running ↦ true | Passed ↦ false | Failed ↦ false | Error ↦ false | Interrupted ↦ false | Unknown ↦ false ]
+
+abbrev pub is_active : status-Phase → Bool
+is_active phase = is_queued phase || is_running phase
+
+abbrev pub is_listed : (status : List ℕ) → (is_slow : Bool) → (wanted : List ℕ) → Bool
+is_listed status is_slow wanted =
+    cond (eqb (length wanted) 0) true
+      (cond (same wanted ACTIVE) (is_active (phase status)) (cond (same wanted SLOW) is_slow (same status wanted)))
+
+abbrev pub is_late : page-Row → page-Filters → Bool
+is_late it filters = is_slow filters.evals it.duration (is_running (phase it.status)) it.started filters.now
+
+abbrev pub fact : (at : ℕ) → page-Row → page-Filters → page-Fact
+fact at it filters =
+    let listed = is_listed it.status (is_late it filters) filters.status in
+    let counts = listed && not (same filters.status SLOW) in
+    record {
+      at = at;
+      phase = phase it.status;
+      is_slow = is_late it filters;
+      is_listed = listed;
+      has_shots = counts && it.has_shots;
+      has_video = counts && it.has_video;
+    }
+
+abbrev pub facts_from : (at : ℕ) → List page-Row → page-Filters → List page-Fact
+facts_from _ [] _ = []
+facts_from at (it ∷ rest) filters =
+    cond (passes it filters) (fact at it filters ∷ facts_from (suc at) rest filters) (facts_from (suc at) rest filters)
+
+abbrev pub facts : List page-Row → page-Filters → List page-Fact
+facts rows filters = facts_from 0 rows filters
+
+abbrev pub is_passed : status-Phase → Bool
+is_passed phase = elim phase [
+  Queued ↦ false | Running ↦ false | Passed ↦ true | Failed ↦ false | Error ↦ false | Interrupted ↦ false | Unknown ↦ false ]
+
+abbrev pub is_failed : status-Phase → Bool
+is_failed phase = elim phase [
+  Queued ↦ false | Running ↦ false | Passed ↦ false | Failed ↦ true | Error ↦ false | Interrupted ↦ false | Unknown ↦ false ]
+
+abbrev pub is_error : status-Phase → Bool
+is_error phase = elim phase [
+  Queued ↦ false | Running ↦ false | Passed ↦ false | Failed ↦ false | Error ↦ true | Interrupted ↦ false | Unknown ↦ false ]
+
+abbrev pub is_interrupted : status-Phase → Bool
+is_interrupted phase = elim phase [
+  Queued ↦ false | Running ↦ false | Passed ↦ false | Failed ↦ false | Error ↦ false | Interrupted ↦ true | Unknown ↦ false ]
+
+abbrev pub adds : page-Counter → page-Fact → Bool
+adds page-Counter.Queued it = is_queued it.phase
+adds page-Counter.Running it = is_running it.phase
+adds page-Counter.Passed it = is_passed it.phase
+adds page-Counter.Failed it = is_failed it.phase
+adds page-Counter.Error it = is_error it.phase
+adds page-Counter.Interrupted it = is_interrupted it.phase
+adds All _ = true
+adds Active it = is_active it.phase
+adds Slow it = it.is_slow
+adds Listed it = it.is_listed
+adds Shots it = it.has_shots
+adds Films it = it.has_video
+
+abbrev pub count : page-Counter → List page-Fact → ℕ
+count _ [] = 0
+count counter (it ∷ rest) = cond (adds counter it) (suc (count counter rest)) (count counter rest)
+
+abbrev pub pages : (listed : ℕ) → ℕ
+pages listed = cond (eqb listed 0) 1 ((listed - 1) / 50 + 1)
+
+abbrev pub page : (asked : Option ℤ) → (pages : ℕ) → ℕ
+page None _ = 1
+page (Some (negsuc _)) _ = 1
+page (Some (pos asked)) pages = cond (eqb asked 0) 1 (cond (leb asked pages) asked pages)
+
+-- 18446744073709551615 is the most a counter of 64 bits holds.
+abbrev pub before : (page : ℕ) → ℕ
+before page = let skip = (page - 1) * 50 in cond (leb skip 18446744073709551615) skip 18446744073709551615
+
+abbrev pub window_from : (skip left : ℕ) → List page-Fact → List ℕ
+window_from _ _ [] = []
+window_from skip left (it ∷ rest) =
+    cond it.is_listed
+      (cond (eqb skip 0) (cond (eqb left 0) (window_from 0 0 rest) (it.at ∷ window_from 0 (left - 1) rest))
+        (window_from (skip - 1) left rest))
+      (window_from skip left rest)
+
+abbrev pub window : List page-Fact → (page : ℕ) → List ℕ
+window facts page = window_from (before page) 50 facts

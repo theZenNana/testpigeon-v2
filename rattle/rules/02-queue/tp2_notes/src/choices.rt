@@ -1,0 +1,87 @@
+//! The saved choices of a case or of the whole console: the model that runs it and the reviewers of a failure.
+
+use crate::CASES;
+use crate::text::has_space;
+use tp2_model::names::{is_eval, same};
+use tp2_queue::lists::{are_known, has};
+
+/// What a form asks to save. A field that is not asked keeps its value; one asked with another type arrives missing.
+#[derive(Drop)]
+pub struct Choices {
+    /// The cases it is for: an empty list for the defaults of the console, missing when it is no list of texts.
+    pub paths: Option<Vec<Vec<u8>>>,
+    pub sets_model: bool,
+    pub model: Option<Vec<u8>>,
+    pub sets_reviewers: bool,
+    pub reviewers: Option<Vec<Vec<u8>>>,
+}
+
+/// Why nothing is saved.
+#[derive(Clone, Copy)]
+pub enum Refusal {
+    NotBrowserCases,
+    BadModel,
+    BadReviewers,
+}
+
+/// No reviewer appears twice.
+pub fn are_distinct(reviewers: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.are_distinct reviewers.now }
+{
+    let mut rest = reviewers;
+    while let [first, others @ ..] = rest {
+        if has(first, others) {
+            return false;
+        }
+        rest = others;
+    }
+    true
+}
+
+/// Only a browser case has choices of its own: a path under `cases/` that is not an evaluation.
+fn is_browser_case(path: &[u8]) -> bool
+    ensures { result ≡ specs.is_browser_case path.now }
+{
+    if path.len() < CASES.len() {
+        return false;
+    }
+    let (start, _) = path.split_at(CASES.len());
+    same(start, &CASES) && !is_eval(path)
+}
+
+fn are_browser_cases(paths: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.are_browser_cases paths.now }
+{
+    for path in paths {
+        if !is_browser_case(path) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Everything asked holds, or nothing is saved: the cases first, then a model name without spaces, then distinct known
+/// reviewers. An empty list of reviewers is a choice too: no review.
+pub fn check_choices(it: &Choices, known: &[Vec<u8>]) -> Option<Refusal>
+    ensures { result ≡ specs.check_choices it.now known.now }
+{
+    let are_cases = match &it.paths {
+        Some(paths) => are_browser_cases(paths),
+        None => false,
+    };
+    if !are_cases {
+        return Some(Refusal::NotBrowserCases);
+    }
+    let is_name = match &it.model {
+        Some(model) => model.len() > 0 && !has_space(model),
+        None => false,
+    };
+    if it.sets_model && !is_name {
+        return Some(Refusal::BadModel);
+    }
+    let are_reviewers = match &it.reviewers {
+        Some(reviewers) => are_distinct(reviewers) && are_known(reviewers, known),
+        None => false,
+    };
+    if it.sets_reviewers && !are_reviewers { Some(Refusal::BadReviewers) } else { None }
+}

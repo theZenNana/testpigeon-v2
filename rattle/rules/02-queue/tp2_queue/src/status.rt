@@ -1,0 +1,65 @@
+//! What a status word says. A run has one of six; a review shares `queued`, `running` and `error` with it.
+
+use crate::{CONFIRMED, DISPUTED, ERROR, FAILED, INTERRUPTED, PASSED, UNCLEAR};
+use tp2_model::names::same;
+use tp2_model::{QUEUED, RUNNING};
+
+#[derive(Clone, Copy)]
+pub enum Phase {
+    Queued,
+    Running,
+    Passed,
+    Failed,
+    Error,
+    Interrupted,
+    Unknown,
+}
+
+/// The phase a run's status names. A word that is none of the six is unknown.
+pub fn phase(status: &[u8]) -> Phase
+    ensures { result ≡ specs.phase status.now }
+{
+    if same(status, &QUEUED) {
+        Phase::Queued
+    } else if same(status, &RUNNING) {
+        Phase::Running
+    } else if same(status, &PASSED) {
+        Phase::Passed
+    } else if same(status, &FAILED) {
+        Phase::Failed
+    } else if same(status, &ERROR) {
+        Phase::Error
+    } else if same(status, &INTERRUPTED) {
+        Phase::Interrupted
+    } else {
+        Phase::Unknown
+    }
+}
+
+/// A run that no longer waits or works may be recorded, noted and unblocked. Only `queued` and `running` are refused.
+pub fn is_ended(status: &[u8]) -> bool
+    ensures { result ≡ specs.is_ended status.now }
+{
+    !matches!(phase(status), Phase::Queued | Phase::Running)
+}
+
+/// A run that ended with one of the four known verdicts: only such a run is archived, indexed or reviewed.
+pub fn is_finished(status: &[u8]) -> bool
+    ensures { result ≡ specs.is_finished status.now }
+{
+    matches!(phase(status), Phase::Passed | Phase::Failed | Phase::Error | Phase::Interrupted)
+}
+
+/// A failed or errored run needs its reviewers. A passed or interrupted one does not.
+pub fn is_failure(status: &[u8]) -> bool
+    ensures { result ≡ specs.is_failure status.now }
+{
+    matches!(phase(status), Phase::Failed | Phase::Error)
+}
+
+/// A review answered when it confirms, disputes or cannot tell. An error is an ending, not an answer.
+pub fn is_answer(status: &[u8]) -> bool
+    ensures { result ≡ specs.is_answer status.now }
+{
+    same(status, &CONFIRMED) || same(status, &DISPUTED) || same(status, &UNCLEAR)
+}

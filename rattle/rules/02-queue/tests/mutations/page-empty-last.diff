@@ -1,0 +1,13 @@
+# expect: page-pages.*has goals
+# 50 runs fit on one page. The mutation adds an empty one.
+--- a/rules/02-queue/tp2_history/src/page.rt
++++ b/rules/02-queue/tp2_history/src/page.rt
+@@ -169,7 +169,7 @@
+ pub fn pages(listed: u64) -> u64
+     ensures { result ≡ specs.pages listed }
+ {
+-    if listed == 0 { 1 } else { (listed - 1) / SIZE + 1 }
++    if listed == 0 { 1 } else { listed / SIZE + 1 }
+ }
+ 
+ /// The page asked for, moved to the nearest one there is. A page that is no number is the first.

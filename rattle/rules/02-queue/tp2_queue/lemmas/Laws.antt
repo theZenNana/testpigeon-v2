@@ -1,0 +1,20 @@
+-- What the queue guarantees, beyond each function on its own.
+
+from Rattle.tp2_queue.specs.Batches use is_archivable
+from Rattle.tp2_queue.specs.Claim use claim, is_held
+from Rattle.tp2_queue.specs.Ending use finish
+from Rattle.tp2_queue.types use Saved, batches-Shelved, claim-Waiting, ending-Report, ending-Saved, ending-Stored
+from RattleGenerated.Prelude use List, None, Option, Some, false, true, ℕ, ◌≡◌
+
+-- A target that works, or that a blocked run holds, takes no other run.
+pub held_target_takes_nothing : (target : List ℕ) (runs : List claim-Waiting) → is_held target runs ≡ true → claim target runs ≡ None
+held_target_takes_nothing target runs held = grind
+
+-- A run that a person cancelled never starts its next stage, whatever the runner says.
+pub cancelled_run_never_continues : (report : ending-Report) (stored : ending-Stored) (it : ending-Saved)
+    → stored.is_cancelled ≡ true → finish report (Some stored) ≡ Saved it → it.continues ≡ false
+cancelled_run_never_continues report stored it cancelled ends = grind
+
+-- Archiving happens once.
+pub archived_run_stays_archived : (it : batches-Shelved) → it.is_archived ≡ true → is_archivable it ≡ false
+archived_run_stays_archived it archived = grind

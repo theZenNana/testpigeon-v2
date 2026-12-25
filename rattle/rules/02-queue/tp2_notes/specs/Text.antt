@@ -1,0 +1,50 @@
+-- Blanks as JavaScript trims them, and lengths in UTF-16 units, over the bytes of a UTF-8 text.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, not, true, ℕ, ◌&&◌, ◌-◌, ◌∷◌, ◌||◌
+
+abbrev pub is_wide_space : (a b c : ℕ) → Bool
+is_wide_space a b c =
+    (eqb a 225 && eqb b 154 && eqb c 128)
+      || (eqb a 226 && eqb b 128 && (leb 128 c && leb c 138 || eqb c 168 || eqb c 169 || eqb c 175))
+      || (eqb a 226 && eqb b 129 && eqb c 159)
+      || (eqb a 227 && eqb b 128 && eqb c 128)
+      || (eqb a 239 && eqb b 187 && eqb c 191)
+
+abbrev pub space_of_3 : (a b : ℕ) → List ℕ → ℕ
+space_of_3 _ _ [] = 0
+space_of_3 a b (c ∷ _) = cond (is_wide_space a b c) 3 0
+
+abbrev pub space_of_2 : (a : ℕ) → List ℕ → ℕ
+space_of_2 _ [] = 0
+space_of_2 a (b ∷ rest) = cond (eqb a 194 && eqb b 160) 2 (space_of_3 a b rest)
+
+-- The size of the whitespace character in front, 0 for another character.
+abbrev pub space : List ℕ → ℕ
+space [] = 0
+space (a ∷ rest) = cond (eqb a 32 || (leb 9 a && leb a 13)) 1 (space_of_2 a rest)
+
+-- `inside`: how many bytes of the last whitespace character are still to come.
+abbrev pub blank_from : (inside : ℕ) → List ℕ → Bool
+blank_from _ [] = true
+blank_from (suc inside) (_ ∷ rest) = blank_from inside rest
+blank_from zero (a ∷ rest) = not (eqb (space (a ∷ rest)) 0) && blank_from (space (a ∷ rest) - 1) rest
+
+abbrev pub is_blank : List ℕ → Bool
+is_blank text = blank_from 0 text
+
+abbrev pub has_space : List ℕ → Bool
+has_space [] = false
+has_space (a ∷ rest) = ltb 0 (space (a ∷ rest)) || has_space rest
+
+abbrev pub units : (byte : ℕ) → ℕ
+units byte = cond (leb 240 byte) 2 (cond (ltb byte 128 || leb 192 byte) 1 0)
+
+abbrev pub is_within : (most : ℕ) → List ℕ → Bool
+is_within _ [] = true
+is_within most (byte ∷ rest) = leb (units byte) most && is_within (most - units byte) rest
+
+abbrev pub is_filled : Option (List ℕ) → (most : ℕ) → Bool
+is_filled None _ = false
+is_filled (Some text) most = not (is_blank text) && is_within most text

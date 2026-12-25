@@ -1,0 +1,12 @@
+-- What the protocol guarantees, beyond each function on its own.
+
+from Rattle.tp2_history_wire.specs.History use about_page, about_view
+from RattleGenerated.Prelude use None, [], ◌≡◌
+from std.Path use refl
+
+-- A record without bytes has no answer.
+pub empty_page_is_refused : about_page [] ≡ None
+empty_page_is_refused = refl
+
+pub empty_view_is_refused : about_view [] ≡ None
+empty_view_is_refused = refl

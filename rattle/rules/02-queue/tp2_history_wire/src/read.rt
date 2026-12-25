@@ -1,0 +1,110 @@
+//! Reads the data of the history's rules. The fields come in the order of the structs.
+
+use tp2_history::page::{Filters, Row};
+use tp2_history::place::{Link, Place, Switch, is_on};
+use tp2_qualify_wire::reviews;
+use tp2_wire::{get_bool, get_i64, get_u32, get_u64, maybe_i64, maybe_word, word, words};
+
+ghost { use Rattle.tp2_wire.specs as wire };
+
+pub fn switch<'a>(bytes: &'a [u8]) -> Option<(Switch, &'a [u8])>
+    ensures { wire.val result ≡ specs.switch bytes.now }
+{
+    let (is_true, rest) = get_bool(bytes)?;
+    let (text, rest) = maybe_word(rest)?;
+    Some((Switch { is_true, text }, rest))
+}
+
+pub fn link<'a>(bytes: &'a [u8]) -> Option<(Link, &'a [u8])>
+    ensures { wire.val result ≡ specs.link bytes.now }
+{
+    let (case, rest) = maybe_word(bytes)?;
+    let (kind, rest) = maybe_word(rest)?;
+    let (zone, rest) = maybe_word(rest)?;
+    let (group, rest) = maybe_word(rest)?;
+    Some((Link { case, kind, zone, group }, rest))
+}
+
+fn place<'a>(bytes: &'a [u8]) -> Option<(Place, &'a [u8])>
+    ensures { wire.val result ≡ specs.place bytes.now }
+{
+    let (path, rest) = word(bytes)?;
+    let (zone, rest) = word(rest)?;
+    let (group, rest) = word(rest)?;
+    Some((Place { path, zone, group }, rest))
+}
+
+pub fn places<'a>(bytes: &'a [u8]) -> Option<(Vec<Place>, &'a [u8])>
+    ensures { wire.val result ≡ wire.list specs.place bytes.now }
+{
+    let (count, start) = get_u32(bytes)?;
+    let mut left = count;
+    let mut rest = start;
+    let mut done = Vec::new();
+    while left > 0 {
+        let (it, after) = place(rest)?;
+        done.push(it);
+        rest = after;
+        left -= 1;
+    }
+    Some((done, rest))
+}
+
+pub fn filters<'a>(bytes: &'a [u8]) -> Option<(Filters, &'a [u8])>
+    ensures { wire.val result ≡ specs.filters bytes.now }
+{
+    let (evals, rest) = get_bool(bytes)?;
+    let (now, rest) = get_i64(rest)?;
+    let (media, rest) = switch(rest)?;
+    let (video, rest) = switch(rest)?;
+    let (shots, rest) = switch(rest)?;
+    let (status, rest) = word(rest)?;
+    let (review, rest) = word(rest)?;
+    let has_media = is_on(&media);
+    Some((Filters { evals, now, has_media, has_video: is_on(&video), has_shots: is_on(&shots), status, review }, rest))
+}
+
+pub fn numbers<'a>(bytes: &'a [u8]) -> Option<(Vec<u64>, &'a [u8])>
+    ensures { wire.val result ≡ wire.list wire.get_u64 bytes.now }
+{
+    let (count, start) = get_u32(bytes)?;
+    let mut left = count;
+    let mut rest = start;
+    let mut done = Vec::new();
+    while left > 0 {
+        let (it, after) = get_u64(rest)?;
+        done.push(it);
+        rest = after;
+        left -= 1;
+    }
+    Some((done, rest))
+}
+
+fn row<'a>(bytes: &'a [u8]) -> Option<(Row, &'a [u8])>
+    ensures { wire.val result ≡ specs.row bytes.now }
+{
+    let (status, rest) = word(bytes)?;
+    let (duration, rest) = maybe_i64(rest)?;
+    let (started, rest) = maybe_i64(rest)?;
+    let (has_shots, rest) = get_bool(rest)?;
+    let (has_video, rest) = get_bool(rest)?;
+    let (required, rest) = words(rest)?;
+    let (reviews, rest) = reviews(rest)?;
+    Some((Row { status, duration, started, has_shots, has_video, required, reviews }, rest))
+}
+
+pub fn rows<'a>(bytes: &'a [u8]) -> Option<(Vec<Row>, &'a [u8])>
+    ensures { wire.val result ≡ wire.list specs.row bytes.now }
+{
+    let (count, start) = get_u32(bytes)?;
+    let mut left = count;
+    let mut rest = start;
+    let mut done = Vec::new();
+    while left > 0 {
+        let (it, after) = row(rest)?;
+        done.push(it);
+        rest = after;
+        left -= 1;
+    }
+    Some((done, rest))
+}

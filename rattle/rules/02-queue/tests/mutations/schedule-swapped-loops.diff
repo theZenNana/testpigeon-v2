@@ -1,0 +1,13 @@
+# expect: schedule-about_loops.*has goals
+# The index answers first, the local target second. The mutation swaps them.
+--- a/rules/02-queue/tp2_history_wire/src/schedule.rt
++++ b/rules/02-queue/tp2_history_wire/src/schedule.rt
+@@ -32,7 +32,7 @@
+     let (indexed, rest) = get_u64(bytes)?;
+     let (targets, rest) = get_u64(rest)?;
+     let mut out = Vec::new();
++    put_bool(&mut out, adds_local(targets));
+     put_bool(&mut out, is_behind(indexed));
+-    put_bool(&mut out, adds_local(targets));
+     Some((out, rest))
+ }

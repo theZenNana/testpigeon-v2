@@ -1,0 +1,11 @@
+//! One run on the machine code. The rules are proved, and the old answers are in the vectors of the domain.
+
+#[cfg(test)]
+use crate::about_loops;
+
+#[test]
+#[partial]
+fn full_lot() {
+    let (reply, rest) = about_loops(&[20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7]).unwrap();
+    assert!(reply == [1, 0] && rest == [7]);
+}

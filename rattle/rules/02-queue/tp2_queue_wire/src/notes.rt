@@ -1,0 +1,151 @@
+//! The operations of choices, notes and reviews. In a code, 0 means that nothing is wrong.
+
+use crate::read::{choice_list, choices, correction, note, opinion};
+use tp2_model::names::is_uuid;
+use tp2_notes::choices::{Refusal, check_choices};
+use tp2_notes::notes::{CorrectionFlaw, NoteFlaw, OpinionFlaw, check_correction, check_note, check_opinion};
+use tp2_notes::requests::{Chosen, accepts, is_due, retries};
+use tp2_qualify_wire::{review, reviews};
+use tp2_wire::{put_bool, put_u8, word, words};
+
+ghost { use Rattle.tp2_wire.specs as wire };
+
+fn choices_code(refusal: Option<Refusal>) -> u8
+    ensures { result ≡ specs.choices_code refusal }
+{
+    match refusal {
+        None => 0,
+        Some(Refusal::NotBrowserCases) => 1,
+        Some(Refusal::BadModel) => 2,
+        Some(Refusal::BadReviewers) => 3,
+    }
+}
+
+/// 21: why the choices of some cases, or those of the console, are not saved.
+pub fn about_choices<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_choices bytes.now }
+{
+    let (choices, rest) = choices(bytes)?;
+    let (known, rest) = words(rest)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, choices_code(check_choices(&choices, &known)));
+    Some((out, rest))
+}
+
+fn note_code(flaw: Option<NoteFlaw>) -> u8
+    ensures { result ≡ specs.note_code flaw }
+{
+    match flaw {
+        None => 0,
+        Some(NoteFlaw::Body) => 1,
+        Some(NoteFlaw::Author) => 2,
+        Some(NoteFlaw::Second) => 3,
+        Some(NoteFlaw::NoRun) => 4,
+        Some(NoteFlaw::NotEnded) => 5,
+    }
+}
+
+/// 22: why a note is not added to a run.
+pub fn about_note<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_note bytes.now }
+{
+    let (note, rest) = note(bytes)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, note_code(check_note(&note)));
+    Some((out, rest))
+}
+
+fn put_due_models(out: &mut Vec<u8>, it: &Chosen, models: &[Vec<u8>])
+    ensures { out.new ≡ out.old ++ specs.due_models_bytes it.now models.now }
+{
+    for model in models {
+        put_bool(out, is_due(model, &it.reviews));
+    }
+}
+
+fn put_due(out: &mut Vec<u8>, runs: &[Chosen], models: &[Vec<u8>])
+    ensures { out.new ≡ out.old ++ specs.due_bytes models.now runs.now }
+{
+    for it in runs {
+        put_due_models(out, it, models);
+    }
+}
+
+/// 23: whether these runs may be reviewed by these models, then, for each run and model, whether a review is due.
+pub fn about_request<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_request bytes.now }
+{
+    let (known, rest) = words(bytes)?;
+    let (models, rest) = words(rest)?;
+    let (runs, rest) = choice_list(rest)?;
+    let mut out = Vec::new();
+    put_bool(&mut out, accepts(&runs, &models, &known));
+    put_due(&mut out, &runs, &models);
+    Some((out, rest))
+}
+
+fn opinion_code(flaw: Option<OpinionFlaw>) -> u8
+    ensures { result ≡ specs.opinion_code flaw }
+{
+    match flaw {
+        None => 0,
+        Some(OpinionFlaw::Status) => 1,
+        Some(OpinionFlaw::Body) => 2,
+        Some(OpinionFlaw::Trace) => 3,
+    }
+}
+
+/// 24: why a review does not end with this answer.
+pub fn about_opinion<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_opinion bytes.now }
+{
+    let (opinion, rest) = opinion(bytes)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, opinion_code(check_opinion(&opinion)));
+    Some((out, rest))
+}
+
+/// 25: a review that ended in an error is asked once more.
+pub fn about_retry<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_retry bytes.now }
+{
+    let (it, rest) = review(bytes)?;
+    let (all, rest) = reviews(rest)?;
+    let (run, rest) = word(rest)?;
+    let (required, rest) = words(rest)?;
+    let mut out = Vec::new();
+    put_bool(&mut out, retries(&it, &all, &run, &required));
+    Some((out, rest))
+}
+
+fn correction_code(flaw: Option<CorrectionFlaw>) -> u8
+    ensures { result ≡ specs.correction_code flaw }
+{
+    match flaw {
+        None => 0,
+        Some(CorrectionFlaw::Path) => 1,
+        Some(CorrectionFlaw::Hash) => 2,
+        Some(CorrectionFlaw::Author) => 3,
+        Some(CorrectionFlaw::Body) => 4,
+    }
+}
+
+/// 26: why a correction is not added to a case.
+pub fn about_correction<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_correction bytes.now }
+{
+    let (correction, rest) = correction(bytes)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, correction_code(check_correction(&correction)));
+    Some((out, rest))
+}
+
+/// 27: the trace that a model call returned is a UUID.
+pub fn about_trace<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_trace bytes.now }
+{
+    let (trace, rest) = word(bytes)?;
+    let mut out = Vec::new();
+    put_bool(&mut out, is_uuid(&trace));
+    Some((out, rest))
+}

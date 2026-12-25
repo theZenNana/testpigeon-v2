@@ -9,6 +9,7 @@ rattle_binary(
     deps = [
         "//rules/00-wire:tp2_wire",
         "//rules/01-calificare/tp2_qualify_wire",
+        "//rules/02-queue/tp2_queue_wire",
         "@rattle//library/std",
     ],
 )

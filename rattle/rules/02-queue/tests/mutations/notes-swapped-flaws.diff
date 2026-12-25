@@ -1,0 +1,13 @@
+# expect: notes-opinion_code.*has goals
+# Each flaw has its own code. The mutation reports a wrong trace as a wrong text.
+--- a/rules/02-queue/tp2_queue_wire/src/notes.rt
++++ b/rules/02-queue/tp2_queue_wire/src/notes.rt
+@@ -91,7 +91,7 @@
+         None => 0,
+         Some(OpinionFlaw::Status) => 1,
+         Some(OpinionFlaw::Body) => 2,
+-        Some(OpinionFlaw::Trace) => 3,
++        Some(OpinionFlaw::Trace) => 2,
+     }
+ }
+ 

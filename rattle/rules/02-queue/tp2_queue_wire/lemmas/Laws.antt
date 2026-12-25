@@ -1,0 +1,18 @@
+-- What the protocol guarantees, beyond each function on its own.
+
+from Rattle.tp2_queue_wire.specs.Answer use is_op
+from RattleGenerated.Prelude use false, true, ◌≡◌
+from std.Path use refl
+
+-- The edges of the operations: 12 belongs to the qualification, 37 does not exist.
+pub op_before_first_is_not_ours : is_op 12 ≡ false
+op_before_first_is_not_ours = refl
+
+pub first_op_is_known : is_op 13 ≡ true
+first_op_is_known = refl
+
+pub last_op_is_known : is_op 36 ≡ true
+last_op_is_known = refl
+
+pub op_after_last_is_unknown : is_op 37 ≡ false
+op_after_last_is_unknown = refl

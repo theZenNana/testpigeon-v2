@@ -1,0 +1,13 @@
+# expect: lots-parts.*has goals
+# A page can start after several lots. The mutation forgets what is still to skip once the first lot has passed.
+--- a/rules/02-queue/tp2_history/src/lots.rt
++++ b/rules/02-queue/tp2_history/src/lots.rt
+@@ -31,7 +31,7 @@
+         let rest = listed.saturating_sub(skip);
+         let here = if rest < left { rest } else { left };
+         parts.push(Part { skip, left: here });
+-        skip = skip.saturating_sub(*listed);
++        skip = 0;
+         left -= here;
+     }
+     parts

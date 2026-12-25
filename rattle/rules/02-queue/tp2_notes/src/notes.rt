@@ -1,0 +1,221 @@
+//! What a person or a model may write about a run or a case.
+
+use crate::text::is_filled;
+use crate::{CASES, ERROR, YAML};
+use tp2_model::names::{is_hash, same};
+use tp2_queue::status::{is_answer, is_ended};
+
+/// A person's note on a finished run.
+#[derive(Drop)]
+pub struct Note {
+    pub body: Option<Vec<u8>>,
+    pub author: Option<Vec<u8>>,
+    pub is_timed: bool,
+    /// The bits of the second of the video it points at, with -0 as 0.
+    pub second: u64,
+    /// The status of the run, missing when the run is.
+    pub run: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Copy)]
+pub enum NoteFlaw {
+    Body,
+    Author,
+    Second,
+    NoRun,
+    NotEnded,
+}
+
+/// The bits of infinity. Finite numbers from 0 up lie below it, negative ones and NaN above.
+const INFINITY: u64 = 0x7FF0000000000000;
+
+/// A note has a body of at most 2000 units, an author of at most 100 and, if it points into the video, a real moment of it.
+/// Then the run is looked at: it exists and has ended.
+pub fn check_note(it: &Note) -> Option<NoteFlaw>
+    ensures { result ≡ specs.check_note it.now }
+{
+    if !is_filled(&it.body, 2000) {
+        return Some(NoteFlaw::Body);
+    }
+    if !is_filled(&it.author, 100) {
+        return Some(NoteFlaw::Author);
+    }
+    if it.is_timed && it.second >= INFINITY {
+        return Some(NoteFlaw::Second);
+    }
+    let Some(status) = &it.run else {
+        return Some(NoteFlaw::NoRun);
+    };
+    if is_ended(status) { None } else { Some(NoteFlaw::NotEnded) }
+}
+
+/// What the current segment of a path holds so far.
+#[derive(Clone, Copy)]
+enum Seen {
+    Nothing,
+    Dot,
+    Dots,
+    Name,
+}
+
+fn step(seen: Seen, byte: u8) -> Option<Seen>
+    ensures { result ≡ specs.step seen byte }
+{
+    if byte == 47 {
+        return if matches!(seen, Seen::Name) { Some(Seen::Nothing) } else { None };
+    }
+    if byte != 46 {
+        return Some(Seen::Name);
+    }
+    match seen {
+        Seen::Nothing => Some(Seen::Dot),
+        Seen::Dot => Some(Seen::Dots),
+        _ => Some(Seen::Name),
+    }
+}
+
+/// No segment is empty, `.` or `..`, so the path cannot leave its directory.
+fn is_clean(path: &[u8]) -> bool
+    ensures { result ≡ specs.is_clean path.now }
+{
+    let mut seen = Seen::Nothing;
+    for byte in path {
+        let Some(next) = step(seen, *byte) else {
+            return false;
+        };
+        seen = next;
+    }
+    matches!(seen, Seen::Name)
+}
+
+/// Letters, digits, `_`, `.`, `/` and `-`.
+fn are_path_bytes(text: &[u8]) -> bool
+    ensures { result ≡ specs.are_path_bytes text.now }
+{
+    for byte in text {
+        let it = *byte;
+        if !((it >= 97 && it <= 122) || (it >= 65 && it <= 90) || (it >= 45 && it <= 57) || it == 95) {
+            return false;
+        }
+    }
+    true
+}
+
+/// `cases/`, a name of at least one byte, `.yaml`.
+fn is_yaml_case(path: &[u8]) -> bool
+    ensures { result ≡ specs.is_yaml_case path.now }
+{
+    if path.len() <= CASES.len() + YAML.len() {
+        return false;
+    }
+    let (start, _) = path.split_at(CASES.len());
+    let (_, end) = path.split_at(path.len() - YAML.len());
+    same(start, &CASES) && same(end, &YAML) && are_path_bytes(path)
+}
+
+/// A correction of a case, written against one version of its YAML.
+#[derive(Drop)]
+pub struct Correction {
+    pub path: Option<Vec<u8>>,
+    pub is_invitation: bool,
+    pub hash: Option<Vec<u8>>,
+    pub author: Option<Vec<u8>>,
+    pub body: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Copy)]
+pub enum CorrectionFlaw {
+    Path,
+    Hash,
+    Author,
+    Body,
+}
+
+/// A correction names a case or an invitation, the version its author read, an author of at most 100 units and a body of at
+/// most 1200.
+pub fn check_correction(it: &Correction) -> Option<CorrectionFlaw>
+    ensures { result ≡ specs.check_correction it.now }
+{
+    let is_case = match &it.path {
+        Some(path) => (it.is_invitation || is_yaml_case(path)) && is_clean(path),
+        None => false,
+    };
+    if !is_case {
+        return Some(CorrectionFlaw::Path);
+    }
+    let is_version = match &it.hash {
+        Some(hash) => is_hash(hash),
+        None => false,
+    };
+    if !is_version {
+        return Some(CorrectionFlaw::Hash);
+    }
+    if !is_filled(&it.author, 100) {
+        return Some(CorrectionFlaw::Author);
+    }
+    if is_filled(&it.body, 1200) { None } else { Some(CorrectionFlaw::Body) }
+}
+
+fn is_trace_byte(at: usize, byte: u8) -> bool
+    ensures { result ≡ specs.is_trace_byte at byte }
+{
+    if at == 8 || at == 13 || at == 18 || at == 23 {
+        return byte == 45;
+    }
+    (byte >= 48 && byte <= 57) || (byte >= 97 && byte <= 102) || (byte >= 65 && byte <= 70)
+}
+
+/// 36 characters in the shape of a UUID, of any version.
+fn is_trace(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_trace text.now }
+{
+    if text.len() != 36 {
+        return false;
+    }
+    let mut at = 0;
+    for byte in text {
+        if !is_trace_byte(at, *byte) {
+            return false;
+        }
+        at += 1;
+    }
+    true
+}
+
+/// The end of a review. The body arrives trimmed, as it is saved.
+#[derive(Drop)]
+pub struct Opinion {
+    pub status: Option<Vec<u8>>,
+    pub body: Option<Vec<u8>>,
+    pub is_traced: bool,
+    pub trace: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Copy)]
+pub enum OpinionFlaw {
+    Status,
+    Body,
+    Trace,
+}
+
+/// A review ends with an answer or an error, a text of at most 1200 units and the trace of its model call. Only an error may
+/// come without a trace, never with a wrong one.
+pub fn check_opinion(it: &Opinion) -> Option<OpinionFlaw>
+    ensures { result ≡ specs.check_opinion it.now }
+{
+    let Some(status) = &it.status else {
+        return Some(OpinionFlaw::Status);
+    };
+    let is_error = same(status, &ERROR);
+    if !is_error && !is_answer(status) {
+        return Some(OpinionFlaw::Status);
+    }
+    if !is_filled(&it.body, 1200) {
+        return Some(OpinionFlaw::Body);
+    }
+    let is_proved = match &it.trace {
+        Some(trace) => is_trace(trace),
+        None => false,
+    };
+    if (!is_error || it.is_traced) && !is_proved { Some(OpinionFlaw::Trace) } else { None }
+}

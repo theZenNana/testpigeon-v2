@@ -1,0 +1,26 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The history of runs: which tab and zone show a run, which runs a page lists and what its counters say.
+
+pub mod lots;
+pub mod page;
+pub mod place;
+pub mod slow;
+mod tests;
+
+/// The word a link gives a switch that is on.
+const ON: [u8; 1] = *b"1";
+const EVAL: [u8; 4] = *b"eval";
+const BROWSER: [u8; 7] = *b"browser";
+/// The zone of the evaluations, and the name old links give it.
+const CHAT: [u8; 4] = *b"Chat";
+const EVALUATIONS: [u8; 7] = *b"Evaluri";
+/// Status filters that are not the status of a run.
+const ACTIVE: [u8; 6] = *b"active";
+const SLOW: [u8; 4] = *b"slow";
+/// The states of a run's reviews.
+const UNASKED: [u8; 4] = *b"none";
+const PENDING: [u8; 7] = *b"pending";
+const VALIDATED: [u8; 9] = *b"validated";
+const ATTENTION: [u8; 9] = *b"attention";

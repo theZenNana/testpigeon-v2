@@ -1,0 +1,15 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! What people and models may write about runs and cases: saved choices, notes, corrections and reviews.
+
+pub mod choices;
+pub mod notes;
+pub mod requests;
+mod tests;
+pub mod text;
+
+const ERROR: [u8; 5] = *b"error";
+/// Where every case path starts and how a YAML one ends.
+const CASES: [u8; 6] = *b"cases/";
+const YAML: [u8; 5] = *b".yaml";

@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: lots
+# A page can start after several lots. The pair forgets what is still to skip, in the specification and in the code.
+--- a/rules/02-queue/tp2_history/specs/Lots.antt
++++ b/rules/02-queue/tp2_history/specs/Lots.antt
+@@ -25,7 +25,7 @@
+     record {
+       skip = skip;
+       left = given_by skip left listed;
+-    } ∷ parts_from (skip - listed) (left - given_by skip left listed) rest
++    } ∷ parts_from 0 (left - given_by skip left listed) rest
+
+ abbrev pub parts : List ℕ → (page : ℕ) → List lots-Part
+ parts lots page = parts_from (before page) 50 lots
+--- a/rules/02-queue/tp2_history/src/lots.rt
++++ b/rules/02-queue/tp2_history/src/lots.rt
+@@ -31,7 +31,7 @@
+         let rest = listed.saturating_sub(skip);
+         let here = if rest < left { rest } else { left };
+         parts.push(Part { skip, left: here });
+-        skip = skip.saturating_sub(*listed);
++        skip = 0;
+         left -= here;
+     }
+     parts

@@ -1,0 +1,13 @@
+# expect: requests-accepts.*has goals
+# A request names at most 50 runs. The mutation takes one more.
+--- a/rules/02-queue/tp2_notes/src/requests.rt
++++ b/rules/02-queue/tp2_notes/src/requests.rt
+@@ -41,7 +41,7 @@
+ pub fn accepts(runs: &[Chosen], models: &[Vec<u8>], known: &[Vec<u8>]) -> bool
+     ensures { result ≡ specs.accepts runs.now models.now known.now }
+ {
+-    runs.len() >= 1 && runs.len() <= 50 && are_known(models, known) && are_reviewable(runs)
++    runs.len() >= 1 && runs.len() <= 51 && are_known(models, known) && are_reviewable(runs)
+ }
+ 
+ /// A model is asked again only after an error. A waiting, running or answered review is enough.

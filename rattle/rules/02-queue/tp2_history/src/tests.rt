@@ -1,0 +1,14 @@
+//! One run on the machine code. The rules are proved, and the old answers are in the vectors of the domain.
+
+#[cfg(test)]
+use crate::page::{page, pages};
+#[cfg(test)]
+use crate::slow::is_slow;
+
+#[test]
+#[partial]
+fn edges() {
+    assert!(pages(0) == 1 && pages(50) == 1 && pages(51) == 2);
+    assert!(page(Some(-3), 2) == 1 && page(Some(9), 2) == 2 && page(None, 2) == 1);
+    assert!(!is_slow(false, Some(60000), false, None, 0) && is_slow(false, None, true, Some(-60001), 0));
+}

@@ -1,0 +1,52 @@
+-- One answer for each record of a batch.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.tp2_history_wire.specs use
+    about_elapsed, about_loops, about_lots, about_page, about_part, about_slow, about_totals, about_view, about_zone
+from Rattle.tp2_queue_wire.specs.Notes use
+    about_choices, about_correction, about_note, about_opinion, about_request, about_retry, about_trace
+from Rattle.tp2_queue_wire.specs.Queue use
+    about_admission, about_archive, about_batches, about_claim, about_finish, about_recording, about_status, about_unblock
+from Rattle.tp2_wire.specs use enc_u32, get_u32, then
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, leb, ℕ, ◌&&◌, ◌++◌, ◌∷◌
+
+abbrev pub is_op : ℕ → Bool
+is_op op = leb 13 op && leb op 36
+
+-- Closed: the batch needs nothing of what is inside.
+unfoldable pub answer : (op : ℕ) → List ℕ → Option (List ℕ × List ℕ)
+answer op bytes =
+    cond (eqb op 13) (about_status bytes) (
+    cond (eqb op 14) (about_admission bytes) (
+    cond (eqb op 15) (about_recording bytes) (
+    cond (eqb op 16) (about_claim bytes) (
+    cond (eqb op 17) (about_finish bytes) (
+    cond (eqb op 18) (about_batches bytes) (
+    cond (eqb op 19) (about_unblock bytes) (
+    cond (eqb op 20) (about_archive bytes) (
+    cond (eqb op 21) (about_choices bytes) (
+    cond (eqb op 22) (about_note bytes) (
+    cond (eqb op 23) (about_request bytes) (
+    cond (eqb op 24) (about_opinion bytes) (
+    cond (eqb op 25) (about_retry bytes) (
+    cond (eqb op 26) (about_correction bytes) (
+    cond (eqb op 27) (about_trace bytes) (
+    cond (eqb op 28) (about_elapsed bytes) (
+    cond (eqb op 29) (about_loops bytes) (
+    cond (eqb op 30) (about_view bytes) (
+    cond (eqb op 31) (about_zone bytes) (
+    cond (eqb op 32) (about_slow bytes) (
+    cond (eqb op 33) (about_page bytes) (
+    cond (eqb op 34) (about_totals bytes) (
+    cond (eqb op 35) (about_lots bytes) (
+    cond (eqb op 36) (about_part bytes) (
+    None))))))))))))))))))))))))
+
+-- Exactly this many records, and no byte after the last one.
+abbrev pub batch : (op left : ℕ) → List ℕ → (out : List ℕ) → Option (List ℕ)
+batch _ zero [] out = Some out
+batch _ zero (_ ∷ _) _ = None
+batch op (suc left) bytes out = then (answer op bytes) λ it. batch op left it.1 (out ++ it.0)
+
+abbrev pub handle_batch : (op : ℕ) → List ℕ → Option (List ℕ)
+handle_batch op bytes = then (get_u32 bytes) λ it. batch op it.0 it.1 (enc_u32 it.0)

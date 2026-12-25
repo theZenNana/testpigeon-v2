@@ -1,0 +1,27 @@
+//! What the scheduler decides between runs: how long a broken run took, when to index again, and the local target.
+
+/// Finished runs whose media one pass indexes.
+pub const LOT: u64 = 20;
+
+/// Milliseconds from the start of a run to its end, or from its place in the queue when it never started. A start that is
+/// there but cannot be read gives no duration, and neither does a difference outside 64 bits.
+pub fn elapsed(end: i64, is_started: bool, started: Option<i64>, queued: Option<i64>) -> Option<i64>
+    ensures { result ≡ specs.elapsed end is_started started queued }
+{
+    let from = if is_started { started? } else { queued? };
+    end.checked_sub(from)
+}
+
+/// A full lot may have more behind it, so the next pass follows without a pause.
+pub fn is_behind(indexed: u64) -> bool
+    ensures { result ≡ specs.is_behind indexed }
+{
+    indexed == LOT
+}
+
+/// The local target joins the configured ones. A console without any target runs nothing, local cases included.
+pub fn adds_local(targets: u64) -> bool
+    ensures { result ≡ specs.adds_local targets }
+{
+    targets > 0
+}

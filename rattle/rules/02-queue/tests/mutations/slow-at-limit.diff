@@ -1,0 +1,13 @@
+# expect: slow-is_slow.*has goals
+# A run of exactly a minute is not too slow. In the mutation it is.
+--- a/rules/02-queue/tp2_history/src/slow.rt
++++ b/rules/02-queue/tp2_history/src/slow.rt
+@@ -18,7 +18,7 @@
+     ensures { result ≡ specs.is_slow is_eval duration is_running started now }
+ {
+     match time(duration, is_running, started, now) {
+-        Some(time) => !is_eval && time > LIMIT,
++        Some(time) => !is_eval && time >= LIMIT,
+         None => false,
+     }
+ }

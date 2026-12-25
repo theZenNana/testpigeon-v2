@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: enqueueBatch
+# A run is compared with the other active runs of its case. The pair compares it with itself, in the specification and in the code.
+--- a/rules/02-queue/tp2_queue/specs/Admission.antt
++++ b/rules/02-queue/tp2_queue/specs/Admission.antt
+@@ -45,7 +45,7 @@
+ 
+ abbrev pub others : (id : List ℕ) → List admission-Active → List (List ℕ)
+ others _ [] = []
+-others id (it ∷ rest) = cond (same it.id id) (others id rest) (it.mode ∷ others id rest)
++others id (it ∷ rest) = cond (same it.id id) (it.mode ∷ others id rest) (others id rest)
+ 
+ abbrev pub is_invitation_run : admission-Entry → Bool
+ is_invitation_run entry =
+--- a/rules/02-queue/tp2_queue/src/admission.rt
++++ b/rules/02-queue/tp2_queue/src/admission.rt
+@@ -121,7 +121,7 @@
+ {
+     let mut modes = Vec::new();
+     for it in active {
+-        if !same(&it.id, id) {
++        if same(&it.id, id) {
+             let mut mode = Vec::new();
+             mode.extend_from_slice(&it.mode);
+             modes.push(mode);

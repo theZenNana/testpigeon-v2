@@ -1,0 +1,21 @@
+//! One run on the machine code. The rules are proved, and the old answers are in the vectors of the domain.
+
+#[cfg(test)]
+use crate::claim::{Waiting, claim};
+
+#[cfg(test)]
+fn text(from: &[u8]) -> Vec<u8> {
+    let mut text = Vec::new();
+    text.extend_from_slice(from);
+    text
+}
+
+#[test]
+#[partial]
+fn oldest_free_run() {
+    let mut runs = Vec::new();
+    runs.push(Waiting { status: text(b"queued"), target: Some(text(b"b")), is_blocked: false });
+    runs.push(Waiting { status: text(b"queued"), target: None, is_blocked: false });
+    assert!(claim(b"a", &runs) == Some(1));
+    assert!(claim(b"portal-local", &runs).is_none());
+}

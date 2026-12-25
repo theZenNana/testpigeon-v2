@@ -1,0 +1,39 @@
+-- The saved choices: a model name and a list of reviewers.
+
+from Rattle.tp2_model.specs use is_eval, same
+from Rattle.tp2_notes.specs.Text use has_space
+from Rattle.tp2_notes.specs.Words use CASES
+from Rattle.tp2_notes.types use BadModel, BadReviewers, NotBrowserCases, choices-Choices, choices-Refusal
+from Rattle.tp2_queue.specs use are_known, has
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, leb, length, ltb, not, take, true, ℕ, ◌&&◌, ◌∷◌
+
+abbrev pub are_distinct : List (List ℕ) → Bool
+are_distinct [] = true
+are_distinct (first ∷ others) = not (has first others) && are_distinct others
+
+abbrev pub is_browser_case : List ℕ → Bool
+is_browser_case path = leb 6 (length path) && same (take 6 path) CASES && not (is_eval path)
+
+abbrev pub are_browser_cases : List (List ℕ) → Bool
+are_browser_cases [] = true
+are_browser_cases (path ∷ rest) = is_browser_case path && are_browser_cases rest
+
+abbrev pub are_cases : Option (List (List ℕ)) → Bool
+are_cases None = false
+are_cases (Some paths) = are_browser_cases paths
+
+abbrev pub is_model_name : Option (List ℕ) → Bool
+is_model_name None = false
+is_model_name (Some model) = ltb 0 (length model) && not (has_space model)
+
+abbrev pub are_reviewers : (known : List (List ℕ)) → Option (List (List ℕ)) → Bool
+are_reviewers _ None = false
+are_reviewers known (Some reviewers) = are_distinct reviewers && are_known known reviewers
+
+abbrev pub check_choices : choices-Choices → (known : List (List ℕ)) → Option choices-Refusal
+check_choices it known =
+    cond (are_cases it.paths)
+      (cond (it.sets_model && not (is_model_name it.model)) (Some BadModel)
+        (cond (it.sets_reviewers && not (are_reviewers known it.reviewers)) (Some BadReviewers) None))
+      (Some NotBrowserCases)

@@ -1,0 +1,74 @@
+//! One answer for each record of a batch.
+
+use crate::notes::{about_choices, about_correction, about_note, about_opinion, about_request, about_retry, about_trace};
+use crate::queue::{
+    about_admission, about_archive, about_batches, about_claim, about_finish, about_recording, about_status, about_unblock,
+};
+use tp2_history_wire::{
+    about_elapsed, about_loops, about_lots, about_page, about_part, about_slow, about_totals, about_view, about_zone,
+};
+use tp2_wire::{get_u32, put_u32};
+
+ghost { use Rattle.tp2_wire.specs as wire };
+
+/// The operations of the queue and of the history.
+pub fn is_op(op: u8) -> bool
+    ensures { result ≡ specs.is_op op }
+{
+    op >= 13 && op <= 36
+}
+
+/// The answer to a record, and the bytes after it.
+fn answer<'a>(op: u8, bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.answer op bytes.now }
+{
+    match op {
+        13 => about_status(bytes),
+        14 => about_admission(bytes),
+        15 => about_recording(bytes),
+        16 => about_claim(bytes),
+        17 => about_finish(bytes),
+        18 => about_batches(bytes),
+        19 => about_unblock(bytes),
+        20 => about_archive(bytes),
+        21 => about_choices(bytes),
+        22 => about_note(bytes),
+        23 => about_request(bytes),
+        24 => about_opinion(bytes),
+        25 => about_retry(bytes),
+        26 => about_correction(bytes),
+        27 => about_trace(bytes),
+        28 => about_elapsed(bytes),
+        29 => about_loops(bytes),
+        30 => about_view(bytes),
+        31 => about_zone(bytes),
+        32 => about_slow(bytes),
+        33 => about_page(bytes),
+        34 => about_totals(bytes),
+        35 => about_lots(bytes),
+        36 => about_part(bytes),
+        _ => None,
+    }
+}
+
+/// The answers to all records, in order, after their number. One refused record, or a byte after the last one, refuses the
+/// batch.
+pub fn handle_batch(op: u8, payload: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.handle_batch op payload.now }
+{
+    let (count, start) = get_u32(payload)?;
+    let mut out = Vec::new();
+    put_u32(&mut out, count);
+    let mut left = count;
+    let mut rest = start;
+    'records: while left > 0 {
+        let (reply, after) = answer(op, rest)?;
+        out.extend_from_slice(&reply);
+        rest = after;
+        left -= 1;
+    }
+    if rest.len() != 0 {
+        return None;
+    }
+    Some(out)
+}

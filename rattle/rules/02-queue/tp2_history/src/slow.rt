@@ -1,0 +1,24 @@
+//! When a browser test takes too long. Time is signed milliseconds.
+
+/// A minute.
+const LIMIT: i64 = 60000;
+
+/// How long a run took, or has taken so far. A run that waits, or whose start is unknown, has no time yet.
+fn time(duration: Option<i64>, is_running: bool, started: Option<i64>, now: i64) -> Option<i64>
+    ensures { result ≡ specs.time duration is_running started now }
+{
+    match duration {
+        Some(duration) => Some(duration),
+        None => if is_running { now.checked_sub(started?) } else { None },
+    }
+}
+
+/// A browser run past a minute is too slow, ended or not. An evaluation waits for a model and has no limit.
+pub fn is_slow(is_eval: bool, duration: Option<i64>, is_running: bool, started: Option<i64>, now: i64) -> bool
+    ensures { result ≡ specs.is_slow is_eval duration is_running started now }
+{
+    match time(duration, is_running, started, now) {
+        Some(time) => !is_eval && time > LIMIT,
+        None => false,
+    }
+}

@@ -1,0 +1,130 @@
+-- Which runs of one batch enter the queue, played in order on the history and the active runs of their case.
+
+from Prim.Native.Nat use suc
+from Rattle.tp2_model.specs use is_eval, is_hash, is_some, names_it, same
+from Rattle.tp2_qualify.specs.Launch use check_stage, conflicts, has_chain, other_than_saved
+from Rattle.tp2_qualify.types use launch-Refusal, launch-Request, stages-Run
+from Rattle.tp2_queue.specs.Lists use are_known
+from Rattle.tp2_queue.specs.Status use phase
+from Rattle.tp2_queue.specs.Words use LOCAL, PLAYWRIGHT
+from Rattle.tp2_queue.types use
+    BadInvitation, Busy, Continuation, Error, Failed, Interrupted, LostReviewer, NotQueued, OtherModel, Passed, Queued, Running,
+    Stage, Unknown, admission-Active, admission-Case, admission-Entry, admission-Reason, status-Phase
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, ltb, not, take, true, ℕ, ◌&&◌, ◌++◌, ◌∷◌, ◌||◌
+from RattleOwnership.References use RefValue
+
+abbrev pub seen : {A : Type 0} → Option (RefValue A) → Option A
+seen None = None
+seen (Some it) = Some it.now
+
+abbrev pub or_global : (own : Option (List (List ℕ))) → (global : List (List ℕ)) → List (List ℕ)
+or_global None global = global
+or_global (Some own) _ = own
+
+abbrev pub reviewers : admission-Case → Option (List (List ℕ))
+reviewers case =
+    cond (is_eval case.path) None
+      (cond case.is_invitation (Some []) (Some (or_global case.own_reviewers case.global_reviewers)))
+
+abbrev pub any_lost : (known : List (List ℕ)) → Option (List (List ℕ)) → Bool
+any_lost _ None = false
+any_lost known (Some reviewers) = not (are_known known reviewers)
+
+abbrev pub lost_reviewer : admission-Case → (known : List (List ℕ)) → Bool
+lost_reviewer case known = any_lost known (reviewers case)
+
+abbrev pub is_later : (left right : List ℕ) → Bool
+is_later [] _ = false
+is_later (_ ∷ _) [] = true
+is_later (ours ∷ more) (theirs ∷ others) = cond (eqb ours theirs) (is_later more others) (ltb theirs ours)
+
+abbrev pub place : (queued_at : List ℕ) → (times : List (List ℕ)) → ℕ
+place _ [] = 0
+place queued_at (time ∷ rest) = cond (is_later time queued_at) (suc (place queued_at rest)) 0
+
+abbrev pub others : (id : List ℕ) → List admission-Active → List (List ℕ)
+others _ [] = []
+others id (it ∷ rest) = cond (same it.id id) (others id rest) (it.mode ∷ others id rest)
+
+abbrev pub is_invitation_run : admission-Entry → Bool
+is_invitation_run entry =
+    names_it entry.target LOCAL && names_it entry.request.engine PLAYWRIGHT && entry.request.verify_db
+      && not (is_some entry.request.model) && not (is_some entry.request.stage) && not (is_some entry.request.mode)
+      && not (has_chain entry.request.chain) && not entry.request.recording && is_hash entry.request.version.hash
+
+abbrev pub saved_model : admission-Case → Option (List ℕ)
+saved_model case = cond (is_eval case.path) None (cond (is_some case.own_model) case.own_model case.global_model)
+
+abbrev pub is_staged : launch-Request → Bool
+is_staged run = is_some run.stage || is_some run.engine || is_some run.mode || has_chain run.chain
+
+abbrev pub stage_reason : Option launch-Refusal → Option admission-Reason
+stage_reason None = None
+stage_reason (Some refusal) = Some (Stage refusal)
+
+abbrev pub check_model : admission-Case → admission-Entry → List stages-Run → Option admission-Reason
+check_model case entry runs =
+    cond case.is_invitation (cond (is_invitation_run entry) None (Some BadInvitation))
+      (cond (is_staged entry.request) (stage_reason (check_stage entry.request (saved_model case) runs))
+        (cond (other_than_saved (saved_model case) entry.request.model) (Some OtherModel) None))
+
+abbrev pub is_queued : status-Phase → Bool
+is_queued Queued = true
+is_queued Running = false
+is_queued Passed = false
+is_queued Failed = false
+is_queued Error = false
+is_queued Interrupted = false
+is_queued Unknown = false
+
+abbrev pub or_reason : (first second : Option admission-Reason) → Option admission-Reason
+or_reason None second = second
+or_reason (Some first) _ = Some first
+
+abbrev pub check :
+  admission-Case → (known : List (List ℕ)) → admission-Entry → List stages-Run → List admission-Active → Option admission-Reason
+check case known entry runs active =
+    cond (is_queued (phase entry.status))
+      (cond entry.is_continuation (Some Continuation)
+        (cond (lost_reviewer case known) (Some LostReviewer)
+          (or_reason (check_model case entry runs)
+            (cond (conflicts entry.request.mode (others entry.id active)) (Some Busy) None))))
+      (Some NotQueued)
+
+abbrev pub or_empty : Option (List ℕ) → List ℕ
+or_empty None = []
+or_empty (Some mode) = mode
+
+abbrev pub mode_of : launch-Request → List ℕ
+mode_of request = or_empty request.mode
+
+abbrev pub insert : {A : Type 0} → (at : ℕ) → A → List A → List A
+insert at it list = take at list ++ it ∷ drop at list
+
+-- Never past the end.
+abbrev pub capped : (at size : ℕ) → ℕ
+capped at size = cond (ltb at size) at size
+
+-- What the history and the active runs become once this run has its turn. A stored id adds nothing.
+abbrev pub times_with : admission-Entry → (times : List (List ℕ)) → List (List ℕ)
+times_with entry times = cond entry.is_stored times (insert (place entry.queued_at times) entry.queued_at times)
+
+abbrev pub runs_with : admission-Entry → (times : List (List ℕ)) → List stages-Run → List stages-Run
+runs_with entry times runs =
+    cond entry.is_stored runs (insert (capped (place entry.queued_at times) (length runs)) entry.run runs)
+
+abbrev pub active_with : admission-Entry → List admission-Active → List admission-Active
+active_with entry active =
+    cond entry.is_stored active (active ++ [ record { id = entry.id; mode = mode_of entry.request } ])
+
+abbrev pub admit :
+  admission-Case → (known : List (List ℕ)) → (at : ℕ) → List admission-Entry → (times : List (List ℕ)) → List stages-Run
+    → List admission-Active → Option (ℕ × admission-Reason)
+admit _ _ _ [] _ _ _ = None
+admit case known at (entry ∷ rest) times runs active =
+    elim (check case known entry runs active) [
+      | Some reason ↦ Some (at, reason)
+      | None ↦
+          admit case known (suc at) rest (times_with entry times) (runs_with entry times runs) (active_with entry active)
+    ]

@@ -1,0 +1,100 @@
+//! Which tab, zone and group show a run.
+
+use crate::{BROWSER, CHAT, EVAL, EVALUATIONS, ON};
+use tp2_model::names::{is_eval, same};
+
+/// A switch from a link or from a call.
+#[derive(Drop)]
+pub struct Switch {
+    pub is_true: bool,
+    pub text: Option<Vec<u8>>,
+}
+
+fn is(text: &Option<Vec<u8>>, wanted: &[u8]) -> bool
+    ensures { result ≡ specs.is text.now wanted.now }
+{
+    match text {
+        Some(text) => same(text, wanted),
+        None => false,
+    }
+}
+
+/// A switch is on when a call says true or a link says `1`. Any other text leaves it off.
+pub fn is_on(it: &Switch) -> bool
+    ensures { result ≡ specs.is_on it.now }
+{
+    it.is_true || is(&it.text, &ON)
+}
+
+/// An empty filter asks for nothing, like one that is missing.
+pub fn allows(filter: &Option<Vec<u8>>, value: &[u8]) -> bool
+    ensures { result ≡ specs.allows filter.now value.now }
+{
+    match filter {
+        Some(filter) => filter.len() == 0 || same(filter, value),
+        None => true,
+    }
+}
+
+/// The tab without a case: the one the link names, else the one its zone is on. The browser runs come first.
+fn is_eval_link(kind: &Option<Vec<u8>>, zone: &Option<Vec<u8>>) -> bool
+    ensures { result ≡ specs.is_eval_link kind.now zone.now }
+{
+    is(kind, &EVAL) || (!is(kind, &BROWSER) && (is(zone, &CHAT) || is(zone, &EVALUATIONS)))
+}
+
+/// The page shows the evaluations: a case opens its own tab, whatever else the link says.
+pub fn is_eval_page(case: &Option<Vec<u8>>, kind: &Option<Vec<u8>>, zone: &Option<Vec<u8>>) -> bool
+    ensures { result ≡ specs.is_eval_page case.now kind.now zone.now }
+{
+    match case {
+        Some(case) => if case.len() == 0 { is_eval_link(kind, zone) } else { is_eval(case) },
+        None => is_eval_link(kind, zone),
+    }
+}
+
+/// Without a zone every zone fits. On the evaluations tab the old name also finds the current zone, and a case moved by hand
+/// to the old name is still found.
+pub fn is_in_zone(evals: bool, filter: &Option<Vec<u8>>, zone: &[u8]) -> bool
+    ensures { result ≡ specs.is_in_zone evals filter.now zone.now }
+{
+    allows(filter, zone) || (evals && is(filter, &EVALUATIONS) && same(zone, &CHAT))
+}
+
+/// A case and where the catalog, or a person, put it.
+#[derive(Drop)]
+pub struct Place {
+    pub path: Vec<u8>,
+    pub zone: Vec<u8>,
+    pub group: Vec<u8>,
+}
+
+#[derive(Drop)]
+pub struct Link {
+    pub case: Option<Vec<u8>>,
+    pub kind: Option<Vec<u8>>,
+    pub zone: Option<Vec<u8>>,
+    pub group: Option<Vec<u8>>,
+}
+
+/// The page lists the runs of a case when the case is on its tab and in the zone and the group asked for. The tab comes from
+/// the path alone, because a zone can be renamed or shared.
+pub fn is_shown(it: &Place, evals: bool, link: &Link) -> bool
+    ensures { result ≡ specs.is_shown it.now evals link.now }
+{
+    is_eval(&it.path) == evals
+        && allows(&link.case, &it.path)
+        && is_in_zone(evals, &link.zone, &it.zone)
+        && allows(&link.group, &it.group)
+}
+
+/// A run counts in the totals of its own tab and of the history it is in, current or archived. Without a tab both count.
+pub fn is_counted(path: &[u8], is_archived: bool, evals: Option<bool>, wants_archive: bool) -> bool
+    ensures { result ≡ specs.is_counted path.now is_archived evals wants_archive }
+{
+    let is_here = match evals {
+        Some(evals) => is_eval(path) == evals,
+        None => true,
+    };
+    is_here && is_archived == wants_archive
+}

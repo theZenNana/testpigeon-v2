@@ -1,0 +1,36 @@
+-- Which run a free target takes, and which blocks may be lifted.
+
+from Prim.Native.Nat use suc
+from Rattle.tp2_model.specs use names_it, same
+from Rattle.tp2_queue.specs.Admission use is_queued
+from Rattle.tp2_queue.specs.Recording use is_running
+from Rattle.tp2_queue.specs.Status use is_ended, phase
+from Rattle.tp2_queue.specs.Words use LOCAL
+from Rattle.tp2_queue.types use claim-Waiting
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, not, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub is_held : (target : List ℕ) → List claim-Waiting → Bool
+is_held _ [] = false
+is_held target (it ∷ rest) =
+    (names_it it.target target && (it.is_blocked || is_running (phase it.status))) || is_held target rest
+
+abbrev pub fits : (target : List ℕ) → (pinned : Option (List ℕ)) → Bool
+fits target None = not (same target LOCAL)
+fits target (Some pinned) = same pinned target
+
+abbrev pub is_open_to : (target : List ℕ) → claim-Waiting → Bool
+is_open_to target it = fits target it.target && is_queued (phase it.status)
+
+abbrev pub first_open : (target : List ℕ) → (at : ℕ) → List claim-Waiting → Option ℕ
+first_open _ _ [] = None
+first_open target at (it ∷ rest) = cond (is_open_to target it) (Some at) (first_open target (suc at) rest)
+
+abbrev pub claim : (target : List ℕ) → List claim-Waiting → Option ℕ
+claim target runs = cond (is_held target runs) None (first_open target 0 runs)
+
+abbrev pub is_asked : (wanted found : Option (List ℕ)) → Bool
+is_asked None _ = true
+is_asked (Some wanted) found = names_it found wanted
+
+abbrev pub unblocks : claim-Waiting → (id target run : Option (List ℕ)) → Bool
+unblocks it id target run = it.is_blocked && is_ended it.status && is_asked target it.target && is_asked run id

@@ -1,0 +1,243 @@
+//! The operations of the queue. In a code, 0 means that nothing stands in the way.
+
+use crate::read::{actives, case, entries, maybe_stored, members, recording, report, shelf, waiting, waitings};
+use tp2_qualify_wire::{refusal_code, runs};
+use tp2_queue::admission::{Case, Reason, admit, lost_reviewer, reviewers};
+use tp2_queue::batches::{Member, Shelved, Side, are_archivable, first_of, is_archivable, side};
+use tp2_queue::claim::{claim, unblocks};
+use tp2_queue::ending::{Ending, Reviewers, Saved, finish};
+use tp2_queue::recording::{Refusal, check_recording};
+use tp2_queue::status::{is_answer, is_ended, is_failure, is_finished};
+use tp2_wire::{maybe_word, put_bool, put_cell, put_u8, put_u64, word, words};
+
+ghost { use Rattle.tp2_wire.specs as wire };
+
+/// 13: a run with this status has ended, has finished, has failed; a review with it has an answer.
+pub fn about_status<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_status bytes.now }
+{
+    let (status, rest) = word(bytes)?;
+    let mut out = Vec::new();
+    put_bool(&mut out, is_ended(&status));
+    put_bool(&mut out, is_finished(&status));
+    put_bool(&mut out, is_failure(&status));
+    put_bool(&mut out, is_answer(&status));
+    Some((out, rest))
+}
+
+/// These texts one after another, or nothing when one of them is too long for the format.
+fn cells(texts: &[Vec<u8>]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.cells texts.now }
+{
+    let mut out = Vec::new();
+    for text in texts {
+        if !put_cell(&mut out, text) {
+            return None;
+        }
+    }
+    Some(out)
+}
+
+/// The reason, then the refusal of the stages and the stage it names.
+fn reason_code(reason: Reason) -> (u8, u8, u8)
+    ensures { result ≡ specs.reason_code reason }
+{
+    match reason {
+        Reason::NotQueued => (1, 0, 0),
+        Reason::Continuation => (2, 0, 0),
+        Reason::LostReviewer => (3, 0, 0),
+        Reason::BadInvitation => (4, 0, 0),
+        Reason::Stage(refusal) => {
+            let (code, step) = refusal_code(Some(refusal));
+            (5, code, step)
+        }
+        Reason::OtherModel => (6, 0, 0),
+        Reason::Busy => (7, 0, 0),
+    }
+}
+
+fn frozen(case: &Case) -> Option<Vec<u8>>
+    ensures { result ≡ specs.frozen_bytes case.now }
+{
+    let mut out = Vec::new();
+    match reviewers(case) {
+        Some(reviewers) => {
+            put_bool(&mut out, true);
+            put_u64(&mut out, reviewers.len() as u64);
+            out.extend_from_slice(&cells(reviewers)?);
+        }
+        None => put_bool(&mut out, false),
+    }
+    Some(out)
+}
+
+fn put_refused(out: &mut Vec<u8>, refused: Option<(usize, Reason)>)
+    ensures { out.new ≡ out.old ++ specs.admission_bytes refused }
+{
+    match refused {
+        Some((at, reason)) => {
+            let (code, refusal, step) = reason_code(reason);
+            put_u8(out, code);
+            put_u8(out, refusal);
+            put_u8(out, step);
+            put_u64(out, at as u64);
+        }
+        None => put_u8(out, 0),
+    }
+}
+
+/// 14: who reviews the failures of a case's new runs, whether one of them is lost, then the first run of the batch that stays
+/// out and why.
+pub fn about_admission<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_admission bytes.now }
+{
+    let (case, rest) = case(bytes)?;
+    let (known, rest) = words(rest)?;
+    let (times, rest) = words(rest)?;
+    let (runs, rest) = runs(rest)?;
+    let (active, rest) = actives(rest)?;
+    let (entries, rest) = entries(rest)?;
+    let mut out = frozen(&case)?;
+    put_bool(&mut out, lost_reviewer(&case, &known));
+    put_refused(&mut out, admit(&case, &known, entries, times, runs, active));
+    Some((out, rest))
+}
+
+fn recording_code(refusal: Option<Refusal>) -> u8
+    ensures { result ≡ specs.recording_code refusal }
+{
+    match refusal {
+        None => 0,
+        Some(Refusal::NotRecording) => 1,
+        Some(Refusal::NoTarget) => 2,
+        Some(Refusal::NotStarted) => 3,
+        Some(Refusal::Extras) => 4,
+        Some(Refusal::BadPath) => 5,
+        Some(Refusal::Awaited) => 6,
+    }
+}
+
+/// 15: why a recording does not start.
+pub fn about_recording<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_recording bytes.now }
+{
+    let (recording, rest) = recording(bytes)?;
+    let (awaited, rest) = words(rest)?;
+    let mut out = Vec::new();
+    put_u8(&mut out, recording_code(check_recording(&recording, &awaited)));
+    Some((out, rest))
+}
+
+/// 16: the place of the run a target takes.
+pub fn about_claim<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_claim bytes.now }
+{
+    let (target, rest) = word(bytes)?;
+    let (runs, rest) = waitings(rest)?;
+    let mut out = Vec::new();
+    match claim(&target, &runs) {
+        Some(at) => {
+            put_bool(&mut out, true);
+            put_u64(&mut out, at as u64);
+        }
+        None => put_bool(&mut out, false),
+    }
+    Some((out, rest))
+}
+
+fn put_saved(out: &mut Vec<u8>, it: Saved)
+    ensures { out.new ≡ out.old ++ specs.saved_bytes it }
+{
+    put_bool(out, it.takes_hash);
+    put_bool(out, it.is_cancelled);
+    put_u8(out, match it.reviewers {
+        Reviewers::Nobody => 0,
+        Reviewers::Frozen => 1,
+        Reviewers::Global => 2,
+    });
+    put_bool(out, it.continues);
+}
+
+/// 17: what the end of a run changes. The code 0 refuses the report, 1 ignores it, 2 is followed by the changes.
+pub fn about_finish<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_finish bytes.now }
+{
+    let (report, rest) = report(bytes)?;
+    let (stored, rest) = maybe_stored(rest)?;
+    let mut out = Vec::new();
+    match finish(&report, &stored) {
+        Ending::Refused => put_u8(&mut out, 0),
+        Ending::Ignored => put_u8(&mut out, 1),
+        Ending::Saved(saved) => {
+            put_u8(&mut out, 2);
+            put_saved(&mut out, saved);
+        }
+    }
+    Some((out, rest))
+}
+
+fn side_code(side: Side) -> u8
+    ensures { result ≡ specs.side_code side }
+{
+    match side {
+        Side::Out => 0,
+        Side::Queued => 1,
+        Side::Running => 2,
+        Side::Stopping => 3,
+    }
+}
+
+fn put_sides(out: &mut Vec<u8>, each: &[Member], all: &[Member], wanted: &Option<Vec<u8>>)
+    ensures { out.new ≡ out.old ++ specs.sides_bytes all.now wanted.now each.now }
+{
+    for it in each {
+        put_u8(out, side_code(side(it, wanted)));
+        put_u64(out, first_of(it, all) as u64);
+    }
+}
+
+/// 18: for each run, its side in the batch asked for, or in its own, and the place of the first run of its batch.
+pub fn about_batches<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_batches bytes.now }
+{
+    let (wanted, rest) = maybe_word(bytes)?;
+    let (all, rest) = members(rest)?;
+    let mut out = Vec::new();
+    put_sides(&mut out, &all, &all, &wanted);
+    Some((out, rest))
+}
+
+/// 19: the form that names this target and this run lifts the block of the run.
+pub fn about_unblock<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_unblock bytes.now }
+{
+    let (it, rest) = waiting(bytes)?;
+    let (id, rest) = maybe_word(rest)?;
+    let (target, rest) = maybe_word(rest)?;
+    let (run, rest) = maybe_word(rest)?;
+    let mut out = Vec::new();
+    put_bool(&mut out, unblocks(&it, &id, &target, &run));
+    Some((out, rest))
+}
+
+fn put_shelf(out: &mut Vec<u8>, runs: &[Option<Shelved>])
+    ensures { out.new ≡ out.old ++ specs.shelf_bytes runs.now }
+{
+    for it in runs {
+        put_bool(out, match it {
+            Some(it) => is_archivable(it),
+            None => false,
+        });
+    }
+}
+
+/// 20: which of these runs can be archived, then whether all of them can.
+pub fn about_archive<'a>(bytes: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { wire.val result ≡ specs.about_archive bytes.now }
+{
+    let (runs, rest) = shelf(bytes)?;
+    let mut out = Vec::new();
+    put_shelf(&mut out, &runs);
+    put_bool(&mut out, are_archivable(&runs));
+    Some((out, rest))
+}

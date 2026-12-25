@@ -1,0 +1,38 @@
+//! A page of a history too long for one request. The history comes in lots, in its order, each counted on its own.
+
+use crate::page::{SIZE, before};
+
+/// What a lot gives the page: its listed runs after the first `skip`, exactly `left` of them.
+#[derive(Clone, Copy)]
+pub struct Part {
+    pub skip: u64,
+    pub left: u64,
+}
+
+/// The runs all the lots list together.
+pub fn total(lots: &[u64]) -> u64
+    ensures { result ≡ specs.total lots.now }
+{
+    let mut sum: u64 = 0;
+    for listed in lots {
+        sum = sum.saturating_add(*listed);
+    }
+    sum
+}
+
+/// The part of each lot in a page. The lots before the page and those after it give nothing.
+pub fn parts(lots: &[u64], page: u64) -> Vec<Part>
+    ensures { result ≡ specs.parts lots.now page }
+{
+    let mut skip = before(page);
+    let mut left = SIZE;
+    let mut parts = Vec::new();
+    for listed in lots {
+        let rest = listed.saturating_sub(skip);
+        let here = if rest < left { rest } else { left };
+        parts.push(Part { skip, left: here });
+        skip = skip.saturating_sub(*listed);
+        left -= here;
+    }
+    parts
+}

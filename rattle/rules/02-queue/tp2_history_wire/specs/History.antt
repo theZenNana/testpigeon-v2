@@ -1,0 +1,100 @@
+-- The answer of each operation of the history: a record read, the rule, the result written.
+
+from Rattle.tp2_history.specs use
+    count, facts, is_counted, is_eval_page, is_in_zone, is_on, is_running, is_shown, is_slow, page, pages, parts, total, window, window_from
+from Rattle.tp2_history.types use
+    Active, All, Films, Listed, Shots, Slow, lots-Part, page-Counter, page-Fact, place-Link, place-Place
+from Rattle.tp2_history_wire.specs.Read use filters, link, place, row, switch
+from Rattle.tp2_model.specs use is_eval
+from Rattle.tp2_queue.specs use phase
+from Rattle.tp2_queue.types use Error, Failed, Interrupted, Passed, Queued, Running, Unknown, status-Phase
+from Rattle.tp2_wire.specs use enc_bool, enc_u64, get_bool, get_i64, get_u64, list, maybe, then, word
+from RattleGenerated.Prelude use Bool, List, Option, Some, [], false, length, true, ℕ, ◌&&◌, ◌++◌, ◌∷◌
+
+abbrev pub shown_bytes : (evals : Bool) → place-Link → List place-Place → List ℕ
+shown_bytes _ _ [] = []
+shown_bytes evals link (it ∷ rest) = enc_bool (is_shown it evals link) ++ shown_bytes evals link rest
+
+abbrev pub about_view : List ℕ → Option (List ℕ × List ℕ)
+about_view bytes =
+    then (link bytes) λ asked.
+      then (switch asked.1) λ archive.
+        then (list place archive.1) λ places.
+          let evals = is_eval_page asked.0.case asked.0.kind asked.0.zone in
+          Some (enc_bool evals ++ enc_bool (is_on archive.0) ++ shown_bytes evals asked.0 places.0, places.1)
+
+abbrev pub about_zone : List ℕ → Option (List ℕ × List ℕ)
+about_zone bytes =
+    then (get_bool bytes) λ evals.
+      then (maybe word evals.1) λ filter.
+        then (word filter.1) λ zone. Some (enc_bool (is_in_zone evals.0 filter.0 zone.0), zone.1)
+
+abbrev pub about_slow : List ℕ → Option (List ℕ × List ℕ)
+about_slow bytes =
+    then (word bytes) λ path.
+      then (word path.1) λ status.
+        then (maybe get_i64 status.1) λ duration.
+          then (maybe get_i64 duration.1) λ started.
+            then (get_i64 started.1) λ now.
+              Some (enc_bool (is_slow (is_eval path.0) duration.0 (is_running (phase status.0)) started.0 now.0), now.1)
+
+abbrev pub counts_bytes : List page-Fact → List ℕ
+counts_bytes facts =
+    enc_u64 (count page-Counter.Queued facts) ++ enc_u64 (count page-Counter.Running facts)
+      ++ enc_u64 (count page-Counter.Passed facts) ++ enc_u64 (count page-Counter.Failed facts)
+      ++ enc_u64 (count page-Counter.Error facts) ++ enc_u64 (count page-Counter.Interrupted facts)
+      ++ enc_u64 (count All facts) ++ enc_u64 (count Active facts) ++ enc_u64 (count Slow facts)
+      ++ enc_u64 (count Listed facts) ++ enc_u64 (count Shots facts) ++ enc_u64 (count Films facts)
+
+abbrev pub places_bytes : List ℕ → List ℕ
+places_bytes [] = []
+places_bytes (at ∷ rest) = enc_u64 at ++ places_bytes rest
+
+abbrev pub page_bytes : List page-Fact → (pages page : ℕ) → List ℕ
+page_bytes facts pages page =
+    counts_bytes facts ++ enc_u64 pages ++ enc_u64 page ++ enc_u64 (length (window facts page)) ++ places_bytes (window facts page)
+
+abbrev pub about_page : List ℕ → Option (List ℕ × List ℕ)
+about_page bytes =
+    then (filters bytes) λ wanted.
+      then (maybe get_i64 wanted.1) λ asked.
+        then (list row asked.1) λ rows.
+          let found = facts rows.0 wanted.0 in
+          let most = pages (count Listed found) in
+          Some (page_bytes found most (page asked.0 most), rows.1)
+
+abbrev pub parts_bytes : List lots-Part → List ℕ
+parts_bytes [] = []
+parts_bytes (it ∷ rest) = enc_u64 it.skip ++ enc_u64 it.left ++ parts_bytes rest
+
+abbrev pub about_lots : List ℕ → Option (List ℕ × List ℕ)
+about_lots bytes =
+    then (maybe get_i64 bytes) λ asked.
+      then (list get_u64 asked.1) λ lots.
+        let most = pages (total lots.0) in
+        let shown = page asked.0 most in
+        Some (enc_u64 most ++ enc_u64 shown ++ parts_bytes (parts lots.0 shown), lots.1)
+
+abbrev pub about_part : List ℕ → Option (List ℕ × List ℕ)
+about_part bytes =
+    then (filters bytes) λ wanted.
+      then (get_u64 wanted.1) λ skip.
+        then (get_u64 skip.1) λ left.
+          then (list row left.1) λ rows.
+            let places = window_from skip.0 left.0 (facts rows.0 wanted.0) in
+            Some (enc_u64 (length places) ++ places_bytes places, rows.1)
+
+abbrev pub is_failed : status-Phase → Bool
+is_failed phase = elim phase [
+  Queued ↦ false | Running ↦ false | Passed ↦ false | Failed ↦ true | Error ↦ false | Interrupted ↦ false | Unknown ↦ false ]
+
+abbrev pub about_totals : List ℕ → Option (List ℕ × List ℕ)
+about_totals bytes =
+    then (word bytes) λ path.
+      then (word path.1) λ status.
+        then (get_bool status.1) λ archived.
+          then (maybe get_bool archived.1) λ evals.
+            then (get_bool evals.1) λ wanted.
+              let counts = is_counted path.0 archived.0 evals.0 wanted.0 in
+              Some (enc_bool counts ++ enc_bool (counts && is_running (phase status.0))
+                ++ enc_bool (counts && is_failed (phase status.0)), wanted.1)

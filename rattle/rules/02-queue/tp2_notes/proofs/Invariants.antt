@@ -1,0 +1,65 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌+◌, ◌≡◌, ◌≤◌
+from Rattle.tp2_notes.crate.given use
+    choices-are_browser_cases-given, choices-are_distinct-given, notes-are_path_bytes-given, notes-is_clean-given,
+    notes-is_trace-given, requests-are_reviewable-given, requests-has_other-given, text-has_space-given, text-is_blank-given,
+    text-is_within-given
+use Rattle.tp2_notes.specs as specs
+
+-- What is left to read gives the same answer as the whole.
+abbrev pub text-is_blank {𝓁} : text-is_blank-given {𝓁, _}
+text-is_blank = record {
+  loop-rest = λ now. specs.blank_from now.inside now.rest.now ≡ specs.is_blank now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub text-has_space {𝓁} : text-has_space-given {𝓁, _}
+text-has_space = record {
+  loop-rest = λ now. specs.has_space now.rest.now ≡ specs.has_space now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub text-is_within {𝓁} : text-is_within-given {𝓁, _}
+text-is_within = record {
+  loop-byte = λ now. specs.is_within now.left now.byte-iterator ≡ specs.is_within now.args.most now.args.text.now;
+}
+
+abbrev pub choices-are_distinct {𝓁} : choices-are_distinct-given {𝓁, _}
+choices-are_distinct = record {
+  loop-rest = λ now. specs.are_distinct now.rest.now ≡ specs.are_distinct now.args.reviewers.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub choices-are_browser_cases {𝓁} : choices-are_browser_cases-given {𝓁, _}
+choices-are_browser_cases = record {
+  loop-path = λ now. specs.are_browser_cases now.path-iterator ≡ specs.are_browser_cases now.args.paths.now;
+}
+
+abbrev pub notes-is_clean {𝓁} : notes-is_clean-given {𝓁, _}
+notes-is_clean = record {
+  loop-byte = λ now. specs.is_clean_from now.seen now.byte-iterator ≡ specs.is_clean now.args.path.now;
+}
+
+abbrev pub notes-are_path_bytes {𝓁} : notes-are_path_bytes-given {𝓁, _}
+notes-are_path_bytes = record {
+  loop-byte = λ now. specs.are_path_bytes now.byte-iterator ≡ specs.are_path_bytes now.args.text.now;
+}
+
+abbrev pub notes-is_trace {𝓁} : notes-is_trace-given {𝓁, _}
+notes-is_trace = record {
+  loop-byte = λ now.
+      (specs.is_trace_from now.at now.byte-iterator ≡ specs.is_trace_from 0 now.args.text.now)
+      × (now.at + length now.byte-iterator ≤ length now.args.text.now);
+}
+
+abbrev pub requests-are_reviewable {𝓁} : requests-are_reviewable-given {𝓁, _}
+requests-are_reviewable = record {
+  loop-it = λ now. specs.are_reviewable now.it-iterator ≡ specs.are_reviewable now.args.runs.now;
+}
+
+abbrev pub requests-has_other {𝓁} : requests-has_other-given {𝓁, _}
+requests-has_other = record {
+  loop-other = λ now. specs.has_other now.it.now now.other-iterator ≡ specs.has_other now.it.now now.args.reviews.now;
+}

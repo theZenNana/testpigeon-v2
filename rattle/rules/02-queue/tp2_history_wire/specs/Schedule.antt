@@ -1,0 +1,23 @@
+-- The answer of each operation of the scheduler.
+
+from Rattle.tp2_queue.specs use adds_local, elapsed, is_behind
+from Rattle.tp2_wire.specs use enc_bool, enc_i64, get_bool, get_i64, get_u64, maybe, then
+from RattleGenerated.Prelude use List, None, Option, Some, false, true, ℕ, ℤ, ◌++◌
+
+abbrev pub time_bytes : Option ℤ → List ℕ
+time_bytes None = enc_bool false
+time_bytes (Some time) = enc_bool true ++ enc_i64 time
+
+abbrev pub about_elapsed : List ℕ → Option (List ℕ × List ℕ)
+about_elapsed bytes =
+    then (get_i64 bytes) λ end.
+      then (get_bool end.1) λ has_start.
+        then (maybe get_i64 has_start.1) λ started.
+          then (maybe get_i64 started.1) λ queued.
+            Some (time_bytes (elapsed end.0 has_start.0 started.0 queued.0), queued.1)
+
+abbrev pub about_loops : List ℕ → Option (List ℕ × List ℕ)
+about_loops bytes =
+    then (get_u64 bytes) λ indexed.
+      then (get_u64 indexed.1) λ targets.
+        Some (enc_bool (is_behind indexed.0) ++ enc_bool (adds_local targets.0), targets.1)

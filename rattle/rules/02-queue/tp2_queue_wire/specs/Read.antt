@@ -1,0 +1,215 @@
+-- How the data of the rules is read. The fields come in the order of the structs.
+
+from Rattle.tp2_notes.types use choices-Choices, notes-Correction, notes-Note, notes-Opinion, requests-Chosen
+from Rattle.tp2_qualify_wire.specs use request, review, run
+from Rattle.tp2_queue.types use
+    admission-Active, admission-Case, admission-Entry, batches-Member, batches-Shelved, claim-Waiting, ending-Report, ending-Stored,
+    recording-Recording
+from Rattle.tp2_wire.specs use get_bool, get_i64, get_u64, list, maybe, then, word
+from RattleGenerated.Prelude use List, Option, Some, ℕ
+
+abbrev pub case : List ℕ → Option (admission-Case × List ℕ)
+case bytes =
+    then (word bytes) λ path.
+      then (get_bool path.1) λ is_invitation.
+        then (maybe word is_invitation.1) λ own_model.
+          then (maybe word own_model.1) λ global_model.
+            then (maybe (list word) global_model.1) λ own_reviewers.
+              then (list word own_reviewers.1) λ global_reviewers.
+                Some (record {
+                  path = path.0;
+                  is_invitation = is_invitation.0;
+                  own_model = own_model.0;
+                  global_model = global_model.0;
+                  own_reviewers = own_reviewers.0;
+                  global_reviewers = global_reviewers.0;
+                }, global_reviewers.1)
+
+abbrev pub active : List ℕ → Option (admission-Active × List ℕ)
+active bytes =
+    then (word bytes) λ id.
+      then (word id.1) λ mode.
+        Some (record {
+          id = id.0;
+          mode = mode.0;
+        }, mode.1)
+
+abbrev pub entry : List ℕ → Option (admission-Entry × List ℕ)
+entry bytes =
+    then (word bytes) λ id.
+      then (word id.1) λ queued_at.
+        then (word queued_at.1) λ status.
+          then (get_bool status.1) λ is_continuation.
+            then (get_bool is_continuation.1) λ is_stored.
+              then (maybe word is_stored.1) λ target.
+                then (request target.1) λ asked.
+                  then (run asked.1) λ row.
+                    Some (record {
+                      id = id.0;
+                      queued_at = queued_at.0;
+                      status = status.0;
+                      is_continuation = is_continuation.0;
+                      is_stored = is_stored.0;
+                      target = target.0;
+                      request = asked.0;
+                      run = row.0;
+                    }, row.1)
+
+abbrev pub recording : List ℕ → Option (recording-Recording × List ℕ)
+recording bytes =
+    then (maybe word bytes) λ status.
+      then (get_bool status.1) λ is_recording.
+        then (get_bool is_recording.1) λ verify_db.
+          then (maybe word verify_db.1) λ target.
+            then (maybe get_i64 target.1) λ started.
+              then (get_bool started.1) λ has_hash.
+                then (get_bool has_hash.1) λ has_model.
+                  then (get_bool has_model.1) λ has_mode.
+                    then (get_bool has_mode.1) λ has_chain.
+                      then (get_bool has_chain.1) λ is_continuation.
+                        then (maybe word is_continuation.1) λ path.
+                          Some (record {
+                            status = status.0;
+                            is_recording = is_recording.0;
+                            verify_db = verify_db.0;
+                            target = target.0;
+                            started = started.0;
+                            has_hash = has_hash.0;
+                            has_model = has_model.0;
+                            has_mode = has_mode.0;
+                            has_chain = has_chain.0;
+                            is_continuation = is_continuation.0;
+                            path = path.0;
+                          }, path.1)
+
+abbrev pub waiting : List ℕ → Option (claim-Waiting × List ℕ)
+waiting bytes =
+    then (word bytes) λ status.
+      then (maybe word status.1) λ target.
+        then (get_bool target.1) λ is_blocked.
+          Some (record {
+            status = status.0;
+            target = target.0;
+            is_blocked = is_blocked.0;
+          }, is_blocked.1)
+
+abbrev pub report : List ℕ → Option (ending-Report × List ℕ)
+report bytes =
+    then (word bytes) λ status.
+      then (get_bool status.1) λ is_blocked.
+        Some (record {
+          status = status.0;
+          is_blocked = is_blocked.0;
+        }, is_blocked.1)
+
+abbrev pub stored : List ℕ → Option (ending-Stored × List ℕ)
+stored bytes =
+    then (word bytes) λ path.
+      then (word path.1) λ status.
+        then (get_bool status.1) λ is_recording.
+          then (get_bool is_recording.1) λ is_cancelled.
+            then (maybe word is_cancelled.1) λ mode.
+              then (get_bool mode.1) λ has_reviewers.
+                Some (record {
+                  path = path.0;
+                  status = status.0;
+                  is_recording = is_recording.0;
+                  is_cancelled = is_cancelled.0;
+                  mode = mode.0;
+                  has_reviewers = has_reviewers.0;
+                }, has_reviewers.1)
+
+abbrev pub member : List ℕ → Option (batches-Member × List ℕ)
+member bytes =
+    then (word bytes) λ id.
+      then (maybe word id.1) λ batch.
+        then (word batch.1) λ status.
+          then (get_bool status.1) λ is_recording.
+            then (get_bool is_recording.1) λ is_cancelled.
+              Some (record {
+                id = id.0;
+                batch = batch.0;
+                status = status.0;
+                is_recording = is_recording.0;
+                is_cancelled = is_cancelled.0;
+              }, is_cancelled.1)
+
+abbrev pub shelved : List ℕ → Option (batches-Shelved × List ℕ)
+shelved bytes =
+    then (word bytes) λ status.
+      then (get_bool status.1) λ is_blocked.
+        then (get_bool is_blocked.1) λ is_archived.
+          Some (record {
+            status = status.0;
+            is_blocked = is_blocked.0;
+            is_archived = is_archived.0;
+          }, is_archived.1)
+
+abbrev pub choices : List ℕ → Option (choices-Choices × List ℕ)
+choices bytes =
+    then (maybe (list word) bytes) λ paths.
+      then (get_bool paths.1) λ sets_model.
+        then (maybe word sets_model.1) λ model.
+          then (get_bool model.1) λ sets_reviewers.
+            then (maybe (list word) sets_reviewers.1) λ reviewers.
+              Some (record {
+                paths = paths.0;
+                sets_model = sets_model.0;
+                model = model.0;
+                sets_reviewers = sets_reviewers.0;
+                reviewers = reviewers.0;
+              }, reviewers.1)
+
+abbrev pub note : List ℕ → Option (notes-Note × List ℕ)
+note bytes =
+    then (maybe word bytes) λ body.
+      then (maybe word body.1) λ author.
+        then (get_bool author.1) λ is_timed.
+          then (get_u64 is_timed.1) λ second.
+            then (maybe word second.1) λ run.
+              Some (record {
+                body = body.0;
+                author = author.0;
+                is_timed = is_timed.0;
+                second = second.0;
+                run = run.0;
+              }, run.1)
+
+abbrev pub correction : List ℕ → Option (notes-Correction × List ℕ)
+correction bytes =
+    then (maybe word bytes) λ path.
+      then (get_bool path.1) λ is_invitation.
+        then (maybe word is_invitation.1) λ hash.
+          then (maybe word hash.1) λ author.
+            then (maybe word author.1) λ body.
+              Some (record {
+                path = path.0;
+                is_invitation = is_invitation.0;
+                hash = hash.0;
+                author = author.0;
+                body = body.0;
+              }, body.1)
+
+abbrev pub opinion : List ℕ → Option (notes-Opinion × List ℕ)
+opinion bytes =
+    then (maybe word bytes) λ status.
+      then (maybe word status.1) λ body.
+        then (get_bool body.1) λ is_traced.
+          then (maybe word is_traced.1) λ trace.
+            Some (record {
+              status = status.0;
+              body = body.0;
+              is_traced = is_traced.0;
+              trace = trace.0;
+            }, trace.1)
+
+abbrev pub chosen : List ℕ → Option (requests-Chosen × List ℕ)
+chosen bytes =
+    then (maybe word bytes) λ status.
+      then (word status.1) λ path.
+        then (list review path.1) λ given.
+          Some (record {
+            status = status.0;
+            path = path.0;
+            reviews = given.0;
+          }, given.1)

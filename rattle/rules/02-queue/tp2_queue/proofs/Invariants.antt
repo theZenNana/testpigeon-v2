@@ -1,0 +1,68 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌++◌, ◌+◌, ◌≡◌, ◌≤◌
+from Rattle.tp2_queue.crate.given use
+    admission-admit-given, admission-is_later-given, admission-others-given, admission-place-given, batches-are_archivable-given,
+    batches-first_of-given, claim-claim-given, claim-is_held-given, lists-are_known-given, lists-has-given
+use Rattle.tp2_queue.specs as specs
+
+-- What is left to read gives the same answer as the whole.
+abbrev pub lists-has {𝓁} : lists-has-given {𝓁, _}
+lists-has = record { loop-it = λ now. specs.has now.text.now now.it-iterator ≡ specs.has now.text.now now.args.list.now; }
+
+abbrev pub lists-are_known {𝓁} : lists-are_known-given {𝓁, _}
+lists-are_known = record {
+  loop-it = λ now. specs.are_known now.known.now now.it-iterator ≡ specs.are_known now.known.now now.args.reviewers.now;
+}
+
+abbrev pub admission-is_later {𝓁} : admission-is_later-given {𝓁, _}
+admission-is_later = record {
+  loop-left = λ now. specs.is_later now.left.now now.right.now ≡ specs.is_later now.args.left.now now.args.right.now;
+  loop-left-measure = λ now. length now.left;
+}
+
+abbrev pub admission-place {𝓁} : admission-place-given {𝓁, _}
+admission-place = record {
+  loop-time = λ now.
+      (now.at + specs.place now.queued_at.now now.time-iterator ≡ specs.place now.queued_at.now now.args.times.now)
+      × (now.at + length now.time-iterator ≤ length now.args.times.now);
+}
+
+abbrev pub admission-others {𝓁} : admission-others-given {𝓁, _}
+admission-others = record {
+  loop-it = λ now. now.modes ++ specs.others now.id.now now.it-iterator ≡ specs.others now.id.now now.args.active.now;
+}
+
+-- The runs still to play, on the history and active runs as they are now, give the answer of the whole batch.
+abbrev pub admission-admit {𝓁} : admission-admit-given {𝓁, _}
+admission-admit = record {
+  loop-entry = λ now.
+      (specs.admit now.case.now now.known.now now.at now.entry-iterator now.times now.runs now.active
+          ≡ specs.admit now.case.now now.known.now 0 now.args.entries now.args.times now.args.runs now.args.active)
+      × (now.at + length now.entry-iterator ≤ length now.args.entries);
+}
+
+abbrev pub claim-is_held {𝓁} : claim-is_held-given {𝓁, _}
+claim-is_held = record {
+  loop-it = λ now. specs.is_held now.target.now now.it-iterator ≡ specs.is_held now.target.now now.args.runs.now;
+}
+
+abbrev pub claim-claim {𝓁} : claim-claim-given {𝓁, _}
+claim-claim = record {
+  loop-it = λ now.
+      (specs.first_open now.target.now now.at now.it-iterator ≡ specs.claim now.target.now now.args.runs.now)
+      × (now.at + length now.it-iterator ≤ length now.args.runs.now);
+}
+
+abbrev pub batches-first_of {𝓁} : batches-first_of-given {𝓁, _}
+batches-first_of = record {
+  loop-other = λ now.
+      (now.at + specs.first_of now.it.now now.other-iterator ≡ specs.first_of now.it.now now.args.all.now)
+      × (now.at + length now.other-iterator ≤ length now.args.all.now);
+}
+
+abbrev pub batches-are_archivable {𝓁} : batches-are_archivable-given {𝓁, _}
+batches-are_archivable = record {
+  loop-it = λ now. specs.are_archivable now.it-iterator ≡ specs.are_archivable now.args.chosen.now;
+}

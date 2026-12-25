@@ -1,0 +1,42 @@
+-- Which tab, zone and group show a run.
+
+from Rattle.tp2_history.specs.Words use BROWSER, CHAT, EVAL, EVALUATIONS, ON
+from Rattle.tp2_history.types use place-Link, place-Place, place-Switch
+from Rattle.tp2_model.specs use is_eval, same
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, cond, eqb, false, length, not, true, ℕ, ◌&&◌, ◌||◌
+
+abbrev pub is : Option (List ℕ) → (wanted : List ℕ) → Bool
+is None _ = false
+is (Some text) wanted = same text wanted
+
+abbrev pub is_on : place-Switch → Bool
+is_on it = it.is_true || is it.text ON
+
+abbrev pub allows : (filter : Option (List ℕ)) → (value : List ℕ) → Bool
+allows None _ = true
+allows (Some filter) value = eqb (length filter) 0 || same filter value
+
+abbrev pub is_eval_link : (kind zone : Option (List ℕ)) → Bool
+is_eval_link kind zone = is kind EVAL || (not (is kind BROWSER) && (is zone CHAT || is zone EVALUATIONS))
+
+abbrev pub is_eval_page : (case kind zone : Option (List ℕ)) → Bool
+is_eval_page None kind zone = is_eval_link kind zone
+is_eval_page (Some case) kind zone = cond (eqb (length case) 0) (is_eval_link kind zone) (is_eval case)
+
+abbrev pub is_in_zone : (evals : Bool) → (filter : Option (List ℕ)) → (zone : List ℕ) → Bool
+is_in_zone evals filter zone = allows filter zone || (evals && is filter EVALUATIONS && same zone CHAT)
+
+abbrev pub both : Bool → Bool → Bool
+both true right = right
+both false right = not right
+
+abbrev pub is_shown : place-Place → (evals : Bool) → place-Link → Bool
+is_shown it evals link =
+    both (is_eval it.path) evals && allows link.case it.path && is_in_zone evals link.zone it.zone && allows link.group it.group
+
+abbrev pub is_here : (evals : Option Bool) → (is_eval : Bool) → Bool
+is_here None _ = true
+is_here (Some evals) is_eval = both is_eval evals
+
+abbrev pub is_counted : (path : List ℕ) → (is_archived : Bool) → (evals : Option Bool) → (wants_archive : Bool) → Bool
+is_counted path is_archived evals wants_archive = is_here evals (is_eval path) && both is_archived wants_archive

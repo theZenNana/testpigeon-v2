@@ -57,7 +57,7 @@ fn flaw_code(flaw: Option<Flaw>) -> u8
 }
 
 /// Codul refuzului și etapa pe care o numește.
-fn refusal_code(refusal: Option<Refusal>) -> (u8, u8)
+pub fn refusal_code(refusal: Option<Refusal>) -> (u8, u8)
     ensures { result ≡ specs.refusal_code refusal }
 {
     match refusal {

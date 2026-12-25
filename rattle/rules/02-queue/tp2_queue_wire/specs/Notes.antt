@@ -1,0 +1,77 @@
+-- The answer of each operation of choices, notes and reviews. The code 0 means that nothing is wrong.
+
+from Rattle.tp2_model.specs use is_uuid
+from Rattle.tp2_notes.specs use accepts, check_choices, check_correction, check_note, check_opinion, is_due, retries
+from Rattle.tp2_notes.types use
+    BadModel, BadReviewers, Hash, NoRun, NotBrowserCases, NotEnded, Path, Second, Status, Trace, choices-Refusal,
+    notes-CorrectionFlaw, notes-NoteFlaw, notes-OpinionFlaw, requests-Chosen
+from Rattle.tp2_qualify_wire.specs use review
+from Rattle.tp2_queue_wire.specs.Read use choices, chosen, correction, note, opinion
+from Rattle.tp2_wire.specs use enc_bool, list, then, word
+from RattleGenerated.Prelude use List, None, Option, Some, [], ℕ, ◌++◌, ◌∷◌
+
+abbrev pub choices_code : Option choices-Refusal → ℕ
+choices_code None = 0
+choices_code (Some NotBrowserCases) = 1
+choices_code (Some BadModel) = 2
+choices_code (Some BadReviewers) = 3
+
+abbrev pub about_choices : List ℕ → Option (List ℕ × List ℕ)
+about_choices bytes =
+    then (choices bytes) λ asked.
+      then (list word asked.1) λ known. Some ([ choices_code (check_choices asked.0 known.0) ], known.1)
+
+abbrev pub note_code : Option notes-NoteFlaw → ℕ
+note_code None = 0
+note_code (Some notes-NoteFlaw.Body) = 1
+note_code (Some notes-NoteFlaw.Author) = 2
+note_code (Some Second) = 3
+note_code (Some NoRun) = 4
+note_code (Some NotEnded) = 5
+
+abbrev pub about_note : List ℕ → Option (List ℕ × List ℕ)
+about_note bytes = then (note bytes) λ it. Some ([ note_code (check_note it.0) ], it.1)
+
+abbrev pub due_models_bytes : requests-Chosen → (models : List (List ℕ)) → List ℕ
+due_models_bytes _ [] = []
+due_models_bytes it (model ∷ rest) = enc_bool (is_due model it.reviews) ++ due_models_bytes it rest
+
+abbrev pub due_bytes : (models : List (List ℕ)) → List requests-Chosen → List ℕ
+due_bytes _ [] = []
+due_bytes models (it ∷ rest) = due_models_bytes it models ++ due_bytes models rest
+
+abbrev pub about_request : List ℕ → Option (List ℕ × List ℕ)
+about_request bytes =
+    then (list word bytes) λ known.
+      then (list word known.1) λ models.
+        then (list chosen models.1) λ runs.
+          Some (enc_bool (accepts runs.0 models.0 known.0) ++ due_bytes models.0 runs.0, runs.1)
+
+abbrev pub opinion_code : Option notes-OpinionFlaw → ℕ
+opinion_code None = 0
+opinion_code (Some Status) = 1
+opinion_code (Some notes-OpinionFlaw.Body) = 2
+opinion_code (Some Trace) = 3
+
+abbrev pub about_opinion : List ℕ → Option (List ℕ × List ℕ)
+about_opinion bytes = then (opinion bytes) λ it. Some ([ opinion_code (check_opinion it.0) ], it.1)
+
+abbrev pub about_retry : List ℕ → Option (List ℕ × List ℕ)
+about_retry bytes =
+    then (review bytes) λ it.
+      then (list review it.1) λ all.
+        then (word all.1) λ status.
+          then (list word status.1) λ required. Some (enc_bool (retries it.0 all.0 status.0 required.0), required.1)
+
+abbrev pub correction_code : Option notes-CorrectionFlaw → ℕ
+correction_code None = 0
+correction_code (Some Path) = 1
+correction_code (Some Hash) = 2
+correction_code (Some notes-CorrectionFlaw.Author) = 3
+correction_code (Some notes-CorrectionFlaw.Body) = 4
+
+abbrev pub about_correction : List ℕ → Option (List ℕ × List ℕ)
+about_correction bytes = then (correction bytes) λ it. Some ([ correction_code (check_correction it.0) ], it.1)
+
+abbrev pub about_trace : List ℕ → Option (List ℕ × List ℕ)
+about_trace bytes = then (word bytes) λ trace. Some (enc_bool (is_uuid trace.0), trace.1)

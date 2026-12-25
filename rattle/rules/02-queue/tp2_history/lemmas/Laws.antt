@@ -1,0 +1,47 @@
+-- What the history guarantees, beyond each function on its own.
+
+from Prim.Native.Nat use ◌≤◌
+from Rattle.tp2_history.specs.Lots use given_by
+from Rattle.tp2_history.specs.Page use count, page, window, window_from
+from Rattle.tp2_history.specs.Place use is_counted
+from Rattle.tp2_history.specs.Slow use is_slow
+from Rattle.tp2_history.types use Listed, page-Counter, page-Fact
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], false, length, true, ℕ, ℤ, ◌++◌, ◌+◌, ◌-◌, ◌∷◌, ◌≡◌, ◌||◌
+from std.Path use refl
+
+-- An evaluation is never too slow.
+pub evaluation_is_never_slow : (duration : Option ℤ) (is_running : Bool) (started : Option ℤ) (now : ℤ)
+    → is_slow true duration is_running started now ≡ false
+evaluation_is_never_slow _ _ _ _ = refl
+
+-- Every run is on one of the two tabs.
+pub tabs_share_all_runs : (path : List ℕ) (is_archived wants_archive : Bool)
+    → (is_counted path is_archived (Some true) wants_archive || is_counted path is_archived (Some false) wants_archive)
+        ≡ is_counted path is_archived None wants_archive
+tabs_share_all_runs path is_archived wants_archive = grind
+
+window_from_fits : (skip left : ℕ) (facts : List page-Fact) → length (window_from skip left facts) ≤ left
+window_from_fits skip left [] = grind
+window_from_fits skip left (it ∷ rest) =
+    grind (window_from_fits 0 0 rest, window_from_fits 0 (left - 1) rest, window_from_fits (skip - 1) left rest,
+      window_from_fits skip left rest)
+
+-- A page never lists more than 50 runs.
+pub page_lists_at_most_50 : (facts : List page-Fact) (page : ℕ) → length (window facts page) ≤ 50
+page_lists_at_most_50 facts page = grind (window_from_fits _ 50 facts)
+
+-- A history counted in lots has the counters of the whole one.
+pub lots_count_as_one : (counter : page-Counter) (first rest : List page-Fact)
+    → count counter (first ++ rest) ≡ count counter first + count counter rest
+lots_count_as_one counter [] rest = grind
+lots_count_as_one counter (it ∷ first) rest = grind (lots_count_as_one counter first rest)
+
+-- One step of `parts_from`: the part of the first lot, then the parts of the others, list what the whole history would.
+pub lots_list_as_one : (skip left : ℕ) (first rest : List page-Fact)
+    → window_from skip left (first ++ rest)
+        ≡ window_from skip (given_by skip left (count Listed first)) first
+            ++ window_from (skip - count Listed first) (left - given_by skip left (count Listed first)) rest
+lots_list_as_one skip left [] rest = grind
+lots_list_as_one skip left (it ∷ first) rest =
+    grind (lots_list_as_one 0 0 first rest, lots_list_as_one 0 (left - 1) first rest, lots_list_as_one (skip - 1) left first rest,
+      lots_list_as_one skip left first rest)

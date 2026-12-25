@@ -1,0 +1,15 @@
+-- What notes and reviews guarantee, beyond each function on its own.
+
+from Rattle.tp2_model.types use review-Review
+from Rattle.tp2_notes.specs.Requests use accepts, has_other, retries
+from RattleGenerated.Prelude use List, [], false, true, ℕ, ◌≡◌
+from std.Path use refl
+
+-- With another review by the same model, first or second, an error is never retried. So a reviewer is asked twice at most.
+pub second_error_stays : (it : review-Review) (reviews : List review-Review) (run : List ℕ) (required : List (List ℕ))
+    → has_other it reviews ≡ true → retries it reviews run required ≡ false
+second_error_stays it reviews run required other = grind
+
+-- A request that names no run adds nothing.
+pub empty_request_is_refused : (models known : List (List ℕ)) → accepts [] models known ≡ false
+empty_request_is_refused _ _ = refl

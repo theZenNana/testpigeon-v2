@@ -1,0 +1,26 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! What enters the queue, which target takes it, how a run ends and what follows it.
+
+pub mod admission;
+pub mod batches;
+pub mod claim;
+pub mod ending;
+pub mod lists;
+pub mod recording;
+pub mod schedule;
+pub mod status;
+mod tests;
+
+const PASSED: [u8; 6] = *b"passed";
+const FAILED: [u8; 6] = *b"failed";
+const ERROR: [u8; 5] = *b"error";
+const INTERRUPTED: [u8; 11] = *b"interrupted";
+const CONFIRMED: [u8; 9] = *b"confirmed";
+const DISPUTED: [u8; 8] = *b"disputed";
+const UNCLEAR: [u8; 7] = *b"unclear";
+const PLAYWRIGHT: [u8; 10] = *b"playwright";
+const FULL: [u8; 4] = *b"full";
+/// The target of the cases that run on this machine.
+const LOCAL: [u8; 12] = *b"portal-local";

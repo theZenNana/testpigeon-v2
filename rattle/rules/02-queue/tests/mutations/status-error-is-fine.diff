@@ -1,0 +1,13 @@
+# expect: status-is_failure.*has goals
+# An errored run needs its reviewers too. The mutation forgets it.
+--- a/rules/02-queue/tp2_queue/src/status.rt
++++ b/rules/02-queue/tp2_queue/src/status.rt
+@@ -54,7 +54,7 @@
+ pub fn is_failure(status: &[u8]) -> bool
+     ensures { result ≡ specs.is_failure status.now }
+ {
+-    matches!(phase(status), Phase::Failed | Phase::Error)
++    matches!(phase(status), Phase::Failed)
+ }
+ 
+ /// A review answered when it confirms, disputes or cannot tell. An error is an ending, not an answer.

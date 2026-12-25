@@ -1,0 +1,27 @@
+//! Membership in a list of names.
+
+use tp2_model::names::same;
+
+/// The text is one of the list.
+pub fn has(text: &[u8], list: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.has text.now list.now }
+{
+    for it in list {
+        if same(it, text) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Every reviewer is one this machine can ask.
+pub fn are_known(reviewers: &[Vec<u8>], known: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.are_known known.now reviewers.now }
+{
+    for it in reviewers {
+        if !has(it, known) {
+            return false;
+        }
+    }
+    true
+}

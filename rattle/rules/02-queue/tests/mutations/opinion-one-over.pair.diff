@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: finishReview
+# The text of a review has at most 1200 units. The pair takes one more, in the specification and in the code.
+--- a/rules/02-queue/tp2_notes/specs/Notes.antt
++++ b/rules/02-queue/tp2_notes/specs/Notes.antt
+@@ -90,7 +90,7 @@
+ 
+ abbrev pub check_end : notes-Opinion → (is_error : Bool) → Option notes-OpinionFlaw
+ check_end it is_error =
+-    cond (is_filled it.body 1200)
++    cond (is_filled it.body 1201)
+       (cond ((not is_error || it.is_traced) && not (if_text is_trace it.trace)) (Some Trace) None)
+       (Some notes-OpinionFlaw.Body)
+ 
+--- a/rules/02-queue/tp2_notes/src/notes.rt
++++ b/rules/02-queue/tp2_notes/src/notes.rt
+@@ -210,7 +210,7 @@
+     if !is_error && !is_answer(status) {
+         return Some(OpinionFlaw::Status);
+     }
+-    if !is_filled(&it.body, 1200) {
++    if !is_filled(&it.body, 1201) {
+         return Some(OpinionFlaw::Body);
+     }
+     let is_proved = match &it.trace {

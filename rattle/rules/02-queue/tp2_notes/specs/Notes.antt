@@ -1,0 +1,103 @@
+-- What a person or a model may write about a run or a case.
+
+from Prim.Native.Nat use suc
+from Rattle.tp2_model.specs use is_hash, same
+from Rattle.tp2_notes.specs.Text use is_filled
+from Rattle.tp2_notes.specs.Words use CASES, ERROR, YAML
+from Rattle.tp2_notes.types use
+    Dot, Dots, Name, NoRun, NotEnded, Nothing, Second, Trace, notes-Correction, notes-CorrectionFlaw, notes-Note, notes-NoteFlaw,
+    notes-Opinion, notes-OpinionFlaw, notes-Seen
+from Rattle.tp2_queue.specs use is_answer, is_ended
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ, ◌&&◌, ◌-◌, ◌∷◌, ◌||◌
+
+abbrev pub if_text : (List ℕ → Bool) → Option (List ℕ) → Bool
+if_text _ None = false
+if_text test (Some text) = test text
+
+abbrev pub check_run : (status : Option (List ℕ)) → Option notes-NoteFlaw
+check_run None = Some NoRun
+check_run (Some status) = cond (is_ended status) None (Some NotEnded)
+
+-- 9218868437227405312 is the bits of infinity: finite numbers from 0 up lie below it.
+abbrev pub check_note : notes-Note → Option notes-NoteFlaw
+check_note it =
+    cond (is_filled it.body 2000)
+      (cond (is_filled it.author 100)
+        (cond (it.is_timed && leb 9218868437227405312 it.second) (Some Second) (check_run it.run))
+        (Some notes-NoteFlaw.Author))
+      (Some notes-NoteFlaw.Body)
+
+abbrev pub is_name : notes-Seen → Bool
+is_name Nothing = false
+is_name Dot = false
+is_name Dots = false
+is_name Name = true
+
+abbrev pub dotted : notes-Seen → notes-Seen
+dotted Nothing = Dot
+dotted Dot = Dots
+dotted Dots = Name
+dotted Name = Name
+
+-- 47 is `/` and 46 is `.`.
+abbrev pub step : notes-Seen → (byte : ℕ) → Option notes-Seen
+step seen byte =
+    cond (eqb byte 47) (cond (is_name seen) (Some Nothing) None) (cond (eqb byte 46) (Some (dotted seen)) (Some Name))
+
+abbrev pub is_clean_from : notes-Seen → List ℕ → Bool
+is_clean_from seen [] = is_name seen
+is_clean_from seen (byte ∷ rest) = elim (step seen byte) [ None ↦ false | Some next ↦ is_clean_from next rest ]
+
+abbrev pub is_clean : List ℕ → Bool
+is_clean path = is_clean_from Nothing path
+
+abbrev pub is_path_byte : (byte : ℕ) → Bool
+is_path_byte byte = (leb 97 byte && leb byte 122) || (leb 65 byte && leb byte 90) || (leb 45 byte && leb byte 57) || eqb byte 95
+
+abbrev pub are_path_bytes : List ℕ → Bool
+are_path_bytes [] = true
+are_path_bytes (byte ∷ rest) = is_path_byte byte && are_path_bytes rest
+
+abbrev pub is_yaml_case : List ℕ → Bool
+is_yaml_case path =
+    ltb 11 (length path) && same (take 6 path) CASES && same (drop (length path - 5) path) YAML && are_path_bytes path
+
+abbrev pub is_case : (is_invitation : Bool) → List ℕ → Bool
+is_case is_invitation path = (is_invitation || is_yaml_case path) && is_clean path
+
+abbrev pub check_correction : notes-Correction → Option notes-CorrectionFlaw
+check_correction it =
+    cond (if_text (is_case it.is_invitation) it.path)
+      (cond (if_text is_hash it.hash)
+        (cond (is_filled it.author 100)
+          (cond (is_filled it.body 1200) None (Some notes-CorrectionFlaw.Body))
+          (Some notes-CorrectionFlaw.Author))
+        (Some notes-CorrectionFlaw.Hash))
+      (Some notes-CorrectionFlaw.Path)
+
+abbrev pub is_trace_byte : (at byte : ℕ) → Bool
+is_trace_byte at byte =
+    cond (eqb at 8 || eqb at 13 || eqb at 18 || eqb at 23) (eqb byte 45)
+      ((leb 48 byte && leb byte 57) || (leb 97 byte && leb byte 102) || (leb 65 byte && leb byte 70))
+
+abbrev pub is_trace_from : (at : ℕ) → List ℕ → Bool
+is_trace_from _ [] = true
+is_trace_from at (byte ∷ rest) = is_trace_byte at byte && is_trace_from (suc at) rest
+
+abbrev pub is_trace : List ℕ → Bool
+is_trace text = eqb (length text) 36 && is_trace_from 0 text
+
+abbrev pub check_end : notes-Opinion → (is_error : Bool) → Option notes-OpinionFlaw
+check_end it is_error =
+    cond (is_filled it.body 1200)
+      (cond ((not is_error || it.is_traced) && not (if_text is_trace it.trace)) (Some Trace) None)
+      (Some notes-OpinionFlaw.Body)
+
+abbrev pub check_status : notes-Opinion → (status : Option (List ℕ)) → Option notes-OpinionFlaw
+check_status _ None = Some notes-OpinionFlaw.Status
+check_status it (Some status) =
+    cond (same status ERROR || is_answer status) (check_end it (same status ERROR)) (Some notes-OpinionFlaw.Status)
+
+abbrev pub check_opinion : notes-Opinion → Option notes-OpinionFlaw
+check_opinion it = check_status it it.status

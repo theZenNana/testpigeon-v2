@@ -1,0 +1,83 @@
+//! What the store keeps when a runner reports the end of a run, and what follows.
+
+use crate::FULL;
+use crate::status::{Phase, is_ended, is_failure, phase};
+use tp2_model::names::is_eval;
+use tp2_model::proof::names_it;
+
+/// What the runner says.
+#[derive(Drop)]
+pub struct Report {
+    pub status: Vec<u8>,
+    pub is_blocked: bool,
+}
+
+/// The run as the store has it.
+#[derive(Drop)]
+pub struct Stored {
+    pub path: Vec<u8>,
+    pub status: Vec<u8>,
+    pub is_recording: bool,
+    pub is_cancelled: bool,
+    pub mode: Option<Vec<u8>>,
+    /// It froze its reviewers when it entered the queue. Runs older than that rule did not.
+    pub has_reviewers: bool,
+}
+
+#[derive(Clone, Copy)]
+pub enum Reviewers {
+    Nobody,
+    Frozen,
+    /// The global ones saved now.
+    Global,
+}
+
+#[derive(Clone, Copy)]
+pub struct Saved {
+    /// Take the version from the report: a recording learns it only when it writes the YAML.
+    pub takes_hash: bool,
+    /// Say that a person cancelled it.
+    pub is_cancelled: bool,
+    pub reviewers: Reviewers,
+    /// A full run goes on with its next stage.
+    pub continues: bool,
+}
+
+#[derive(Clone, Copy)]
+pub enum Ending {
+    /// The report does not end the run.
+    Refused,
+    /// The run is gone or already has a verdict, which stays.
+    Ignored,
+    Saved(Saved),
+}
+
+/// A report counts once, for a run still running. A failure in the browser asks for its reviewers. A full run that passed,
+/// not blocked and not cancelled, goes on.
+pub fn finish(report: &Report, stored: &Option<Stored>) -> Ending
+    ensures { result ≡ specs.finish report.now stored.now }
+{
+    if !is_ended(&report.status) {
+        return Ending::Refused;
+    }
+    let Some(stored) = stored else {
+        return Ending::Ignored;
+    };
+    if !matches!(phase(&stored.status), Phase::Running) {
+        return Ending::Ignored;
+    }
+    let reviewers = if !is_failure(&report.status) || is_eval(&stored.path) {
+        Reviewers::Nobody
+    } else if stored.has_reviewers {
+        Reviewers::Frozen
+    } else {
+        Reviewers::Global
+    };
+    let has_passed = matches!(phase(&report.status), Phase::Passed);
+    Ending::Saved(Saved {
+        takes_hash: stored.is_recording,
+        is_cancelled: stored.is_cancelled && matches!(phase(&report.status), Phase::Interrupted),
+        reviewers,
+        continues: names_it(&stored.mode, &FULL) && has_passed && !report.is_blocked && !stored.is_cancelled,
+    })
+}

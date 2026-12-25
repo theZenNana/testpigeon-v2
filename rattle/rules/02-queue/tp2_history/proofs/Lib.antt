@@ -1,0 +1,9 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.tp2_history.specs.Lemmas.Laws use
+    evaluation_is_never_slow, lots_count_as_one, lots_list_as_one, page_lists_at_most_50, tabs_share_all_runs
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)

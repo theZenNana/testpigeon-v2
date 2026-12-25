@@ -1,0 +1,13 @@
+# expect: answer-is_op.*has goals
+# 36 is the last operation. The mutation lets in one that does not exist.
+--- a/rules/02-queue/tp2_queue_wire/src/answer.rt
++++ b/rules/02-queue/tp2_queue_wire/src/answer.rt
+@@ -13,7 +13,7 @@
+ pub fn is_op(op: u8) -> bool
+     ensures { result ≡ specs.is_op op }
+ {
+-    op >= 13 && op <= 36
++    op >= 13 && op <= 37
+ }
+ 
+ /// The answer to a record, and the bytes after it.

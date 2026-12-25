@@ -1,0 +1,12 @@
+# expect: ending-finish.*has goals
+# A cancelled full run stops. The mutation starts its next stage.
+--- a/rules/02-queue/tp2_queue/src/ending.rt
++++ b/rules/02-queue/tp2_queue/src/ending.rt
+@@ -78,6 +78,6 @@
+         takes_hash: stored.is_recording,
+         is_cancelled: stored.is_cancelled && matches!(phase(&report.status), Phase::Interrupted),
+         reviewers,
+-        continues: names_it(&stored.mode, &FULL) && has_passed && !report.is_blocked && !stored.is_cancelled,
++        continues: names_it(&stored.mode, &FULL) && has_passed && !report.is_blocked,
+     })
+ }

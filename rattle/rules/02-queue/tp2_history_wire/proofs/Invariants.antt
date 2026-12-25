@@ -1,0 +1,51 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ◌++◌, ◌≡◌
+from Rattle.tp2_history_wire.crate.given use
+    history-put_parts-given, history-put_places-given, history-put_shown-given, read-numbers-given, read-places-given, read-rows-given
+use Rattle.tp2_history_wire.specs as specs
+use Rattle.tp2_wire.specs as wire
+
+-- What is left to read gives the same answer as the whole list.
+abbrev pub read-places {𝓁} : read-places-given {𝓁, _}
+read-places = record {
+  loop-left = λ now. wire.items specs.place now.left now.rest.now now.done ≡ wire.list specs.place now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub read-rows {𝓁} : read-rows-given {𝓁, _}
+read-rows = record {
+  loop-left = λ now. wire.items specs.row now.left now.rest.now now.done ≡ wire.list specs.row now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub read-numbers {𝓁} : read-numbers-given {𝓁, _}
+read-numbers = record {
+  loop-left = λ now. wire.items wire.get_u64 now.left now.rest.now now.done ≡ wire.list wire.get_u64 now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}
+
+-- What is written, followed by what is left to write, is the whole answer.
+abbrev pub history-put_parts {𝓁} : history-put_parts-given {𝓁, _}
+history-put_parts = record {
+  loop-it = λ now.
+      (now.out.old ++ specs.parts_bytes now.it-iterator ≡ now.args.out.old ++ specs.parts_bytes now.args.parts.now)
+      × (now.out.new ≡ now.args.out.new);
+}
+
+abbrev pub history-put_shown {𝓁} : history-put_shown-given {𝓁, _}
+history-put_shown = record {
+  loop-it = λ now.
+      (now.out.old ++ specs.shown_bytes now.evals now.link.now now.it-iterator
+          ≡ now.args.out.old ++ specs.shown_bytes now.evals now.link.now now.args.places.now)
+      × (now.out.new ≡ now.args.out.new);
+}
+
+abbrev pub history-put_places {𝓁} : history-put_places-given {𝓁, _}
+history-put_places = record {
+  loop-at = λ now.
+      (now.out.old ++ specs.places_bytes now.at-iterator
+          ≡ now.args.out.old ++ specs.places_bytes now.args.places.now)
+      × (now.out.new ≡ now.args.out.new);
+}

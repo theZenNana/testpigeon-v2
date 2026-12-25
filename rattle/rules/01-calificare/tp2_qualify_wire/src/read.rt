@@ -61,7 +61,7 @@ pub fn offers<'a>(bytes: &'a [u8]) -> Option<(Vec<Offered>, &'a [u8])>
     Some((done, rest))
 }
 
-fn review<'a>(bytes: &'a [u8]) -> Option<(Review, &'a [u8])>
+pub fn review<'a>(bytes: &'a [u8]) -> Option<(Review, &'a [u8])>
     ensures { wire.val result ≡ specs.review bytes.now }
 {
     let (id, rest) = get_u64(bytes)?;
@@ -136,7 +136,7 @@ pub fn case<'a>(bytes: &'a [u8]) -> Option<(Case, &'a [u8])>
     Some((Case { version, playwright }, rest))
 }
 
-fn run<'a>(bytes: &'a [u8]) -> Option<(Run, &'a [u8])>
+pub fn run<'a>(bytes: &'a [u8]) -> Option<(Run, &'a [u8])>
     ensures { wire.val result ≡ specs.run bytes.now }
 {
     let (path, rest) = word(bytes)?;

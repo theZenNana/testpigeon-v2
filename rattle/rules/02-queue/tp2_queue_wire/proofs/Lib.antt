@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.tp2_queue_wire.crate.needs use answer-answer-returns-goal
+from Rattle.tp2_queue_wire.specs.Answer use answer
+from Rattle.tp2_queue_wire.specs.Lemmas.Laws use
+    first_op_is_known, last_op_is_known, op_after_last_is_unknown, op_before_first_is_not_ours
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+-- Each branch asks for exactly its operation.
+pub answer-answer-returns {𝓁} : answer-answer-returns-goal {𝓁}
+unfolding answer
+answer-answer-returns known = grind_qf

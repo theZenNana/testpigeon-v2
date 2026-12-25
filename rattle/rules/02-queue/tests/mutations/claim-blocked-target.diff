@@ -1,0 +1,13 @@
+# expect: claim-is_held.*has goals
+# A blocked run keeps its target. The mutation gives the target away.
+--- a/rules/02-queue/tp2_queue/src/claim.rt
++++ b/rules/02-queue/tp2_queue/src/claim.rt
+@@ -18,7 +18,7 @@
+     ensures { result ≡ specs.is_held target.now runs.now }
+ {
+     for it in runs {
+-        if names_it(&it.target, target) && (it.is_blocked || matches!(phase(&it.status), Phase::Running)) {
++        if names_it(&it.target, target) && matches!(phase(&it.status), Phase::Running) {
+             return true;
+         }
+     }

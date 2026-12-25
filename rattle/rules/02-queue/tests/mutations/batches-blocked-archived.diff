@@ -1,0 +1,13 @@
+# expect: batches-is_archivable.*has goals
+# A blocked run stays in the current history. The mutation archives it.
+--- a/rules/02-queue/tp2_queue/src/batches.rt
++++ b/rules/02-queue/tp2_queue/src/batches.rt
+@@ -78,7 +78,7 @@
+ pub fn is_archivable(it: &Shelved) -> bool
+     ensures { result ≡ specs.is_archivable it.now }
+ {
+-    is_finished(&it.status) && !it.is_blocked && !it.is_archived
++    is_finished(&it.status) && !it.is_archived
+ }
+ 
+ /// Chosen runs are archived all together. One that is missing or not archivable keeps every other in place.

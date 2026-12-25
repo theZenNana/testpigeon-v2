@@ -1,0 +1,39 @@
+-- Which reviews a person may ask for, and the one retry of a mandatory reviewer.
+
+from Rattle.tp2_model.specs use is_eval, newest, same
+from Rattle.tp2_model.types use Confirmed, Failed, Open, Other, review-Newest, review-Review
+from Rattle.tp2_notes.specs.Words use ERROR
+from Rattle.tp2_notes.types use requests-Chosen
+from Rattle.tp2_queue.specs use are_known, has, is_failure, is_finished
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], eqb, false, leb, length, not, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub is_reviewable : (status path : List ℕ) → Bool
+is_reviewable status path = is_finished status && not (is_eval path)
+
+abbrev pub is_ready : (status : Option (List ℕ)) → (path : List ℕ) → Bool
+is_ready None _ = false
+is_ready (Some status) path = is_reviewable status path
+
+abbrev pub are_reviewable : List requests-Chosen → Bool
+are_reviewable [] = true
+are_reviewable (it ∷ rest) = is_ready it.status it.path && are_reviewable rest
+
+abbrev pub accepts : List requests-Chosen → (models known : List (List ℕ)) → Bool
+accepts runs models known =
+    leb 1 (length runs) && leb (length runs) 50 && are_known known models && are_reviewable runs
+
+abbrev pub is_error : Option review-Newest → Bool
+is_error None = true
+is_error (Some it) = elim it.answer [ Open ↦ false | Confirmed ↦ false | Other ↦ false | Failed ↦ true ]
+
+abbrev pub is_due : (model : List ℕ) → List review-Review → Bool
+is_due model reviews = is_error (newest model reviews)
+
+abbrev pub has_other : review-Review → List review-Review → Bool
+has_other _ [] = false
+has_other it (other ∷ rest) = (not (eqb other.id it.id) && same other.model it.model) || has_other it rest
+
+abbrev pub retries : review-Review → List review-Review → (run : List ℕ) → (required : List (List ℕ)) → Bool
+retries it reviews run required =
+    same it.status ERROR && is_failure run && has it.model required && not (has_other it reviews)

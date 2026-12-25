@@ -1,0 +1,224 @@
+//! Which runs of one batch enter the queue. The batch is played in order on a copy of the case's history and active runs, so a
+//! run also meets the ones that the same batch queued before it. The caller queues all of them or none.
+
+use crate::lists::are_known;
+use crate::status::{Phase, phase};
+use crate::{LOCAL, PLAYWRIGHT};
+use tp2_model::names::{is_eval, is_hash, same};
+use tp2_model::proof::names_it;
+use tp2_qualify::launch::{Refusal, Request, check_stage, conflicts, other_than_saved};
+use tp2_qualify::stages::Run;
+
+/// A case and the choices saved for it. The console says which paths are invitations.
+#[derive(Drop)]
+pub struct Case {
+    pub path: Vec<u8>,
+    pub is_invitation: bool,
+    pub own_model: Option<Vec<u8>>,
+    pub global_model: Option<Vec<u8>>,
+    pub own_reviewers: Option<Vec<Vec<u8>>>,
+    pub global_reviewers: Vec<Vec<u8>>,
+}
+
+/// A queued or running run of the case. A run without a mode has an empty one.
+#[derive(Drop)]
+pub struct Active {
+    pub id: Vec<u8>,
+    pub mode: Vec<u8>,
+}
+
+/// A run of the batch.
+#[derive(Drop)]
+pub struct Entry {
+    pub id: Vec<u8>,
+    pub queued_at: Vec<u8>,
+    pub status: Vec<u8>,
+    pub is_continuation: bool,
+    /// The id is already in the store or earlier in the batch: the first copy stays and this one adds nothing.
+    pub is_stored: bool,
+    pub target: Option<Vec<u8>>,
+    pub request: Request,
+    /// The row this run would have in the history.
+    pub run: Run,
+}
+
+/// Why a run does not enter the queue.
+#[derive(Clone, Copy)]
+pub enum Reason {
+    NotQueued,
+    Continuation,
+    LostReviewer,
+    BadInvitation,
+    Stage(Refusal),
+    OtherModel,
+    Busy,
+}
+
+/// Who reviews a failure of a new run: nobody for an evaluation, an explicit empty list for an invitation, else the case's
+/// own reviewers, and the global ones when it has none of its own.
+pub fn reviewers<'a>(case: &'a Case) -> Option<&'a [Vec<u8>]>
+    ensures { specs.seen result ≡ specs.reviewers case.now }
+{
+    if is_eval(&case.path) {
+        return None;
+    }
+    if case.is_invitation {
+        return Some(&[]);
+    }
+    match &case.own_reviewers {
+        Some(own) => Some(own),
+        None => Some(&case.global_reviewers),
+    }
+}
+
+/// A saved reviewer that this machine can no longer ask refuses the run, instead of reviewing it with fewer models.
+pub fn lost_reviewer(case: &Case, known: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.lost_reviewer case.now known.now }
+{
+    match reviewers(case) {
+        Some(reviewers) => !are_known(reviewers, known),
+        None => false,
+    }
+}
+
+/// `left` comes later than `right`, byte by byte. ISO dates order this way.
+fn is_later(left: &[u8], right: &[u8]) -> bool
+    ensures { result ≡ specs.is_later left.now right.now }
+{
+    let mut left = left;
+    let mut right = right;
+    while let [ours, more @ ..] = left {
+        let [theirs, others @ ..] = right else {
+            return true;
+        };
+        if *ours != *theirs {
+            return *ours > *theirs;
+        }
+        left = more;
+        right = others;
+    }
+    false
+}
+
+/// Where a run queued at this time goes in a history with the newest first: before those of the same time.
+fn place(queued_at: &[u8], times: &[Vec<u8>]) -> usize
+    ensures value { result ≡ specs.place queued_at.now times.now }
+    ensures bound { result ≤ length times.now }
+{
+    let mut at = 0;
+    for time in times {
+        if !is_later(time, queued_at) {
+            return at;
+        }
+        at += 1;
+    }
+    at
+}
+
+/// The modes of the active runs, without the run's own.
+fn others(id: &[u8], active: &[Active]) -> Vec<Vec<u8>>
+    ensures { result ≡ specs.others id.now active.now }
+{
+    let mut modes = Vec::new();
+    for it in active {
+        if !same(&it.id, id) {
+            let mut mode = Vec::new();
+            mode.extend_from_slice(&it.mode);
+            modes.push(mode);
+        }
+    }
+    modes
+}
+
+/// A local invitation is one fixed replay: on the local target, with the database checks and a version, and nothing else.
+fn is_invitation_run(entry: &Entry) -> bool
+    ensures { result ≡ specs.is_invitation_run entry.now }
+{
+    let run = &entry.request;
+    names_it(&entry.target, &LOCAL) && names_it(&run.engine, &PLAYWRIGHT) && run.verify_db && run.model.is_none()
+        && run.stage.is_none() && run.mode.is_none() && run.chain.is_none() && !run.recording && is_hash(&run.version.hash)
+}
+
+/// A run with a stage, an engine, a mode or a chain follows the stages of its case. Any other takes the saved model.
+fn check_model(case: &Case, entry: &Entry, runs: &[Run]) -> Option<Reason>
+    ensures { result ≡ specs.check_model case.now entry.now runs.now }
+{
+    let run = &entry.request;
+    if case.is_invitation {
+        return if is_invitation_run(entry) { None } else { Some(Reason::BadInvitation) };
+    }
+    let unsaved = None;
+    let saved = if is_eval(&case.path) {
+        &unsaved
+    } else if case.own_model.is_some() {
+        &case.own_model
+    } else {
+        &case.global_model
+    };
+    if run.stage.is_some() || run.engine.is_some() || run.mode.is_some() || run.chain.is_some() {
+        return match check_stage(run, saved, runs) {
+            Some(refusal) => Some(Reason::Stage(refusal)),
+            None => None,
+        };
+    }
+    if other_than_saved(saved, &run.model) { Some(Reason::OtherModel) } else { None }
+}
+
+/// Why this run stays out, on the history and active runs as the batch left them so far.
+fn check(case: &Case, known: &[Vec<u8>], entry: &Entry, runs: &[Run], active: &[Active]) -> Option<Reason>
+    ensures { result ≡ specs.check case.now known.now entry.now runs.now active.now }
+{
+    if !matches!(phase(&entry.status), Phase::Queued) {
+        return Some(Reason::NotQueued);
+    }
+    if entry.is_continuation {
+        return Some(Reason::Continuation);
+    }
+    if lost_reviewer(case, known) {
+        return Some(Reason::LostReviewer);
+    }
+    if let Some(reason) = check_model(case, entry, runs) {
+        return Some(reason);
+    }
+    if conflicts(&entry.request.mode, &others(&entry.id, active)) { Some(Reason::Busy) } else { None }
+}
+
+fn mode_of(request: Request) -> Vec<u8>
+    ensures { result ≡ specs.mode_of request }
+{
+    match request.mode {
+        Some(mode) => mode,
+        None => Vec::new(),
+    }
+}
+
+/// The first run of the batch that stays out, and why. Each run that enters joins the history and the active runs.
+pub fn admit(
+    case: &Case,
+    known: &[Vec<u8>],
+    entries: Vec<Entry>,
+    times: Vec<Vec<u8>>,
+    runs: Vec<Run>,
+    active: Vec<Active>,
+) -> Option<(usize, Reason)>
+    ensures { result ≡ specs.admit case.now known.now 0 entries times runs active }
+{
+    let mut times = times;
+    let mut runs = runs;
+    let mut active = active;
+    let mut at = 0;
+    for entry in entries {
+        if let Some(reason) = check(case, known, &entry, &runs, &active) {
+            return Some((at, reason));
+        }
+        let Entry { id, queued_at, status: _, is_continuation: _, is_stored, target: _, request, run } = entry;
+        if !is_stored {
+            let place = place(&queued_at, &times);
+            times.insert(place, queued_at);
+            runs.insert(if place < runs.len() { place } else { runs.len() }, run);
+            active.push(Active { id, mode: mode_of(request) });
+        }
+        at += 1;
+    }
+    None
+}

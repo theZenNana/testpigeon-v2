@@ -1,0 +1,12 @@
+//! One run on the machine code. The rules are proved, and the old answers are in the vectors of the domain.
+
+#[cfg(test)]
+use crate::text::{is_blank, is_within};
+
+#[test]
+#[partial]
+fn units_and_blanks() {
+    assert!(is_blank(b" \n") && !is_blank(b" a "));
+    // One character outside the basic plane is two units, as in the texts of the console.
+    assert!(is_within(b"\xF0\x9F\x90\xA6", 2) && !is_within(b"\xF0\x9F\x90\xA6", 1));
+}

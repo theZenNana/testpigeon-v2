@@ -1,0 +1,75 @@
+//! Which reviews a person may ask for, and the one retry of a mandatory reviewer.
+
+use crate::ERROR;
+use tp2_model::names::{is_eval, same};
+use tp2_model::review::{Answer, Newest, Review, newest};
+use tp2_queue::lists::{are_known, has};
+use tp2_queue::status::{is_failure, is_finished};
+
+/// A chosen run and the reviews it already has.
+#[derive(Drop)]
+pub struct Chosen {
+    /// Missing when the run is.
+    pub status: Option<Vec<u8>>,
+    pub path: Vec<u8>,
+    pub reviews: Vec<Review>,
+}
+
+/// A model can review a run that finished in the browser, archived or not.
+pub fn is_reviewable(status: &[u8], path: &[u8]) -> bool
+    ensures { result ≡ specs.is_reviewable status.now path.now }
+{
+    is_finished(status) && !is_eval(path)
+}
+
+fn are_reviewable(runs: &[Chosen]) -> bool
+    ensures { result ≡ specs.are_reviewable runs.now }
+{
+    for it in runs {
+        let is_ready = match &it.status {
+            Some(status) => is_reviewable(status, &it.path),
+            None => false,
+        };
+        if !is_ready {
+            return false;
+        }
+    }
+    true
+}
+
+/// A request names 1 to 50 runs, each of them reviewable, and only models this machine can ask. Otherwise it adds nothing.
+pub fn accepts(runs: &[Chosen], models: &[Vec<u8>], known: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.accepts runs.now models.now known.now }
+{
+    runs.len() >= 1 && runs.len() <= 50 && are_known(models, known) && are_reviewable(runs)
+}
+
+/// A model is asked again only after an error. A waiting, running or answered review is enough.
+pub fn is_due(model: &[u8], reviews: &[Review]) -> bool
+    ensures { result ≡ specs.is_due model.now reviews.now }
+{
+    match newest(model, reviews) {
+        Some(Newest { at: _, id: _, answer: Answer::Failed }) | None => true,
+        _ => false,
+    }
+}
+
+/// Another review by the same model stands beside this one.
+fn has_other(it: &Review, reviews: &[Review]) -> bool
+    ensures { result ≡ specs.has_other it.now reviews.now }
+{
+    for other in reviews {
+        if other.id != it.id && same(&other.model, &it.model) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The first error of a reviewer that a failed run requires is asked once more. A second error stays, and so does the error
+/// of a reviewer nobody required. `reviews`: all those of the run.
+pub fn retries(it: &Review, reviews: &[Review], run: &[u8], required: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.retries it.now reviews.now run.now required.now }
+{
+    same(&it.status, &ERROR) && is_failure(run) && has(&it.model, required) && !has_other(it, reviews)
+}

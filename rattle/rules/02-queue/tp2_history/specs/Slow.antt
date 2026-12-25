@@ -1,0 +1,16 @@
+-- When a browser test takes too long, in signed milliseconds.
+
+from Rattle.tp2_queue.specs.Schedule use since
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, false, not, ◌&&◌, ℤ
+from RattleIntegers.Integer use ltb_ℤ, pos
+
+abbrev pub time : (duration : Option ℤ) → (is_running : Bool) → (started : Option ℤ) → (now : ℤ) → Option ℤ
+time (Some duration) _ _ _ = Some duration
+time None is_running started now = cond is_running (since now started) None
+
+abbrev pub is_long : Option ℤ → Bool
+is_long None = false
+is_long (Some time) = ltb_ℤ (pos 60000) time
+
+abbrev pub is_slow : (is_eval : Bool) → (duration : Option ℤ) → (is_running : Bool) → (started : Option ℤ) → (now : ℤ) → Bool
+is_slow is_eval duration is_running started now = not is_eval && is_long (time duration is_running started now)

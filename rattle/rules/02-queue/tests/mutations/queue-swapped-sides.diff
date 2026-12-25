@@ -1,0 +1,13 @@
+# expect: queue-side_code.*has goals
+# A run already asked to stop has its own code. The mutation gives it that of a running one.
+--- a/rules/02-queue/tp2_queue_wire/src/queue.rt
++++ b/rules/02-queue/tp2_queue_wire/src/queue.rt
+@@ -183,7 +183,7 @@
+         Side::Out => 0,
+         Side::Queued => 1,
+         Side::Running => 2,
+-        Side::Stopping => 3,
++        Side::Stopping => 2,
+     }
+ }
+ 
