@@ -8,9 +8,8 @@ import { join } from 'node:path';
 import { after, before, test, type TestContext } from 'node:test';
 import { chromium, type Browser, type Page } from 'playwright';
 import { parse } from 'yaml';
-import type { AppContext } from '../packs/app/nodes/app.ts';
-import { sessionNode } from '../packs/app/nodes/session.ts';
-import { signInNode } from '../packs/app/nodes/sign-in.ts';
+import type { AppContext } from '../packs/demo/nodes/app.ts';
+import { appNodes } from '../packs/demo/nodes/app.ts';
 import { io, recordSession } from './record-session.ts';
 import type { Run } from './store.ts';
 
@@ -24,7 +23,7 @@ const PAGES: Record<string, string> = {
     `<button onclick="note.textContent = 'token: SECRET123'">Show hint</button>` +
     `<button onclick="document.querySelector('a').setAttribute('href', 'SECRET123')">Change link</button>`,
   '/sign-in': '<h1>Sign in</h1><label>Email <input></label><label>Password <input type="password"></label><p id="note"></p>',
-  // As app ProfileSettings.tsx: the new password is described by its hint.
+  // As the app's ProfileSettings.tsx: the new password is described by its hint.
   '/settings/profile': '<h1>Profile</h1><label for="current">Current password</label><input id="current" type="password" value="Old value 1">' +
     '<label for="new">New password</label><input id="new" type="password" aria-describedby="hint" value="Next value 22">' +
     '<p id="hint">At least 12 characters.</p><p id="note"></p>' +
@@ -42,7 +41,7 @@ before(async () => {
 });
 after(() => browser.close());
 
-// The app takes the token out of the address, as packs/app/nodes/session.ts openLink waits for; reuse then shows the refusal.
+// The app takes the token out of the address, as the app's pairing page does; reuse then shows the refusal.
 const openLink = async (page: Page, note = '') => {
   await page.goto('/pair#token=SECRET123');
   await page.evaluate((text) => {
@@ -60,6 +59,9 @@ const signIn = async ({ context }: { context: AppContext }) => {
   return { summary: 'A wrong password got 401' };
 };
 
+// The pack's own Node, for its input schema; later entries of the same name replace it.
+const declared = (name: string) => appNodes.find((node) => node.name === name)!;
+
 const setup = async (t: TestContext) => {
   const base = mkdtempSync(join(tmpdir(), 'record-auth-'));
   t.after(() => rmSync(base, { recursive: true, force: true }));
@@ -72,7 +74,7 @@ const setup = async (t: TestContext) => {
   io.nodes = async () => [...(await nodes()).map((node) => node.name === 'app.pairLogin' ? { ...node, execute: (async () => {
     await page.goto('/');
     return { summary: 'Signed in', data: { commit: 'abc1234' } };
-  }) as never } : node), { ...sessionNode, execute: session }, { ...signInNode, execute: signIn }] as never;
+  }) as never } : node), { ...declared('app.session'), execute: session }, { ...declared('app.signIn'), execute: signIn }] as never;
   t.after(() => {
     io.nodes = nodes;
   });

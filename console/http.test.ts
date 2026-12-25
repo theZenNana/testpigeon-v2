@@ -949,7 +949,7 @@ test('POST /runs/archive moves every finished run of both kinds out of the curre
   }
   const dashboard = await page('/');
   assert.match(dashboard, /<span>Rulări<\/span><strong>3<\/strong>/);
-  assert.match(dashboard, /<span>Evaluri App<\/span><strong>0<\/strong>/);
+  assert.match(dashboard, /<span>Evaluri<\/span><strong>0<\/strong>/);
   assert.doesNotMatch(dashboard, /href="\/runs\/pass#video"/, 'no archived run among the latest films');
   assert.match(dashboard, /<\/svg>Rulări<b class="[^"]*">3</);
   assert.match(dashboard, /<\/svg>Cu video<b class="">0</);

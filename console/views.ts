@@ -47,7 +47,7 @@ export interface View {
   screenshots?: { file: string; capturedAt?: number }[];
   // Every capture in time order, a return to an earlier image included; stepIndices point into steps.
   frames?: Frame[];
-  // Why an e2e preparation stopped: the failed dependency scenario, its operation and the App chat model.
+  // Why an e2e preparation stopped: the failed dependency scenario, its operation and the app chat model.
   flowEvidence?: FlowEvidence;
   // True on /runs?archive=1 and on an archived run's page. archiveKey names the batch POST /runs/archive moves;
   // archiveCount is that batch's size: every finished run, both kinds, whatever the filters.
@@ -374,7 +374,7 @@ ${view.url.searchParams.get('saved') === '1' && html`<p class="callout flash" ro
     <div class="callout info"><ul>
       <li>Setările din Cazuri au prioritate. Recomandăm două opinii; ON cere cel puțin un verificator.</li>
       <li>Fiecare model bifat primește un apel pentru fiecare test în browser pe care consola îl termină cu FAIL sau ERROR, rulările MCP incluse.</li>
-      <li>Nu se aplică rulărilor terminate înainte și nici evaluărilor App.</li>
+      <li>Nu se aplică rulărilor terminate înainte și nici evaluărilor.</li>
       <li>Verdictul AI se păstrează separat și nu schimbă starea rulării.</li>
       <li>Modelele vizuale primesc capturile, cu datele de test din ele. Video-ul nu se trimite.</li>
     </ul></div>
@@ -446,7 +446,7 @@ const kindTabs = (view: View, counts: Record<'browser' | 'eval', number>) => {
   const tab = (kind: 'browser' | 'eval', label: string) => html`<a class="chip" href="${filterHref(view,
     { kind: kind === 'eval' ? kind : '', zone: '', group: '', case: '', hideEvals: '', review: '' })}"${kindOf(view) === kind && html` aria-current="page"`}>${label} <b>${counts[kind]}</b></a>`;
   return html`<nav id="kinds-live" class="summary" data-live="${digest(counts)}" aria-label="Tip de test">
-  ${tab('browser', 'Teste în browser')}${tab('eval', 'Evaluri App')}
+  ${tab('browser', 'Teste în browser')}${tab('eval', 'Evaluri')}
 </nav>`;
 };
 
@@ -480,7 +480,7 @@ const archiveRuns = (view: View) => {
   <dialog id="archive-runs" aria-labelledby="archive-runs-title">
   <form method="post" action="/runs/archive">
     <h2 id="archive-runs-title">Arhivezi ${count(n, 'rulare terminată', 'rulări terminate')}?</h2>
-    <p>Intră toate rulările terminate, teste în browser și evaluări App, indiferent de filtrele alese.</p>
+    <p>Intră toate rulările terminate, teste în browser și evaluări, indiferent de filtrele alese.</p>
     <p class="muted">Video-urile, capturile și rapoartele rămân. Rulările în coadă, active sau blocate rămân în listă.</p>
     ${hidden('csrf', view.csrf)}${hidden('archiveKey', view.archiveKey)}
     <div class="dialog-actions">
@@ -819,7 +819,7 @@ const runPage = (view: View, encodedId: string): [string, Html] => {
 <section id="run-live" data-live="${digest([run, isSlow(run), shots, view.frames, view.flowEvidence, steps, films, view.cases, view.targets, view.models, view.useless?.has(run.casePath), view.archive, view.defaultModel, view.caseModels?.get(run.casePath), caseModel(view, run.casePath), tagsOf(view, run).text])}" aria-label="Rulare">
   <div class="head">
     <div><div class="crumb"><a href="${tabHref(view.archive ? '/runs?archive=1' : '/runs', isEval(run.casePath))}">${view.archive ? 'Arhivă' : 'Rulări'}</a> / <a href="${scenarioHref(run.casePath)}">Scenariu</a> / <h1>${run.title}</h1></div>
-      <p class="eyebrow">${badge(run.status)}${slowBadge(run)}${run.blocked && html`<span class="tag">blocată</span>`}${run.recording && html`<span class="tag">Creare live</span>`}${stageTag(run)}${view.archive && html`<span class="tag">Arhivată</span>`} ${runDuration(run)} · ${engineValue(run, run.actualModel ?? run.model ?? '')} · ${targetCell(run.target)} · ${isEval(run.casePath) ? 'Evaluare App' : 'Test în browser'}${dbMode(run) && ` · ${dbMode(run)}`}</p>
+      <p class="eyebrow">${badge(run.status)}${slowBadge(run)}${run.blocked && html`<span class="tag">blocată</span>`}${run.recording && html`<span class="tag">Creare live</span>`}${stageTag(run)}${view.archive && html`<span class="tag">Arhivată</span>`} ${runDuration(run)} · ${engineValue(run, run.actualModel ?? run.model ?? '')} · ${targetCell(run.target)} · ${isEval(run.casePath) ? 'Evaluare' : 'Test în browser'}${dbMode(run) && ` · ${dbMode(run)}`}</p>
       ${tagsOf(view, run)}
     </div>
     <div class="head-actions row-tools">${run.report && reportLink(run, html`<span>Raport <span class="long">Midscene</span></span>`, 'small')}${rerunActions(view, run, true)}${kase && triageButton(run.casePath, !!view.useless?.has(run.casePath))}</div>
@@ -869,7 +869,7 @@ const runPage = (view: View, encodedId: string): [string, Html] => {
     ${item('ID', run.id)}
     ${item('Caz', run.casePath)}
     ${runStage(run) && item('Etapă', runStage(run))}
-    ${view.flowEvidence?.model && item('Chat App, model selectat', view.flowEvidence.model)}
+    ${view.flowEvidence?.model && item('Chat aplicație, model selectat', view.flowEvidence.model)}
     ${item('Model Midscene cerut', run.model ?? '–')}
     ${run.actualModel && item('Model Midscene folosit', run.actualModel)}
     ${run.decision && item('Gemini Decision 2', `${run.decision.score.toFixed(3)} · ${run.decision.mode === 'viewport' ? 'pași și captură' : 'doar pași'} · ${run.decision.id}`)}
@@ -977,12 +977,12 @@ const dashboard = (view: View) => {
     <div class="kpis">
       ${kpi('/runs?status=passed', 'Pass rate', rate, html`${bar({passed: wins, failed: verdicts.length - wins})} ${wins} din ${verdicts.length} cu verdict`)}
       ${kpi('/runs', 'Rulări', runs.length, `${passed} reușite · ${failed.length} picate · ${errors} erori`)}
-      ${kpi('/runs?kind=eval', 'Evaluri App', evals.length, `${evals.filter(run => run.status === 'passed').length} reușite · ${evals.filter(run => run.status === 'failed').length} picate`)}
+      ${kpi('/runs?kind=eval', 'Evaluri', evals.length, `${evals.filter(run => run.status === 'passed').length} reușite · ${evals.filter(run => run.status === 'failed').length} picate`)}
       ${kpi('/cases', 'Cazuri', activeCases.length, `${health(view, activeCases, history).passed} au trecut ultima dată`)}
       ${kpi('/runs?video=1', '🎬 Cu video', films.length, 'Rulări cu fișier WebM')}
       ${kpi('/runs?photo=1', '📷 Cu foto', shots.length, 'Rulări cu fotografii')}
     </div>
-    <section class="panel health"><div class="panel-head"><h2>Sănătate pe categorii</h2><a href="/cases?kind=eval">Evaluri App</a></div>
+    <section class="panel health"><div class="panel-head"><h2>Sănătate pe categorii</h2><a href="/cases?kind=eval">Evaluri</a></div>
       ${[...zones].sort(([a], [b]) => compareZones(a, b)).map(([zone, cases]) => {
         const c = health(view, cases, history);
         return html`<a class="health-row" href="${zoneHref(zone, '', 'browser', false)}">

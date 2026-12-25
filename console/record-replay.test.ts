@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { runTestProject } from '@midscene/test/config';
-import { io as appIo } from '../packs/app/nodes/app.ts';
+import { io as targetIo } from '../packs/demo/nodes/app.ts';
 import { io as sessionIo, recordSession } from './record-session.ts';
 import { readResult } from './result.ts';
 import type { Run } from './store.ts';
@@ -26,9 +26,7 @@ const CONFIG = (qaId: string) => `
 import { defineNode, z } from ${url('@midscene/test')};
 import { defineTestProject } from ${url('@midscene/test/config')};
 import { chromium } from ${url('playwright')};
-import { browserStep } from ${url('../packs/app/nodes/browser-step.ts')};
-import { createAppNodes, io, appEnv } from ${url('../packs/app/nodes/app.ts')};
-import { sessionNode } from ${url('../packs/app/nodes/session.ts')};
+import { appEnv, appNodes, io } from ${url('../packs/demo/nodes/app.ts')};
 export const db = { queries: [] };
 io.composeExec = async (_env, command, _signal, input) => {
   // The first switch to B signs in with the real app.pairLogin, which mints its link here.
@@ -44,7 +42,7 @@ const pairLogin = defineNode({
     return { summary: 'fake pairing', data: { account: 'qa@fake.example', commit: 'fake' } };
   },
 });
-export const nodes = [pairLogin, ...createAppNodes().filter((node) => node.name !== 'app.pairLogin'), browserStep, sessionNode];
+export const nodes = [pairLogin, ...appNodes.filter((node) => node.name !== 'app.pairLogin')];
 // B: an isolated context with another page; /pair replaces itself with / as the app does once it takes the token.
 // Not a 302: Chromium sends the request after a fulfilled redirect to the network, past context.route.
 const secondPage = async (browser) => {
@@ -91,14 +89,14 @@ test('the recorded YAML replays through runTestProject with the DB checks on and
   const dir = mkdtempSync(join(tmpdir(), 'msqa-record-replay-'));
   const saved = { MSQA_VERIFY_DB: process.env.MSQA_VERIFY_DB, MIDSCENE_RUN_DIR: process.env.MIDSCENE_RUN_DIR, TARGET_BASE_URL: process.env.TARGET_BASE_URL };
   const { nodes: realNodes } = sessionIo;
-  const { composeExec: realExec } = appIo;
+  const { composeExec: realExec } = targetIo;
   t.after(() => {
     for (const [name, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
     sessionIo.nodes = realNodes;
-    appIo.composeExec = realExec;
+    targetIo.composeExec = realExec;
     rmSync(dir, { recursive: true, force: true });
   });
   const load = async (name: string, qaId: string) => {

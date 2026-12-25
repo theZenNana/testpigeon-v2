@@ -23,7 +23,7 @@ const standalone = (name: string) => staff(name) || name === 'client';
 const casePath = (name: string) => 'cases/local/' + (standalone(name) || name === 'refused' ? '' : 'invitation-') + name + '.ts';
 const modes = new Map(Object.keys(titles).map(name => [casePath(name), name]));
 export const isInvitation = (path: string) => modes.has(path);
-const config = join(homedir(), '.config/app-qa/invitations.json');
+const config = join(homedir(), '.config/testpigeon2/invitations.json');
 const folder = 'apps/e2e/tests/invitation';
 type Roots = { app: string; infra: string };
 

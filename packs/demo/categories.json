@@ -1,0 +1,111 @@
+{
+  "zones": {
+    "Demo": [
+      "Home"
+    ],
+    "Aplicație": [
+      "Setări",
+      "Threaduri",
+      "Bară laterală",
+      "Mesaje",
+      "Astăzi"
+    ],
+    "Motor": [
+      "Liste",
+      "Formulare",
+      "Relații și ștergere",
+      "Roluri"
+    ],
+    "Fluxuri": [
+      "Facturare",
+      "Vânzări",
+      "Stocuri",
+      "Lucru",
+      "Salarizare",
+      "Contabilitate",
+      "E-mail",
+      "Service"
+    ]
+  },
+  "groupNames": {
+    "chat": "Chat",
+    "crm": "CRM",
+    "erp": "ERP",
+    "invoicing": "Facturare",
+    "payroll": "Salarizare",
+    "roles": "Roluri"
+  },
+  "zoneGroupNames": {
+    "Fluxuri": {
+      "crm": "Vânzări",
+      "sales": "Vânzări"
+    }
+  },
+  "rules": [
+    {
+      "tags": [
+        "demo"
+      ],
+      "zone": "Demo",
+      "group": "Home"
+    },
+    {
+      "tags": [
+        "settings"
+      ],
+      "zone": "Aplicație",
+      "group": "Setări"
+    },
+    {
+      "tags": [
+        "threads"
+      ],
+      "zone": "Aplicație",
+      "group": "Threaduri"
+    },
+    {
+      "tags": [
+        "messages"
+      ],
+      "zone": "Aplicație",
+      "group": "Mesaje"
+    },
+    {
+      "tags": [
+        "team"
+      ],
+      "zone": "Aplicație",
+      "group": "Astăzi"
+    },
+    {
+      "tags": [
+        "sidebar"
+      ],
+      "zone": "Aplicație",
+      "group": "Bară laterală"
+    },
+    {
+      "tags": [
+        "pilot",
+        "visual"
+      ],
+      "zone": "Motor",
+      "group": "Liste"
+    },
+    {
+      "tags": [
+        "pilot",
+        "relations"
+      ],
+      "zone": "Motor",
+      "group": "Relații și ștergere"
+    },
+    {
+      "tags": [
+        "pilot"
+      ],
+      "zone": "Motor",
+      "group": "Formulare"
+    }
+  ]
+}

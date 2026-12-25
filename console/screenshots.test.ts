@@ -374,7 +374,7 @@ test('video refuses symlinked ancestors, marker and file, empty files, directori
 
 test('Playwright publishes WebM only on close, never for API keys or without a run directory', async (t) => {
   const { chromium } = await import('playwright');
-  const { default: project } = await import('../packs/app/midscene.config.ts');
+  const { default: project } = await import('../packs/demo/midscene.config.ts');
   const { roots } = setup(t);
   const browser = await chromium.launch();
   const previous = process.env.MIDSCENE_RUN_DIR;

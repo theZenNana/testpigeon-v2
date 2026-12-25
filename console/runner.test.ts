@@ -130,7 +130,7 @@ test('execute refuses before preparing a target and records an error run', async
 test('execute refuses Claude on a browser case and anything but Haiku on an eval before any work', async (t) => {
   const dir = tempDir(t);
   const e2e = 'cases/e2e/contact-then-organization.yaml';
-  const evalCase = `cases/eval/${readdirSync(new URL('../packs/app/cases/eval', import.meta.url)).find((name) => name.endsWith('.yaml'))}`;
+  const evalCase = `cases/eval/${readdirSync(new URL('../packs/demo/cases/eval', import.meta.url)).find((name) => name.endsWith('.yaml'))}`;
   const run: Run = { id: 'r1', casePath: 'cases/01-org-and-contact.yaml', title: 'r1', status: 'running', queuedAt: '2026-12-16T10:00:00.000Z', target: 't1', hash: 'not-the-hash' };
   const error = async (casePath: string, model?: string) => (await execute({ ...run, casePath, model }, dir, new AbortController().signal)).error ?? '';
   for (const model of ['claude-haiku-5-5', 'claude-sonnet-5-5', 'fable']) assert.match(await error(run.casePath, model), /may not run cases\/01-org-and-contact/);
@@ -262,7 +262,7 @@ test('the console records a double rejection as a failure even after a successfu
   targets.push(site.testUrl);
   t.after(() => { io.child = original; targets.pop(); });
   const casePath = 'cases/26-settings-fields-inspect.yaml';
-  const hash = sha(readFileSync(new URL(`../packs/app/${casePath}`, import.meta.url), 'utf8'));
+  const hash = sha(readFileSync(new URL(`../packs/demo/${casePath}`, import.meta.url), 'utf8'));
   const decision = { id: 'gen-123', score: 0.1, mode: 'record', model: GEMINI, provider: STUDIO,
     opusTrace: '0b6f8c3e-5d2a-4f1b-9c7e-1a2b3c4d5e6f', opusAccepted: false };
   io.child = join(dir, 'reject.mjs');
@@ -283,7 +283,7 @@ test('a staged Opus run gets the dummy key and an endpoint that never answers, a
   const saved = io.child;
   t.after(() => (io.child = saved));
   const casePath = 'cases/01-org-and-contact.yaml';
-  const hash = sha(readFileSync(new URL(`../packs/app/${casePath}`, import.meta.url), 'utf8'));
+  const hash = sha(readFileSync(new URL(`../packs/demo/${casePath}`, import.meta.url), 'utf8'));
   const run = (id: string): Run => ({
     id, casePath, title: id, status: 'running', queuedAt: '2026-12-18T10:00:00.000Z', target: site.testUrl, hash, model: 'claude-opus-5-5', stage: 'large',
   });
@@ -335,7 +335,7 @@ test('execute gives each run its own short 0700 TMPDIR under /tmp and removes it
   const casePath = 'cases/01-org-and-contact.yaml';
   const run: Run = {
     id: 'r1', casePath, title: 'r1', status: 'running', queuedAt: '2026-12-16T10:00:00.000Z', target: 'nowhere',
-    model: 'sub/glm-5.3-flash', hash: sha(readFileSync(new URL(`../packs/app/${casePath}`, import.meta.url), 'utf8')),
+    model: 'sub/glm-5.3-flash', hash: sha(readFileSync(new URL(`../packs/demo/${casePath}`, import.meta.url), 'utf8')),
   };
   for (const id of ['r1', 'r2']) {
     const failed = await execute({ ...run, id }, dir, new AbortController().signal);
@@ -377,7 +377,7 @@ test('execute refuses a playwright run with a model, without verifyDb true, off 
   assert.match((await execute(run, dir, signal)).error ?? '', /changed since it was queued/);
   assert.equal(plan.mock.callCount(), 0);
   plan.mock.mockImplementation(() => undefined);
-  const source = readFileSync(new URL(`../packs/app/${PLAYWRIGHT_CASE}`, import.meta.url), 'utf8');
+  const source = readFileSync(new URL(`../packs/demo/${PLAYWRIGHT_CASE}`, import.meta.url), 'utf8');
   const refused = await execute(playwrightRun('pw0', sha(source)), dir, signal);
   assert.equal(refused.engine, 'playwright');
   assert.match(refused.error ?? '', /cases\/01-org-and-contact\.yaml has no playwright plan/);
@@ -420,7 +420,7 @@ test('a playwright run starts the real Playwright Test CLI on its private spec a
   // The existing app-test needs no container: prepare returns its env and release does nothing.
   targets.push(site.testUrl);
   t.after(() => targets.pop());
-  const source = readFileSync(new URL(`../packs/app/${PLAYWRIGHT_CASE}`, import.meta.url), 'utf8');
+  const source = readFileSync(new URL(`../packs/demo/${PLAYWRIGHT_CASE}`, import.meta.url), 'utf8');
   const plan = t.mock.method(io, 'playwrightPlan', () => ({ title: 'fixture', steps: [] }));
   const open ={ phase: 'steps', node: 'browser.open', status: 'success', durationMs: 1 };
   const spec = t.mock.method(io, 'playwrightSpec', () => fixtureSpec([open]));

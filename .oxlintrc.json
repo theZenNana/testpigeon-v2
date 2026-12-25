@@ -5,23 +5,8 @@
     "unicorn",
     "typescript"
   ],
-  "jsPlugins": [
-    "../app/oxlint-plugin-app/index.ts"
-  ],
   "categories": {
     "correctness": "error"
-  },
-  "rules": {
-    "app/prefer-catch-tags": "error",
-    "app/require-suppression-reason": "error",
-    "app/no-reduce-accumulator-copy": "error",
-    "app/no-module-mocking": "error",
-    "app/no-reflect-apply": "error",
-    "app/no-reflect-get": "error",
-    "app/no-unknown-type-aliases": "error",
-    "app/no-widen-then-assert": "error",
-    "app/no-chained-type-assertions": "error",
-    "app/no-manual-effect-error-tag": "error"
   },
   "overrides": [
     {
@@ -43,24 +28,7 @@
         "eslint/max-lines-per-function": [
           "error",
           300
-        ],
-        "app/no-clock-read": "error",
-        "app/no-json-parse": "error",
-        "app/no-node-fs": "error",
-        "app/no-process-env": "error",
-        "app/no-try-throw": "error",
-        "app/no-object-parameters": "error",
-        "app/no-promise-then": "error",
-        "app/log-personal-data": "error"
-      }
-    },
-    {
-      "files": [
-        "**/*.test.ts",
-        "**/*.test.mjs"
-      ],
-      "rules": {
-        "app/no-chained-type-assertions": "off"
+        ]
       }
     }
   ],

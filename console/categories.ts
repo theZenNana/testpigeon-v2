@@ -14,7 +14,7 @@ export interface CategoryCase {
   placement?: Placement;
 }
 
-/** A App evaluation, by its path alone: every other case runs in the browser, cases/e2e/ chat ones included. */
+/** An app evaluation, by its path alone: every other case runs in the browser, cases/e2e/ chat ones included. */
 export const evalPrefix = 'cases/eval/';
 export const isEval = (path: string) => path.startsWith(evalPrefix);
 

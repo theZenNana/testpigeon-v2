@@ -24,7 +24,7 @@ const CHANGES = ['open', 'click', 'fill', 'press', 'route', 'openRow', 'upload',
 const NAVIGATION = ['open', 'route'];
 // The only steps whose evidence may stay on the clean /pair a passed app.session pair or reuse left; look may too.
 const AFTER_PAIR = ['app.browser click', 'app.browser text', 'app.session assert'];
-// App's en.json label after a wrong password: REFUSED takes it for a secret, so only a text or once check of it with
+// the app's en.json label after a wrong password: REFUSED takes it for a secret, so only a text or once check of it with
 // app.signIn {attempt: wrong} as the last change passes.
 const WRONG_SIGN_IN = 'Wrong email or password';
 // The only zone a case may pass without a database check, and then only with a final app.session assert.

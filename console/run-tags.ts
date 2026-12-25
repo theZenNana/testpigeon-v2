@@ -8,7 +8,7 @@ import { html } from './html.ts';
 import { PACK } from './pack.ts';
 import type { Run } from './store.ts';
 
-const TARGET_DIR = fileURLToPath(new URL('../../app', import.meta.url));
+const APP_DIR = fileURLToPath(new URL('../../app', import.meta.url));
 const COMMIT = /^[0-9a-f]{7,40}$/;
 
 const AREAS = join(PACK, 'areas.json');
@@ -18,7 +18,7 @@ export const areas = (): Record<string, string> => (existsSync(AREAS) ? JSON.par
 export const AREA = /^[a-z-]+\/[a-z-]+\/[^/]+$/;
 
 /** Commits and releases read from the app checkout `repo`. A found answer is kept, a missing one is asked again. */
-export function releases(repo = TARGET_DIR) {
+export function releases(repo = APP_DIR) {
   const kept = new Map<string, string>();
   const keep = (key: string, read: () => string | undefined) => {
     const value = kept.get(key) ?? read();
@@ -53,5 +53,5 @@ export const runTags = (run: Run, release: string | undefined, area: string | un
   const label = tag ? (after === '0' ? tag : `${tag} +${after}`) : release;
   return html`<div class="run-tags">${label
     ? html`<span class="tag release" title="${tag ? `${after} commituri după ${tag}, commit ${commit}` : 'Commit fără release cunoscut'}">${label}</span>`
-    : ended && html`<span class="tag" title="Rularea nu a salvat versiunea app">release necunoscut</span>`}${area && html`<span class="tag" title="Pack / cub / acțiune">${area.split('/').join(' / ')}</span>`}</div>`;
+    : ended && html`<span class="tag" title="Rularea nu a salvat versiunea aplicației">release necunoscut</span>`}${area && html`<span class="tag" title="Pack / cub / acțiune">${area.split('/').join(' / ')}</span>`}</div>`;
 };

@@ -1,6 +1,6 @@
 // Offline: refusals in this process, before any browser; every other run through the real `playwright test` CLI on the
 // spec playwrightSpec writes, with real headless Chromium. A local HTTP server is the test origin (TARGET_BASE_URL);
-// no App, no Docker, no model. Each run works in its own temporary directory, never in cases/.
+// no app, no Docker, no model. Each run works in its own temporary directory, never in cases/.
 //   pnpm exec tsx --test console/playwright-runtime.test.ts
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -35,7 +35,7 @@ before(async () => {
 });
 after(() => server.close());
 
-const TARGET = JSON.stringify(fileURLToPath(new URL('../packs/app/midscene.config.ts', import.meta.url)));
+const PACK_CONFIG = JSON.stringify(fileURLToPath(new URL('../packs/demo/midscene.config.ts', import.meta.url)));
 
 // A pack with the case at casePath, an empty run directory, and the case's sha256.
 function fixture(casePath: string, kase: object) {
@@ -43,10 +43,10 @@ function fixture(casePath: string, kase: object) {
   const work = join(tmp, 'work');
   const runDir = join(tmp, 'run');
   mkdirSync(join(work, 'cases'), { recursive: true });
-  // The spec's process takes this pack from MSQA_PACK: the App project and Nodes over the fixture's own cases/.
+  // The spec's process takes this pack from MSQA_PACK: the pack project and Nodes over the fixture's own cases/.
   // Outside the checkout no package.json says ESM, and Playwright would load the project file as CommonJS.
   writeFileSync(join(work, 'package.json'), '{ "type": "module" }\n');
-  writeFileSync(join(work, 'midscene.config.ts'), `export * from ${TARGET};\nexport { default } from ${TARGET};\n`);
+  writeFileSync(join(work, 'midscene.config.ts'), `export * from ${PACK_CONFIG};\nexport { default } from ${PACK_CONFIG};\n`);
   mkdirSync(runDir);
   const bytes = Buffer.from(stringify(kase));
   writeFileSync(join(work, casePath), bytes);

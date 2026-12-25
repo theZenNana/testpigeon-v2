@@ -144,7 +144,7 @@ export function parseReply(text: string, prepared: Pick<Prepared, 'toolNames' | 
 }
 
 // agent-run masks in its output the value of every field named like a secret, projectKey and issueKey included, so a tool call
-// would reach app with "[REDACTED]" for a project. The agent reads and writes those names with a final "_", which is not masked.
+// would reach the app with "[REDACTED]" for a project. The agent reads and writes those names with a final "_", which is not masked.
 const SECRET_NAME = String.raw`(?:(?<=[a-z0-9])(?<!\\[a-z])(?:Key|Token|Secret|Password)|(?<=[_-])(?:key|token|secret|password))`;
 const hideNames = (text: string) => text.replace(new RegExp(String.raw`${SECRET_NAME}(?!\w)`, 'g'), '$&_');
 const showNames = (text: string) => text.replace(new RegExp(String.raw`(${SECRET_NAME})_(?!\w)`, 'g'), '$1');
@@ -272,7 +272,7 @@ export async function reviewModel(
   });
 }
 
-const CHECK_PROMPT = `You check one screenshot of the app web app, which runs on fake test data, for a fatal error in its active area: the main panel or the open dialog.
+const CHECK_PROMPT = `You check one screenshot of the web app under test, which runs on fake test data, for a fatal error in its active area: the main panel or the open dialog.
 Fatal: a crash or error page such as "Something went wrong", "Application error" or "Unexpected error", a stack trace, a 404 or 500 page, a blank or almost blank screen, a spinner with nothing else.
 Not fatal: historical "Failed" badges or statuses in lists, and older chat or thread messages that mention errors.
 Answer with content only, the JSON {"ok":boolean,"reason":string}: ok is true only when the active area shows no fatal error; reason says in one sentence what you saw. When unsure, ok is false.`;
@@ -350,7 +350,7 @@ export async function checkScreen(page: Page, name: string, signal: AbortSignal,
   if (!verdict.data.ok) throw new Error(`checkScreen ${name}: fatal error on screen: ${verdict.data.reason}`);
 }
 
-const EXECUTION_PROMPT = `You check the record of one finished deterministic browser test of the app web app, which runs on fake test data.
+const EXECUTION_PROMPT = `You check the record of one finished deterministic browser test of the web app under test, which runs on fake test data.
 Playwright code drove the browser; no AI model took part in the run and you drive nothing. You only judge whether the record is coherent.
 You get the planned steps in order (phase, node, expectedName and, when the plan names one, the action or assertion type) and what was observed for each step (name, status, duration in ms). Values, selectors, scripts, keys and screenshots are left out on purpose.
 expectedName is the name the runner gives that step, computed by code: the node alone in phase "case", the phase, one space and the node in phase "beforeAll" or "afterAll". Compare each observed name with the expectedName of the planned step at the same position, exactly; a "case" step named by its node alone, without a phase prefix, is correct.
@@ -361,7 +361,7 @@ Answer with content only, the JSON {"ok":boolean,"reason":string}; reason says i
 // Node and phase names of a plan; an action is sent only when it is a short identifier, never a free value.
 const PLAIN_NAME = /^[\w.$-]{1,80}$/;
 const ACTION = /^[\w.-]{1,40}$/;
-// The nodes MSQA_VERIFY_DB=false skips (packs/app/nodes/app.ts); console/playwright-runtime.ts keeps the same set, not exported.
+// The nodes MSQA_VERIFY_DB=false skips (a pack's database Nodes); console/playwright-runtime.ts keeps the same set, not exported.
 const DB = new Set(['app.dbRowExists', 'app.dbRowAbsent', 'app.dbFieldEmpty']);
 
 type Plan = { steps: readonly { phase: string; node: string; input?: unknown }[] };

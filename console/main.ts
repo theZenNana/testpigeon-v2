@@ -1,5 +1,5 @@
 // Midscene console: pages on http://127.0.0.1:MSQA_PORT (7417), reports on 127.0.0.2, state in MSQA_DIR
-// (~/.local/share/app-qa/midscene). One coordinator per state dir; a second start fails on the lock.
+// (~/.local/share/testpigeon2). One coordinator per state dir; a second start fails on the lock.
 //   pnpm console
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';

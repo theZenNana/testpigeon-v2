@@ -4,16 +4,12 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { chromium, type Page } from 'playwright';
-import { guardLoading, monitorPage } from './load-policy.ts';
-import { engine } from '../packs/app/nodes/flow-engine.ts';
+import { chromium } from 'playwright';
+import { beforeNew, guardLoading, monitorPage } from './load-policy.ts';
 
 test('slow list stops the loaded create before New, keeps a timestamp, refuses the model and allows teardown', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'load-check-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  process.env.TARGET_E2E_RUNS = dir;
-  process.env.TARGET_PACKS_ROOT ??= '..';
-  const { browser } = await engine();
   const chromiumBrowser = await chromium.launch();
   t.after(() => chromiumBrowser.close());
   const page = await chromiumBrowser.newPage({ baseURL: 'http://fixture.test' });
@@ -26,9 +22,13 @@ test('slow list stops the loaded create before New, keeps a timestamp, refuses t
   (page as unknown as EventEmitter).emit('websocket', socket);
   const request = { _tag: 'Request', tag: 'cubes.list', id: '1', payload: { cube: 'work/timesheets', q: 'private' } };
   socket.emit('framesent', { payload: JSON.stringify([request]) });
-  const create = (browser as unknown as { create(p: Page, file: object): Promise<unknown> }).create;
+  // A create as a pack writes it: open the list, then wait for New under the load policy.
+  const create = async () => {
+    await page.goto('/cubes/work/timesheets');
+    await beforeNew(page, page.getByRole('link', { name: 'New' }));
+  };
   page.setDefaultTimeout(9_000);
-  await assert.rejects(create(page, { cube: 'work/timesheets' }), /Încărcare prea lungă pe \/cubes\/work\/timesheets/);
+  await assert.rejects(create(), /Încărcare prea lungă pe \/cubes\/work\/timesheets/);
   socket.emit('framereceived', { payload: JSON.stringify({ requestId: '1', exit: { _tag: 'Success', value: 'private' } }) });
   const log = readFileSync(join(dir, 'loading.jsonl'), 'utf8');
   assert.doesNotMatch(log, /private/);

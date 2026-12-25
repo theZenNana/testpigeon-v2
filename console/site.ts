@@ -21,9 +21,8 @@ export function parseSite(json: string) {
   return value;
 }
 
-const local = join(homedir(), '.config/app-qa/midscene.json');
+const local = join(homedir(), '.config/testpigeon2/site.json');
 const example = new URL('../site.example.json', import.meta.url);
 const offline = process.env.NODE_TEST_CONTEXT || process.env.MSQA_OFFLINE === '1';
 export const site = parseSite(readFileSync(!offline && existsSync(local) ? local : example, 'utf8'));
-export const composeDir = join(homedir(), '.local/share/app-test/compose');
-export const keyPath = join(homedir(), '.local/share/app-dev/compose/secrets/litellm.key');
+export const keyPath = join(homedir(), '.local/share/testpigeon2/litellm.key');

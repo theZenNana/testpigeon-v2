@@ -12,7 +12,7 @@ import { Script } from 'node:vm';
 import { createAccess } from './access.ts';
 
 const LOCAL_ORIGIN = 'http://127.0.0.1:7418';
-const PUBLIC_ORIGIN = 'https://midscene.example.test';
+const PUBLIC_ORIGIN = 'https://testpigeon.example.test';
 
 const listen = async (t: TestContext, server: Server) => {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -75,7 +75,7 @@ test('both /connect pages are Romanian, no-store, no-referrer, and their one scr
 test('one link signs in separate browsers without replacing an active cookie, even after restart', async (t) => {
   const { link, redeem, open, restart, tick, dir } = await setup(t);
   const url = await link();
-  assert.match(url, /^https:\/\/midscene\.example\.test\/connect#[0-9a-f]{64}$/);
+  assert.match(url, /^https:\/\/testpigeon\.example\.test\/connect#[0-9a-f]{64}$/);
 
   const first = await redeem(url);
   assert.equal(first.status, 204);
@@ -145,7 +145,7 @@ test('a foreign or missing Origin makes no link and spends no code', async (t) =
   }
 
   const url = await link();
-  for (const origin of ['https://evil.example', LOCAL_ORIGIN, 'http://midscene.example.test']) assert.equal((await redeem(url, origin)).status, 403);
+  for (const origin of ['https://evil.example', LOCAL_ORIGIN, 'http://testpigeon.example.test']) assert.equal((await redeem(url, origin)).status, 403);
   const signedIn = await redeem(url);
   assert.equal(signedIn.status, 204);
   assert.equal((await open(cookieOf(signedIn))).status, 200);

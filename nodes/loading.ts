@@ -1,12 +1,12 @@
-// Reports a app page still loading after limitMs, once per continuous load. Only the shared loading PageState counts:
-// an EmptyTitle (data-slot="empty-title") whose whole text is the loading title, as in app's
+// Reports an app page still loading after limitMs, once per continuous load. Only the shared loading PageState counts:
+// an EmptyTitle (data-slot="empty-title") whose whole text is the loading title, as in the app's
 // apps/bombadil/specs/pageState.ts. Chat and other spinners never carry that slot with that text; the chat panel is left out.
 // Nothing is written anywhere: the caller gets the route, never the URL.
 import type { Page } from 'playwright';
 
 export type SlowLoad = { path: string; startedAt: number; elapsedMs: number };
 
-// pageState.loading.title in app's en.json and ro.json, plus the three-dot spelling.
+// pageState.loading.title in the app's en.json and ro.json, plus the three-dot spelling.
 const TITLES = ['Loading…', 'Se încarcă…', 'Loading...', 'Se încarcă...'];
 // Letters and hyphens only: row ids are UUIDs and keys carry digits, so neither passes.
 const NAME = /^[a-z][a-z-]{0,31}$/;

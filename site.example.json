@@ -1,7 +1,7 @@
 {
   "testUrl": "https://app-test.example.test",
-  "consoleHost": "midscene.example.test",
-  "reportHost": "midscene-report.example.test",
+  "consoleHost": "testpigeon.example.test",
+  "reportHost": "testpigeon-report.example.test",
   "lanIp": "192.0.2.1",
   "litellm": "http://127.0.0.1:4000/v1",
   "image": "app-test:local"

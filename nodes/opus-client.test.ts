@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { PlaywrightAgent } from '@midscene/web/playwright/agent';
 import { chromium, type Page } from 'playwright';
-import { getAgent } from '../packs/app/nodes/flows.ts';
+import { getAgent } from '../packs/demo/midscene.config.ts';
 import { type Message, prepare } from './haiku.ts';
 import { OPUS, opusClient } from './opus-client.ts';
 
@@ -119,7 +119,7 @@ test("a real PlaywrightAgent sends its JPEG screenshot through the SDK's chat co
   assert.ok(jpegs >= 1, 'prepare() saved the SDK screenshot as a JPEG file');
 });
 
-test('flows.ts getAgent gives the Agent opusClient only on claude-opus-5-5 in the large stage, on a fake page that asks no model', (t) => {
+test('the pack getAgent gives the Agent opusClient only on claude-opus-5-5 in the large stage, on a fake page that asks no model', (t) => {
   const saved = { MIDSCENE_MODEL_NAME: process.env.MIDSCENE_MODEL_NAME, MSQA_STAGE: process.env.MSQA_STAGE };
   t.after(() => restore(saved));
   // What the PlaywrightAgent constructor touches on a page.

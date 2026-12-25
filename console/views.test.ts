@@ -504,7 +504,7 @@ test('Chat holds the evaluations: ?zone=Chat and ?zone=Evaluri open the evaluati
   assert.doesNotMatch(tree(evals), /data-category="Evaluri"/);
   for (const query of ['zone=Chat', 'zone=Evaluri', 'zone=Evaluri&kind=eval']) {
     const page = render(view('/cases?' + query, zonedModels));
-    assert.match(page, /aria-current="page">Evaluri App/, query);
+    assert.match(page, /aria-current="page">Evaluri/, query);
     assert.deepEqual(sorted(boxes(page)), ['cases/eval/chat/a.yaml', 'cases/eval/erp/b.yaml'], query);
   }
 
@@ -1073,7 +1073,7 @@ test('T002 on a timeline: a return to an image is its own item and the steps and
   assert.match(page, /<nav class="jump">[^]*?<\/svg>10 pași · 6 capturi<\/a>/, 'the jump bar keeps counting files');
 });
 
-test('an e2e preparation failure names the dependency scenario and its operation; the App chat model stays apart from Midscene', () => {
+test('an e2e preparation failure names the dependency scenario and its operation; the app chat model stays apart from Midscene', () => {
   const casePath = 'cases/e2e/catalog/t864-chat-e2e-ceo-summary.yaml';
   const steps = [
     { name: 'beforeAll app.pairLogin', status: 'passed' },
@@ -1085,7 +1085,7 @@ test('an e2e preparation failure names the dependency scenario and its operation
   })).split('<script>')[0];
   const t864 = page({ flowEvidence: { scenario: 'T862', operation: 'thread', model: 'Muse Spark 1.3 Contributor' } });
   assert.match(t864, /<p class="strong">A eșuat pregătirea în T862, pasul thread\.<\/p>/);
-  assert.match(t864, /<dt>Chat App, model selectat<\/dt><dd>Muse Spark 1\.3 Contributor<\/dd>/);
+  assert.match(t864, /<dt>Chat aplicație, model selectat<\/dt><dd>Muse Spark 1\.3 Contributor<\/dd>/);
   assert.match(t864, /<dt>Model Midscene cerut<\/dt><dd>claude-haiku-5-5<\/dd>/);
   assert.doesNotMatch(t864, /Model Midscene folosit|Model cerut|Model folosit/);
   assert.doesNotMatch(t864, /Vezi captura erorii/);
@@ -1095,7 +1095,7 @@ test('an e2e preparation failure names the dependency scenario and its operation
 
   const own = page({ flowEvidence: { scenario: 'T864', operation: 'see-chat' } });
   assert.match(own, /A eșuat la pasul see-chat\./);
-  assert.doesNotMatch(own, /pregătirea în|Chat App/);
+  assert.doesNotMatch(own, /pregătirea în|Chat aplicație/);
   assert.doesNotMatch(page({ flowEvidence: { model: 'Muse Spark 1.3 Contributor' } }), /A eșuat (?:la|pregătirea)/, 'nothing invented');
 
   const smoke = [{ name: 'app.flowSmoke', status: 'failed', error: 'smoke failed' }];
@@ -1508,7 +1508,7 @@ test('Chromium: scenario titles and history links share one page, with catalog c
 test('/cases and /runs open on browser tests, the archived cases/e2e/ chat port included, and count each tab', () => {
   const cases = render(view('/cases', { cases: kinds, runs: kindRuns }));
   assert.match(cases, /<a class="chip" href="\/cases" aria-current="page">Teste în browser <b>1<\/b><\/a>/);
-  assert.match(cases, /<a class="chip" href="\/cases\?kind=eval">Evaluri App <b>2<\/b><\/a>/);
+  assert.match(cases, /<a class="chip" href="\/cases\?kind=eval">Evaluri <b>2<\/b><\/a>/);
   assert.deepEqual(boxes(cases), ['cases/01-org.yaml']);
   const archived = render(view(ARCHIVE_ZONE, { cases: kinds, runs: kindRuns }));
   assert.match(archived, /aria-current="page">Teste în browser/);
@@ -1517,7 +1517,7 @@ test('/cases and /runs open on browser tests, the archived cases/e2e/ chat port 
   assert.match(tree(cases), /href="\/cases\?zone=Arhiv%C4%83"><span>Arhivă<\/span><b>1<\/b>/);
   const runs = render(view('/runs', { cases: kinds, runs: kindRuns }));
   assert.match(runs, /<a class="chip" href="\/runs" aria-current="page">Teste în browser <b>2<\/b><\/a>/);
-  assert.match(runs, /<a class="chip" href="\/runs\?kind=eval">Evaluri App <b>2<\/b><\/a>/);
+  assert.match(runs, /<a class="chip" href="\/runs\?kind=eval">Evaluri <b>2<\/b><\/a>/);
   assert.match(runs, /data-href="\/runs\/web"/);
   assert.match(runs, /data-href="\/runs\/chat"/);
   assert.doesNotMatch(runs, /data-href="\/runs\/(ev|moved)"|Ascunde evaluri/);
@@ -1530,7 +1530,7 @@ test('/cases and /runs open on browser tests, the archived cases/e2e/ chat port 
 test('?kind=eval shows only evaluations, a hand-moved one included, and its tree, filters and pages keep kind=eval', () => {
   const cases = render(view('/cases?kind=eval&video=1', { cases: kinds, runs: kindRuns, media: new Map([['moved', { hasVideo: true, screenshotCount: 0 }]]) }));
   assert.match(cases, /<a class="chip" href="\/cases\?video=1">Teste în browser <b>1<\/b><\/a>/, 'the archived e2e port is not counted');
-  assert.match(cases, /<a class="chip" href="\/cases\?kind=eval&#38;video=1" aria-current="page">Evaluri App <b>2<\/b><\/a>/);
+  assert.match(cases, /<a class="chip" href="\/cases\?kind=eval&#38;video=1" aria-current="page">Evaluri <b>2<\/b><\/a>/);
   assert.deepEqual(boxes(cases), ['cases/eval/chat/moved.yaml'], 'select-all ticks only what this tab shows');
   assert.match(cases, /Selectează toate cazurile afișate/);
   assert.match(cases, /<input type="hidden" name="kind" value="eval">/);
@@ -1545,7 +1545,7 @@ test('?kind=eval shows only evaluations, a hand-moved one included, and its tree
 
   const many = Array.from({ length: 55 }, (_, i) => run({ id: 'e' + i, casePath: kinds[2].path, queuedAt: `2026-12-15T10:${String(i).padStart(2, '0')}:00.000Z` }));
   const runs = render(view('/runs?kind=eval', { cases: kinds, runs: [...kindRuns, ...many] }));
-  assert.match(runs, /<a class="chip" href="\/runs\?kind=eval" aria-current="page">Evaluri App <b>57<\/b><\/a>/);
+  assert.match(runs, /<a class="chip" href="\/runs\?kind=eval" aria-current="page">Evaluri <b>57<\/b><\/a>/);
   assert.match(runs, /<span>57 de rulări<\/span>/);
   assert.match(runs, /href="\/runs\?kind=eval&#38;page=2">Înainte/);
   assert.match(runs, /href="\/runs\?kind=eval&#38;status=failed"><b>2<\/b> Picate/);
@@ -1556,26 +1556,26 @@ test('?kind=eval shows only evaluations, a hand-moved one included, and its tree
 
 test('old ?zone=Evaluri links open the evaluations tab on Chat and ?case= shows that case on its own tab', () => {
   const legacy = render(view('/runs?zone=Evaluri', { cases: kinds, runs: kindRuns }));
-  assert.match(legacy, /aria-current="page">Evaluri App/);
+  assert.match(legacy, /aria-current="page">Evaluri/);
   assert.match(legacy, /data-href="\/runs\/ev"/);
   assert.match(legacy, /data-href="\/runs\/moved"/, 'Evaluri is an alias of Chat');
   assert.doesNotMatch(legacy, /data-href="\/runs\/(web|chat)"/);
   assert.match(legacy, /<a class="chip" href="\/runs\?kind=eval">Evaluri ×<\/a>/, 'dropping the zone stays on the tab');
   assert.deepEqual(sorted(boxes(render(view('/cases?zone=Evaluri', { cases: kinds, runs: kindRuns })))), ['cases/eval/chat/moved.yaml', 'cases/eval/crm/invoice.yaml']);
   const history = render(view('/runs?case=cases%2Feval%2Fcrm%2Finvoice.yaml', { cases: kinds, runs: kindRuns }));
-  assert.match(history, /aria-current="page">Evaluri App/);
+  assert.match(history, /aria-current="page">Evaluri/);
   assert.match(history, /data-href="\/runs\/ev"/);
   assert.doesNotMatch(history, /data-href="\/runs\/(web|chat|moved)"/);
   assert.match(history, /<a class="chip" href="\/runs\?kind=eval">cases\/eval\/crm\/invoice.yaml ×<\/a>/);
 });
 
 test('a run page names its kind and the dashboard keeps evaluations out of the browser rate and failures', () => {
-  assert.match(render(view('/runs/ev', { cases: kinds, runs: kindRuns })), /· Evaluare App<\/p>/);
+  assert.match(render(view('/runs/ev', { cases: kinds, runs: kindRuns })), /· Evaluare<\/p>/);
   assert.match(render(view('/runs/chat', { cases: kinds, runs: kindRuns })), /· Test în browser · Cu verificări DB<\/p>/);
   const page = render(view('/', { cases: kinds, runs: kindRuns }));
   assert.match(page, /Pass rate<\/span><strong>50%/);
   assert.match(page, /href="\/runs"><span>Rulări<\/span><strong>2<\/strong>/);
-  assert.match(page, /href="\/runs\?kind=eval"><span>Evaluri App<\/span><strong>2<\/strong><div>0 reușite · 2 picate<\/div>/);
+  assert.match(page, /href="\/runs\?kind=eval"><span>Evaluri<\/span><strong>2<\/strong><div>0 reușite · 2 picate<\/div>/);
   assert.match(page, /href="\/cases"><span>Cazuri<\/span><strong>1<\/strong>/, 'the archived e2e port is not an active case');
   const healthRows = page.split('Sănătate pe categorii')[1].split('</section>')[0];
   assert.match(healthRows, /href="\/cases\?zone=Negrupate"/);
@@ -1583,7 +1583,7 @@ test('a run page names its kind and the dashboard keeps evaluations out of the b
   const failures = page.split('Ultimele rulări picate')[1].split('</section>')[0];
   assert.match(failures, /href="\/runs\/web"/);
   assert.doesNotMatch(failures, /\/runs\/(ev|moved)/);
-  assert.match(page, /<h2>Sănătate pe categorii<\/h2><a href="\/cases\?kind=eval">Evaluri App<\/a>/);
+  assert.match(page, /<h2>Sănătate pe categorii<\/h2><a href="\/cases\?kind=eval">Evaluri<\/a>/);
   assert.doesNotMatch(page, /href="\/cases\?zone=Evaluri"/);
 });
 
@@ -1598,7 +1598,7 @@ test('the archive button shows only with a batch key and finished runs; its dial
   assert.deepEqual([...form.matchAll(/ name="([^"]+)"(?: value="([^"]*)")?/g)].map(([, name, value]) => [name, value]),
     [['csrf', 'tok'], ['archiveKey', 'k1']]);
   assert.match(form, /Arhivezi 7 rulări terminate\?/);
-  assert.match(form, /teste în browser și evaluări App, indiferent de filtrele alese/);
+  assert.match(form, /teste în browser și evaluări, indiferent de filtrele alese/);
   assert.match(form, /Video-urile, capturile și rapoartele rămân\. Rulările în coadă, active sau blocate rămân în listă\./);
   assert.match(form, /<button type="submit" class="primary">Arhivează 7 rulări<\/button>/);
   // The number and the key change the region's digest, so a live refresh never leaves an old key under a new number.
@@ -1647,7 +1647,7 @@ test('the archive keeps archive=1 in its history controls while categories open 
   assert.match(page, /href="\/runs\?archive=1&#38;kind=eval&#38;status=failed"><b>2<\/b> Picate/);
   assert.match(page, /href="\/runs\?archive=1&#38;kind=eval&#38;video=1">Cu video/);
   assert.match(page, /<a class="chip" href="\/runs\?archive=1">Teste în browser/);
-  assert.match(page, /<a class="chip" href="\/runs\?archive=1&#38;kind=eval" aria-current="page">Evaluri App/);
+  assert.match(page, /<a class="chip" href="\/runs\?archive=1&#38;kind=eval" aria-current="page">Evaluri/);
   assert.match(tree(page), /href="\/cases\?zone=Chat&#38;group=Mutate(?:&#38;kind=eval)?"><span>Mutate/);
   assert.doesNotMatch(page, /id="archive-live"|Arhivează rulările|\/runs\/archive/);
   assert.equal(page.match(/<a href="\/runs\?archive=1&#38;kind=eval" aria-current="page"><svg[^]*?<\/svg>Arhivă rulări<\/a>/g)?.length, 2, 'desktop and mobile');
@@ -1914,7 +1914,7 @@ test('the review filter sits with the browser filters, keeps the others and goes
   assert.match(form, /<option value="sub\/glm-5.3-flash" selected>/);
   assert.match(form, /name="q" value="save"/);
   assert.match(page, /href="\/runs\?model=sub%2Fglm-5\.3-flash&#38;status=passed&#38;video=1&#38;q=save&#38;review=pending"/);
-  assert.match(page, /<a class="chip" href="\/runs\?model=sub%2Fglm-5\.3-flash&#38;status=failed&#38;video=1&#38;q=save&#38;kind=eval">Evaluri App/);
+  assert.match(page, /<a class="chip" href="\/runs\?model=sub%2Fglm-5\.3-flash&#38;status=failed&#38;video=1&#38;q=save&#38;kind=eval">Evaluri/);
 });
 
 const settingsForm = (page: string) => /<form method="post" action="\/settings"[^>]*>[^]*?<\/form>/.exec(page)?.[0] ?? '';
@@ -2175,7 +2175,7 @@ test('Chromium: instant filters, isolated quick launch, row actions, direct reru
   await page.keyboard.press('Escape');
 
   await page.goto(base + '/runs');
-  await page.locator('#kinds-live a', { hasText: 'Evaluri App' }).click();
+  await page.locator('#kinds-live a', { hasText: 'Evaluri' }).click();
   await page.waitForURL('**/runs?kind=eval');
   assert.equal(await page.locator('tr[data-href]').count(), 0, 'the fixture has no evaluation');
   await page.locator('#kinds-live a', { hasText: 'Teste în browser' }).click();

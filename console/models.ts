@@ -2,7 +2,7 @@
 // gateway at start, and for cases/e2e/ also the Claude models agent-run routes. Reviews: the Claude and Codex models of
 // ~/.config/agent-run2 (models.yaml route, kept only where runners/<runner>.yaml allows the id). Offline: fixed fixtures.
 // The rules over these ids are in rattle/rules/01-calificare/tp2_model. Imports only site.ts and rattle.ts: store.ts and
-// packs/app/nodes/port-guard.ts import this file.
+// a pack's port guard import this file.
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +14,7 @@ import { keyPath, site } from './site.ts';
 export type ReviewModel = string;
 type Runner = 'claude' | 'codex';
 
-// Same id as PORT_MODEL in packs/app/nodes/port-guard.ts, which cannot be imported here.
+// Same id as PORT_MODEL in a pack's port guard, which cannot be imported here.
 const HAIKU = 'claude-haiku-5-5';
 export const LUNA = 'sub/gpt-5.6-luna';
 // An execution check, never a Midscene driver, reviewer, or choice for a ported flow.

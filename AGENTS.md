@@ -1,15 +1,35 @@
-# Midscene QA
+# TestPigeon 2
 
-Lucrăm pe ramuri separate. Fiecare schimbare intră în `main` prin pull request în depozitul Midscene.
-Înainte de PR rulează `pnpm check` și verifică diferențele cu `git diff --check`.
-`pnpm test` poate scrie pe instanța App. Rulează scenarii reale numai la cerere.
+## Workflow
 
-Menționează în PR ce ai verificat offline, ce ai simulat și ce ai rulat pe instanță.
-Responsabilul proiectului decide merge-ul. Versiunea primește tag pe commitul integrat în `main`, după verificări.
-Păstrează istoricul, filmele, capturile, fișierele de acces și baza SQLite în afara Git.
-Scenariile, arhiva, zonele, categoriile și pașii `app.*` stau în pachet (`packs/app`, sau directorul din `MSQA_PACK`), nu în motor.
-Motorul (`console/`, `nodes/`, `scripts/`) importă din pachet un singur fișier, `midscene.config.ts`, prin `loadPack()`.
+- Work on a branch. Every change reaches `main` through a pull request.
+- Before a PR run:
 
-Un caz nativ nou se creează la prima lui execuție, LIVE pe app-test, cu `scripts/record.ts` (vezi README).
-Nu scrie YAML-ul de mână în avans. Acceptă cazul numai cu 100% din pași trecuți și cu dovezi.
-Orice eșec rămâne în istoric așa cum s-a produs. Nu îl reetichetezi. Nu promite că reluările trec garantat.
+```sh
+pnpm check
+rattle/run gate
+git diff --check
+```
+
+- In the PR, say what was verified offline, what was simulated and what ran against a live application.
+- The maintainer decides the merge. A version is tagged on the commit merged into `main`, after checks.
+- Keep history, video, screenshots, credential files and SQLite databases out of Git.
+- Keep personal names, local user paths and private hostnames out of the repository and commit messages.
+
+## Packs
+
+- Scenarios and pack-specific steps live in a pack, `packs/demo` or the directory in `MSQA_PACK`, not in the engine.
+- The engine (`console/`, `nodes/`, `scripts/`) imports a single pack file, `midscene.config.ts`, through `loadPack()`.
+- `pnpm test` runs real scenarios and may write to the application under test. Run it only on request.
+- Accept a case only with 100% of its steps passed and with evidence. A failure stays in the history as it happened; do not relabel it or promise that a rerun will pass.
+
+## Rattle
+
+Read [rattle/README.md](rattle/README.md) before touching `rattle/`.
+
+- Decisions live in Rattle. TypeScript reads, validates, encodes and executes. There is no TypeScript fallback.
+- Every target is `proved = True`. No axioms, no unproved builds, no unconfined code.
+- When a proof or reference test fails, fix the implementation. Do not weaken `ensures`, add `requires`, delete tests or reduce vectors.
+- Logic changes (`specs/`, `lemmas/`, `tests/`) happen only when the maintainer asks for them, in a PR separate from implementation changes. Check with `rattle/run check-pr --base=origin/main` on committed work.
+- Changes to `rattle/tools/`, `rattle/core/src/main.rt`, `rattle/.bazelrc` and `.github/` are integrated by the maintainer.
+- Do not call Bazel directly; use `rattle/run`.

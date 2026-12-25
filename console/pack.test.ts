@@ -1,5 +1,5 @@
 // MSQA_PACK names the scenario pack. A console process started on a pack outside the checkout reads that pack's cases,
-// areas and categories, and nothing of packs/app.
+// areas and categories, and nothing of packs/demo.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -29,18 +29,18 @@ test('MSQA_PACK moves the catalogue, the areas and the categories to another dir
   const pack = mkdtempSync(join(tmpdir(), 'pack-'));
   t.after(() => rmSync(pack, { recursive: true, force: true }));
   mkdirSync(join(pack, 'cases'));
-  // The App pack's project and Nodes, with cases/ beside this file.
+  // The demo pack's project and Nodes, with cases/ beside this file.
   writeFileSync(join(pack, 'package.json'), '{ "type": "module" }\n');
-  const app = JSON.stringify(join(ROOT, 'packs/app/midscene.config.ts'));
-  writeFileSync(join(pack, 'midscene.config.ts'), `export * from ${app};\nexport { default } from ${app};\n`);
-  writeFileSync(join(pack, 'cases/only-here.yaml'), 'cases:\n  - name: Only here\n    tags: [demo]\n    steps:\n      - app.reload: {}\n');
+  const demo = JSON.stringify(join(ROOT, 'packs/demo/midscene.config.ts'));
+  writeFileSync(join(pack, 'midscene.config.ts'), `export * from ${demo};\nexport { default } from ${demo};\n`);
+  writeFileSync(join(pack, 'cases/only-here.yaml'), 'cases:\n  - name: Only here\n    tags: [other]\n    steps:\n      - javascript: "true"\n');
 
   const bare = { zone: 'Negrupate', group: '' };
   assert.deepEqual(read(pack), { cases: [['cases/only-here.yaml', 'Only here', '', bare]], areas: {}, zones: {} });
 
   writeFileSync(join(pack, 'areas.json'), JSON.stringify({ 'cases/only-here.yaml': 'demo/page/open' }));
   writeFileSync(join(pack, 'categories.json'), JSON.stringify({
-    zones: { Demo: ['Pagini'] }, groupNames: {}, zoneGroupNames: {}, rules: [{ tags: ['demo'], zone: 'Demo', group: 'Pagini' }],
+    zones: { Demo: ['Pagini'] }, groupNames: {}, zoneGroupNames: {}, rules: [{ tags: ['other'], zone: 'Demo', group: 'Pagini' }],
   }));
   assert.deepEqual(read(pack), {
     cases: [['cases/only-here.yaml', 'Only here', '', { zone: 'Demo', group: 'Pagini' }]],
@@ -49,7 +49,7 @@ test('MSQA_PACK moves the catalogue, the areas and the categories to another dir
   });
 });
 
-// pack.ts is left out: it names the App project for its type alone, until packs/demo gives the engine an interface.
+// pack.ts is left out: it names the demo project for its type alone.
 test('the engine imports no pack file by path: what it needs comes through loadPack', () => {
   for (const dir of ['console', 'nodes', 'scripts'])
     for (const name of readdirSync(join(ROOT, dir)))

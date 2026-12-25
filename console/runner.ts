@@ -30,7 +30,7 @@ export const io = { playwrightPlan, playwrightSpec, child: CHILD };
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PLAYWRIGHT_CLI = join(ROOT, 'node_modules', 'playwright', 'cli.js');
 const LIMIT_MS = 16 * 60_000;
-// app's catalogue.eval.ts may take 24 h; 2 min more for Midscene around it.
+// the app's catalogue.eval.ts may take 24 h; 2 min more for Midscene around it.
 const CATALOGUE_LIMIT_MS = 24 * 60 * 60_000 + 2 * 60_000;
 // Same gateway and key file as run-pilot.sh.
 const LITELLM = site.litellm;
@@ -62,10 +62,10 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 // The child's whole env. HEADLESS (default false, a visible window as in the pilot) and SLOW_MO come from the console's env.
 // MSQA_VERIFY_DB comes only from the run: 'false' only for an explicit false, never from the host.
 // Model undefined (a Playwright run): no MIDSCENE_MODEL_* variable at all, so no key either.
-export function childEnv(model: string | undefined, runDir: string, tmp: string, app: Record<string, string>, key: string, host: NodeJS.ProcessEnv = process.env, verifyDb?: boolean): Record<string, string> {
+export function childEnv(model: string | undefined, runDir: string, tmp: string, targetEnv: Record<string, string>, key: string, host: NodeJS.ProcessEnv = process.env, verifyDb?: boolean): Record<string, string> {
   const spec = model === undefined ? undefined : { name: model, ...modelSpec(model) };
   if (!tmp) throw new Error('childEnv needs the run private TMPDIR');
-  const foreign = Object.keys(app).filter((name) => !/^TARGET_[A-Z0-9_]+$/.test(name));
+  const foreign = Object.keys(targetEnv).filter((name) => !/^TARGET_[A-Z0-9_]+$/.test(name));
   if (foreign.length) throw new Error(`target variables outside TARGET_*: ${foreign.join(', ')}`);
   const headless = host.HEADLESS ?? 'false';
   const slowMo = host.SLOW_MO ?? '300';
@@ -82,7 +82,7 @@ export function childEnv(model: string | undefined, runDir: string, tmp: string,
   }
   return {
     ...env,
-    ...app,
+    ...targetEnv,
     HEADLESS: headless,
     SLOW_MO: slowMo,
     // Chromium's profile lands here too, so its processes can be found by this value (see leftovers).
@@ -355,10 +355,10 @@ export async function execute(run: Run, dir: string, signal: AbortSignal): Promi
     let outcome: ChildOutcome | undefined;
     try {
       try {
-        const app = await prepare(run, dir, signal);
+        const targetEnv = await prepare(run, dir, signal);
         signal.throwIfAborted();
         if (spec?.baseUrl === LITELLM) key = readFileSync(LITELLM_KEY_FILE, 'utf8').trim();
-        const env = childEnv(playwright ? undefined : model, runDir, tmp, app, spec?.baseUrl === LITELLM ? key : 'dummy', process.env, run.verifyDb);
+        const env = childEnv(playwright ? undefined : model, runDir, tmp, targetEnv, spec?.baseUrl === LITELLM ? key : 'dummy', process.env, run.verifyDb);
         // child.ts writes runDir/stage-proof.json for this stage and case hash.
         if (!playwright && run.stage !== undefined) {
           if ((run.stage !== 'large' && run.stage !== 'small') || !/^[0-9a-f]{64}$/.test(run.hash ?? ''))

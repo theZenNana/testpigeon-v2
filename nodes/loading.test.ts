@@ -10,7 +10,7 @@ const LIMIT = 200;
 const INTERVAL = 20;
 const ORIGIN = 'http://app.test';
 const RECORD = '/cubes/work%2Ftimesheets/0b9c5f7e-1d2a-4c3b-9e8f-123456789abc?token=re_secret#key';
-// PageState while loading: the spinner is an svg beside the title, as in app's PageState.tsx.
+// PageState while loading: the spinner is an svg beside the title, as in the app's PageState.tsx.
 const pageState = (title = 'Loading…', style = '') =>
   `<div data-slot="empty"><div data-slot="empty-title" style="${style}"><span><svg aria-hidden="true" width="24" height="24"></svg>${title}</span></div></div>`;
 

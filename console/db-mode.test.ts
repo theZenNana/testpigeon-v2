@@ -10,7 +10,7 @@ import { readResult } from './result.ts';
 
 const CONFIG = `
 import { defineTestProject } from ${JSON.stringify(import.meta.resolve('@midscene/test/config'))};
-import { createAppNodes, io } from ${JSON.stringify(new URL('../packs/app/nodes/app.ts', import.meta.url).href)};
+import { appNodes, io } from ${JSON.stringify(new URL('../packs/demo/nodes/app.ts', import.meta.url).href)};
 export const docker = { calls: 0 };
 io.composeExec = async () => {
   docker.calls++;
@@ -22,7 +22,7 @@ export default defineTestProject({
     fileSetup: { name: 'fake-page', setup: () => ({ startedAt: new Date(), page: {} }) },
     files: { include: ['cases/**/*.yaml'] },
   }],
-  nodes: createAppNodes(),
+  nodes: appNodes,
 });
 `;
 

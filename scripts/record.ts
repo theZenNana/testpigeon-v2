@@ -1,4 +1,4 @@
-// Records a new browser case live on app-test: a visible Chromium the agent drives with lines on stdin. On success the
+// Records a new browser case live on the site's test instance: a visible Chromium the agent drives with lines on stdin. On success the
 // case lands in the pack's cases/<slug>.yaml and goes to the console queue with the DB checks; only after that run passed, without them.
 //   node --import tsx scripts/record.ts <slug> "<title>" [--zone <zone> --group "<group>"] [--role reader|admin | --account <email> | --no-pair]
 import { randomUUID } from 'node:crypto';
@@ -8,7 +8,6 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { isDeepStrictEqual } from 'node:util';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import { type Browser, type BrowserContextOptions, chromium } from 'playwright';
@@ -82,12 +81,11 @@ async function main() {
   } catch (error) {
     refuse(`${USAGE}\n${message(error)}`);
   }
-  // site.ts reads the example site under either variable, so the run would not reach app-test.
+  // site.ts reads the example site under either variable, so the run would not reach the test instance.
   if (process.env.MSQA_OFFLINE !== undefined || process.env.NODE_TEST_CONTEXT !== undefined) refuse('Refuz: MSQA_OFFLINE sau NODE_TEST_CONTEXT este setat.');
   if (lstatSync(join(root, '.env'), { throwIfNoEntry: false })) refuse('Refuz: .env există în proiectul Midscene; mută-l întâi.');
   // Loaded after the .env check: the pack's project loads .env when it exists.
-  const { blockExternal, attachSessions, appEnv } = await loadPack();
-  if (!isDeepStrictEqual(appEnv(), appEnv({}))) refuse('Refuz: TARGET_* nu este configurația pilot appEnv({}).');
+  const { blockExternal, attachSessions } = await loadPack();
   if (process.env.MSQA_VERIFY_DB !== undefined && process.env.MSQA_VERIFY_DB !== 'true') refuse('Refuz: MSQA_VERIFY_DB oprește verificările DB.');
   // The console's own file, as in main.ts; openStore would create an empty one beside it.
   const dir = resolve(process.env.MSQA_DIR ?? join(homedir(), '.local/share/testpigeon2'));

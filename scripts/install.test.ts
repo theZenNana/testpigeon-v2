@@ -40,7 +40,7 @@ test('installs the newest version tag: tracked files only, its own install, and 
   const { root, prefix, installs, commit } = fixture(t);
   const done = install({ root, prefix });
   const id = `1.3.0-${commit('v1.3.0')}`;
-  assert.deepEqual([done.id, done.fresh, done.previous, done.app], [id, true, undefined, undefined]);
+  assert.deepEqual([done.id, done.fresh, done.previous], [id, true, undefined]);
   assert.equal(done.release, join(prefix, 'releases', id));
   assert.equal(readFileSync(join(done.release, 'tracked.txt'), 'utf8'), '1.3.0');
   assert.ok(!existsSync(join(done.release, '.env')) && !existsSync(join(done.release, '.git')), 'nothing untracked is copied');
@@ -83,21 +83,10 @@ test('a failed install leaves current where it was, and the next run installs th
   assert.equal(realpathSync(join(prefix, 'current')), second.release);
 });
 
-test('the App checkout is linked where the copy looks for it; a bad one, an unknown ref or a real current stop before current moves', (t) => {
+test('a bad ref or a real current stop before current moves', (t) => {
   const { root, prefix } = fixture(t);
-  // No --app: the checkout beside the development one, ../app from the root.
-  const beside = join(root, '../app');
-  mkdirSync(beside);
-  assert.equal(install({ root, prefix }).app, beside);
-  assert.equal(realpathSync(join(prefix, 'releases', install({ root, prefix }).id, '../app')), beside);
-  // An existing link stays unless --app names another.
-  const other = join(root, '../../other');
-  mkdirSync(other);
-  assert.equal(install({ root, prefix, app: other }).app, other);
-  assert.equal(install({ root, prefix }).app, other);
-
+  install({ root, prefix });
   const current = realpathSync(join(prefix, 'current'));
-  assert.throws(() => install({ root, prefix, ref: 'v1.2.3', app: join(root, 'missing') }), /nu e un director/);
   assert.throws(() => install({ root, prefix, ref: 'v9.9.9' }));
   assert.throws(() => install({ root, prefix, ref: '--output=x' }), /Folosire/);
   assert.equal(realpathSync(join(prefix, 'current')), current);
@@ -108,8 +97,8 @@ test('the App checkout is linked where the copy looks for it; a bad one, an unkn
 });
 
 test('options: each flag once with a value, paths made absolute, anything else is refused', () => {
-  assert.deepEqual(parseOptions(['--ref', 'main', '--prefix', '/opt/x', '--app', '/src/app'], '/r'),
-    { root: '/r', prefix: '/opt/x', ref: 'main', app: '/src/app' });
+  assert.deepEqual(parseOptions(['--ref', 'main', '--prefix', '/opt/x'], '/r'),
+    { root: '/r', prefix: '/opt/x', ref: 'main' });
   assert.match(parseOptions([], '/r').prefix, /\/\.local\/opt\/testpigeon2$/);
   assert.throws(() => parseOptions(['--force', 'x'], '/r'), /Folosire/);
   assert.throws(() => parseOptions(['--ref'], '/r'), /Folosire/);

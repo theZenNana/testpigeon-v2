@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { after, before, test, type TestContext } from 'node:test';
 import { chromium, type Browser } from 'playwright';
 import { parse } from 'yaml';
-import { type AppContext, io as appIo } from '../packs/app/nodes/app.ts';
+import { type AppContext, io as targetIo } from '../packs/demo/nodes/app.ts';
 import { io, parseRecordingOptions, parseRecordingPlacement, recordSession } from './record-session.ts';
 import { runArtifacts } from './screenshots.ts';
 import type { Placement, Run } from './store.ts';
@@ -54,7 +54,7 @@ const setup = async (t: TestContext, { login = signIn, rows = (): string => ROW,
   });
   const page = await browserContext.newPage();
   const nodes = io.nodes;
-  const exec = appIo.composeExec;
+  const exec = targetIo.composeExec;
   const loginInputs: unknown[] = [];
   const fakes: Record<string, Fake> = { 'app.session': session, 'app.signIn': signInStep };
   io.nodes = async () => (await nodes()).map((node) => node.name === 'app.pairLogin'
@@ -69,13 +69,13 @@ const setup = async (t: TestContext, { login = signIn, rows = (): string => ROW,
       }) as never }
       : node);
   const queries: string[] = [];
-  appIo.composeExec = async (_env, _command, _signal, input = '') => {
+  targetIo.composeExec = async (_env, _command, _signal, input = '') => {
     queries.push((JSON.parse(input) as { query: string }).query);
     return rows();
   };
   t.after(() => {
     io.nodes = nodes;
-    appIo.composeExec = exec;
+    targetIo.composeExec = exec;
   });
   const runs = join(base, 'runs');
   const run: Run = { id: 'rec1', midsceneId: 'live-rec1', casePath: 'cases/40-org.yaml', title: 'Org rename', status: 'running', queuedAt: '2026-12-17T10:00:00.000Z' };

@@ -1,0 +1,6 @@
+cases:
+  - name: Settings fields
+    tags: [demo]
+    steps:
+      - gotoUrl: ${baseUrl}/
+      - javascript: "if (!document.body.innerText.trim()) throw new Error('the page is empty')"

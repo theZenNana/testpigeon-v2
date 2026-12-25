@@ -1,0 +1,7 @@
+{
+  "cases/demo.yaml": "demo/home/open",
+  "cases/01-org-and-contact.yaml": "demo/home/open",
+  "cases/26-settings-fields-inspect.yaml": "demo/home/open",
+  "cases/e2e/contact-then-organization.yaml": "demo/home/open",
+  "cases/eval/demo.yaml": "demo/home/open"
+}
