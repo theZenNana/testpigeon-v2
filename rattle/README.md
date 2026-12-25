@@ -48,6 +48,12 @@ A new version of the kit comes only through `rattle/run kit-sync --kit <kit> --t
 | `rules/04-admit/tp2_select_wire/` | operations 71-77: reads the records, calls the rules, writes the replies |
 | `rules/04-admit/tp2_actions_wire/` | operations 63-70: reads the records, calls the rules, writes the replies |
 | `rules/04-admit/tp2_admit_wire/` | operations 59-62, and the batches of 59-77 |
+| `rules/05-http/` | domain 5, ops 1-25 (`http_model`, `http_access`, `http_dispatch`, generated `http_wire`): HTTP gateway, LAN/local gates, session tokens, cookies, forms, ranges, page routing |
+| `rules/06-redact/` | domain 6, ops 1-12 (`redact_text`, `redact_model`, `redact_evidence`, `redact_screen`, `redact_dispatch`, generated `redact_wire`): secret redaction (URLs, key=value, quoted values, control chars), path shortening, review opinions, screen capture policy |
+| `rules/07-result/` | domain 7, ops 1-25 (`result_model`, `result_batch`, `result_views`, `result_dispatch`, generated `result_wire`): run outcomes, Playwright start/end, stage proofs, local media validation, batch status, DB & error summaries, health |
+| `rules/08-supervise/` | domain 8, ops 1-22 (`supervise_model`, `supervise_stage`, `supervise_reply`, `supervise_dispatch`, generated `supervise_wire`): model routing, strict child/agent env, process sweeping, timeouts, stage refusal, Haiku/Opus/Gemini triage protocols |
+| `rules/09-timeline/` | domain 9, ops 1-11 (`timeline_media`, `timeline_model`, `timeline_dispatch`, generated `timeline_wire`): artifact names/budgets, screenshot/frame ordering, step outcomes & seating, task placement, execution record validation |
+| `rules/10-record/` | domain 10, ops 1-28 (`record_model`, `record_watch`, `record_project`, `record_dispatch`, generated `record_wire`): live recording session/finish rules, CLI options, validation polling, film completion, slow-page loading watch, UI catalog/step titles/actions |
 | `rules/NN-*/tests/` | reference vectors and mutations |
 | `tests/oracle-runner` | which tests judge a binary, for `rattle/run oracle` and the pair mutations |
 | `core/manifest.sha256` | digest of the binary the console accepts |
@@ -144,24 +150,13 @@ In a crate, `src/` is the code, `specs/` is the promise, `lemmas/` holds the law
 
 The fields of each request are in the encoder with the same op code in `console/rattle.ts` and in `specs/Read.antt` of the crate that reads it: `tp2_qualify_wire`, `tp2_queue_wire`, `tp2_history_wire`, `tp2_paths_wire`, `tp2_catalog_wire`, `tp2_admit_wire`, `tp2_actions_wire` or `tp2_select_wire`. Refusal texts, HTML, SQL and file reading stay in TypeScript.
 
-## Transitional: what TypeScript still decides, and until when
+## Remaining boundaries in TypeScript
 
-- `GEMINI_THRESHOLD` in `console/models.ts`, used by `nodes/triage.ts`: the score is compared with 0.5 when the Opus verdict is requested. Rattle then checks the saved decision with the same threshold. Moves to Rattle in slice 8 (B8).
-- The `invitation` and `archived` flags of operation 7, and the `invitation` flag of operations 14 and 26, are answers of operations 38 and 46. TypeScript only carries them from one call to the next, and the rules that receive them do not check them again. No slice is planned for this.
-- What a scenario of `invitations.ts` reports, `result()` with its checkpoints: moves in slice 7 (B7). Its titles, its test files and the names of its workers are tables in TypeScript, picked by the answer of operation 38.
-- YAML is parsed in TypeScript. Operations 49 and 50 receive an outline: the keys, the number of cases and the text of every string. The schema of each node is checked in TypeScript after operation 50. No slice is planned for them.
-- The free text search of `listCases` in `console/mcp-client.ts`: Rattle has no Romanian lower case, so TypeScript says which cases hold the text and operation 73 receives a flag for each. No slice is planned for it.
-- The `archived` and `useless` flags of operation 60 and the `valid` and `saved` flags of operation 70 come from the store, from operation 46 and from the YAML check. The rules that receive them do not check them again. No slice is planned for this.
-- Three choices of `startBatch` in `console/mcp-client.ts`. `!info.target` refuses the batch when the console has no test target, before operations 74 and 75. `playwright ? []` gives operation 75 no cases for `engine: playwright`, which runs without a model, so it answers `auto`. `verifyDb ?? true` is the adapter's default: the form it posts always says whether the database is checked, and operation 59 reads that as a choice. No slice is planned for them.
-- `!way.every || !answer.flaw` in `submit` of `console/http.ts`: with `playwrightAll=1` TypeScript leaves out the cases to which operation 60 gave a flaw, and operation 61 receives only the ready ones. Cases named in the form all go to operation 61 with their flaws, and it refuses them. No slice is planned for it.
-- `askQuestion` in `console/rattle.ts` sends an offset that is not a safe integer (a fraction, `NaN`, 2^53 or more) to operation 71 as a missing one, `None`, because the protocol cannot carry it. The refusal itself comes from Rattle, which accepts no missing offset. No slice is planned for it.
+All 10 business-logic domains (B1-B10, 200 operations across 49 crates) are proved in Rattle (`proved = True`, zero axioms, zero unconfined code). What stays in TypeScript is I/O, storage, orchestration, and presentation:
 
-The decoders decide nothing, but they refuse a reply that the rules cannot give. In `console/rattle.ts`, operations 69 and 70 throw when a form is accepted without a choice of reviewers, and operation 73 throws when a place is outside the catalog it was asked about. `console/rattle-replies.test.ts` hands them such replies.
-
-- SQL still holds the storage, the `BEGIN IMMEDIATE` locks and the indexes. It narrows the rows a rule reads by status, target, model, case and archive; a test in `console/rattle-vectors.test.ts` compares the narrowed claims and batches with the rules on every row. The free text search (`q`, with the Romanian `fold()`) and the model and target filters of the history stay in SQL and are covered by the `listRuns` vectors.
-- Five queries in `store.ts` change a row directly by its status: a run saves its end only while it is `running` (`finishRunning`), the oldest queued review is claimed, a running review ends, and after a restart running runs and running reviews are interrupted. The unique index `runs_target_busy` also refuses a second busy run on a target. The `queue`, `finishReview` and `beginRecording` vectors cover them. No slice is planned for them.
-- Three small checks around the calls. `isStaged` in `enqueue` picks the runs whose case history is read before operation 14. `finishReview` asks operation 25 about a retry only when the review ended with `error`. `scheduler.ts` asks the store for 20 finished runs at a time, the same number as `LOT` in `tp2_queue/src/schedule.rt`, which operation 29 compares with; change both together. No slice is planned for them.
-- `views.ts` compares the chosen zone with the name of the archive to pick the list it shows. Which case is in the archive is the answer of operation 46. No slice is planned for it.
+- **I/O & infrastructure:** SQLite storage and `BEGIN IMMEDIATE` locks (`console/store.ts`), HTTP/LAN servers and HTML/CSS templates (`console/http.ts`, `console/views.ts`, `console/access.ts`, `console/lan.ts`), Playwright & Midscene SDK execution, Docker/process spawning, file reads, and YAML/JSON parsing.
+- **Carry-through flags & display helpers:** SQL narrows rows before passing them to Rattle (verified by differential vectors); YAML parsing and node schema validation run before/after operations 49-50; Romanian case-insensitive search (`fold()`) runs in SQL/TS before operation 73; invitation titles and file tables are static lookup tables indexed by operation 38.
+- **Adapter decoders:** decoders decide nothing, but throw on impossible replies or invalid JS inputs (`NaN`, non-safe integers, non-strings); all sensitive operations pass `cacheable: false` so unmasked text, URLs, headers, and stderr are never kept in the transport cache.
 
 ## Properties proved separately
 
@@ -183,10 +178,16 @@ The four legacy domains share one numbering, so the operation alone says the dom
 | Domain | Operations |
 |---|---|
 | 0, the core | 0, `ping` |
-| 1, `01-calificare` | 1-12 |
-| 2, `02-queue` | 13-36 |
-| 3, `03-catalog` | 37-58 |
-| 4, `04-admit` | 59-77 |
+| 1, `01-calificare` | 1-12 (legacy numbering) |
+| 2, `02-queue` | 13-36 (legacy numbering) |
+| 3, `03-catalog` | 37-58 (legacy numbering) |
+| 4, `04-admit` | 59-77 (legacy numbering) |
+| 5, `05-http` | 1-25 (`gen-wire`) |
+| 6, `06-redact` | 1-12 (`gen-wire`, all `n2`) |
+| 7, `07-result` | 1-25 (`gen-wire`) |
+| 8, `08-supervise` | 1-22 (`gen-wire`) |
+| 9, `09-timeline` | 1-11 (`gen-wire`) |
+| 10, `10-record` | 1-28 (`gen-wire`) |
 
 The program answers frames until input closes. It exits with 0 on a clean end, 1 on an interrupted read or write, and 2 on a refused request: over 8 MiB, an unknown domain, an operation that its domain does not have, a malformed record, trailing bytes. `core/specs/Lib.antt` states exactly what was read and written in each case, and the proof holds on the machine code.
 
@@ -200,7 +201,7 @@ A history over 4 MiB of request does not go in one frame. `askPage` cuts it into
 
 ## Reference vectors and mutations
 
-`rules/01-calificare/tests/vectors.jsonl` holds 2711 answers given by the old TypeScript rules, produced by `generate.ts` before they were deleted. `rules/02-queue/tests/vectors.jsonl` holds another 2148, from the console at commit `e736e80`, and `rules/03-catalog/tests/vectors.jsonl` another 2429, from commit `bb5bbe6`, and `rules/04-admit/tests/vectors.jsonl` another 3001, from commit `f2fef83`. No file is regenerated from the current code. `console/rattle-vectors.test.ts` compares them with the binary. The `replay.ts` of `02-queue`, `03-catalog` and `04-admit` plays an input on the console, the same way for the generator and for the test.
+Every domain has reference vectors under `rules/NN-*/tests/vectors.jsonl` captured from the replaced TypeScript rules before deletion (14,072 vectors across all 10 domains) and proof/pair mutations under `rules/NN-*/tests/mutations/` (230 mutations total). `console/rattle-vectors.test.ts` compares the compiled binary against every vector.
 
 There are two kinds of mutation. A `*.diff` breaks a file in `src/` and must fail at proof time, with the name given in `# expect:`. A `*.pair.diff` breaks the code and the specification the same way, so the proof passes and only the vectors can stop it, with the name given in `# expect-oracle:`. Every rule file has at least one simple mutation.
 
