@@ -1,0 +1,11 @@
+//! O singură rulare pe codul mașină. Restul e dovedit, iar răspunsurile vechi stau în vectorii domeniului.
+
+#[cfg(test)]
+use crate::handle_batch;
+
+#[test]
+#[partial]
+fn exact_batch() {
+    assert!(handle_batch(11, &[1, 0, 0, 0, 1]).unwrap() == [1, 0, 0, 0, 1]);
+    assert!(handle_batch(11, &[1, 0, 0, 0, 1, 0]).is_none() && handle_batch(11, &[2, 0, 0, 0, 1]).is_none());
+}

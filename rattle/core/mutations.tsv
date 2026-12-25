@@ -1,17 +1,17 @@
 # path	sha256	killer	pattern
-core/tests/mutations/bad-exit-code.diff	1ced27f6f3dc59cf2e6f03ae8f68ae2696d95d5db054f87f66d13940f726b386	proof	expected type.*0 2|CleanEof|BadFrame
-core/tests/mutations/drop-never-panics.diff	8f801d9bef4d42e991580584d02b36162d5b524041ad754712afeccfb9dd2cc6	proof	may_panic|Guarantee|its_claim
+core/tests/mutations/bad-exit-code.diff	1adab512a242c60a04a902c9fed7840162e293b0dbee596aa3f8be5a0a0c2a31	proof	expected type.*◌≡◌.*0 2|CleanEof|BadFrame
+core/tests/mutations/drop-never-panics.diff	9a50fb089b3b23dfa86ccbd3a93cad7bd3b1209c63f430f31019e03fffd3848b	proof	may_panic|Guarantee|its_claim
 core/tests/mutations/unknown-op.diff	8f5f1a15049bc6a6e1525e7e81f7d25e51983dd21c22c5bbbfd50a5f330784c9	proof	respond-respond.*has goals
 rules/00-wire/tests/mutations/bool-tag.diff	df88dd53969aa130af7a6c7b07e2ff89341d637c99c08a0ae1399cba80c8df46	proof	get_bool.*has goals
-rules/01-calificare/tests/mutations/answer-one-byte-left.diff	9997f6a80446c83c53ad99bade883a59839ba45daebb05354f84a1f1f8240505	proof	answer-handle_batch.*has goals
+rules/01-calificare/tests/mutations/answer-one-byte-left.diff	9bcb2319fe6d499c827c35ec6e0b592039716cf0f5d066a3fc9b48f0fc8fad23	proof	answer-handle_batch.*has goals
 rules/01-calificare/tests/mutations/card-small-always.diff	d9346bbfe1e94ae2484744c2a03983305bb1df2b037f2bf4f5ba04edd2156a63	proof	card-modes.*has goals
-rules/01-calificare/tests/mutations/decision-at-half.diff	1d9ef6dbcadc3b913a3c718946e593daaaade2c944a2a041f6a9e2c97f5f7e13	proof	decision-valid_decision.*has goals
+rules/01-calificare/tests/mutations/decision-at-half.diff	2d5dca0c633e3e13cda15a0f6496138602bd348244a587de75e14a11088bc1bd	proof	decision-valid_decision.*has goals
 rules/01-calificare/tests/mutations/launch-small-first.diff	45a3d32bf0ba4fdbf2983a9acc05e2143d0b7a49bb16f4cb0ab1c97d682f4340	proof	launch-check_model.*has goals
-rules/01-calificare/tests/mutations/names-one-over.diff	d6d1de5abfe8a3d96af368d1a20cfcd156c0937e2ceabe92cbc4e3bb6bb8dbf5	proof	names-word.*has goals
+rules/01-calificare/tests/mutations/names-one-over.diff	74cffd3e6f6d723d72810c1eefb37c8ac44388c05bde8d46db22832abd7c0231	proof	names-word.*has goals
 rules/01-calificare/tests/mutations/offer-global-first.diff	7d00545fe62e904b2d760d274d93fefceb59ba078815bc7ba0e146fcf854133a	proof	offer-execution_model.*has goals
 rules/01-calificare/tests/mutations/proof-any-capture.diff	e47a9c9799cacac348a03891fd8167a9246d7b92d3b14828a9bb181c7502cb6d	proof	proof-triage_flaw.*has goals
-rules/01-calificare/tests/mutations/read-swapped-flags.diff	5e672a3e33f2b2e38e5c46c5ba035b4d01be7ac4dee57c9b30e30f9156daed71	proof	read-offered.*has goals
+rules/01-calificare/tests/mutations/read-swapped-flags.diff	0ebb95ea4f2942e63c040d9a1788e735716b9154c77d4549c4a3d6f713b131e4	proof	read-offered.*has goals
 rules/01-calificare/tests/mutations/review-last-of-equals.diff	2bbf242230998da3e24c9acbba5e824fb3366208dff26fab77a9f2f26df2a64a	proof	review-newest.*has goals
-rules/01-calificare/tests/mutations/review-last-of-equals.pair.diff	ca6d2de31d3890bf769cfb4337c9bca7a199c4dd745230894c40f96c1e3e663d	oracle	AssertionError.*: reviews
-rules/01-calificare/tests/mutations/stages-any-model.diff	74e7e5f7a3c87f39d89e93f1b946927f4955aaa56d9e3862db92442927c3a33d	proof	stages-confirmed_by_model.*has goals
-rules/01-calificare/tests/mutations/stages-same-moment.pair.diff	b8936a80771bbac3a5b8092348cc3b5b16ee824b89a5813d15b66f2d91845dbc	oracle	AssertionError.*: scenarioState
+rules/01-calificare/tests/mutations/review-last-of-equals.pair.diff	079b9d796f02dc58475c0399d38b16a56706c760dc75356946d9f3a6fd891a9d	oracle	AssertionError.*: reviews
+rules/01-calificare/tests/mutations/stages-any-model.diff	61c620e5dc5186148b6a4850822d049484ff3d46b6eeeb8eabb74b71d9e084ec	proof	stages-confirmed_by_model.*has goals
+rules/01-calificare/tests/mutations/stages-same-moment.pair.diff	887e52210dd6fa8132951ecee0490a2c3d19dd1a369a157b86adb4c7e0769607	oracle	AssertionError.*: scenarioState

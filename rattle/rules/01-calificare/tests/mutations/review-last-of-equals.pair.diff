@@ -9,16 +9,16 @@
  from RattleGenerated.Prelude use
 -    Bool, List, None, Option, Some, [], cond, false, ltb, true, ℕ, ◌&&◌, ◌+◌, ◌∷◌, ◌||◌
 +    Bool, List, None, Option, Some, [], cond, false, leb, true, ℕ, ◌&&◌, ◌+◌, ◌∷◌, ◌||◌
- 
+
  abbrev pub answer : List ℕ → review-Answer
  answer status =
 @@ -16,7 +16,7 @@
- 
+
  abbrev pub newer : (best : Option review-Newest) → (id : ℕ) → Bool
  newer None _ = true
 -newer (Some best) id = ltb best.id id
 +newer (Some best) id = leb best.id id
- 
+
  abbrev pub newest_from : (model : List ℕ) → (at : ℕ) → (best : Option review-Newest) → List review-Review → Option review-Newest
  newest_from _ _ best [] = best
 --- a/rules/01-calificare/tp2_model/src/review.rt

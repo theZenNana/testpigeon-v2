@@ -10,7 +10,7 @@ from Rattle.tp2_model.types use
     review-State
 from Rattle.tp2_qualify.specs.Card use e2e_ready, is_busy, is_qualified, look, modes
 from Rattle.tp2_qualify.specs.Launch use check_stage, conflicts, continue_full, other_than_saved
-from Rattle.tp2_qualify.specs.Read use case, decision, facts, found, offered, proof, request, review, run, version
+from Rattle.tp2_qualify_wire.specs.Read use case, decision, facts, found, offered, proof, request, review, run, version
 from Rattle.tp2_qualify.specs.Stages use is_accepted, is_set, model_stage, next_stage, stage_model, state
 from Rattle.tp2_qualify.types use
     BadChain, BadPath, Blocked, Current, Done, Large, Moving, Needs, NoChain, NoDatabase, NoHash, NotSaved, OtherClass,

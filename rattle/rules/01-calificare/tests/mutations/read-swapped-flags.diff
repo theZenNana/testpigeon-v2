@@ -1,7 +1,7 @@
 # expect: read-offered.*has goals
 # Câmpurile se citesc în ordinea din specificație. Mutația inversează două.
---- a/rules/01-calificare/tp2_qualify/src/read.rt
-+++ b/rules/01-calificare/tp2_qualify/src/read.rt
+--- a/rules/01-calificare/tp2_qualify_wire/src/read.rt
++++ b/rules/01-calificare/tp2_qualify_wire/src/read.rt
 @@ -42,7 +42,7 @@
      let (id, rest) = word(bytes)?;
      let (claude, rest) = get_bool(rest)?;
@@ -9,5 +9,5 @@
 -    Some((Offered { id, claude, routed }, rest))
 +    Some((Offered { id, claude: routed, routed: claude }, rest))
  }
- 
+
  pub fn offers<'a>(bytes: &'a [u8]) -> Option<(Vec<Offered>, &'a [u8])>

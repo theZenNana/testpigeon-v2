@@ -1,0 +1,15 @@
+-- Ce garantează protocolul, dincolo de fiecare funcție luată separat.
+
+from Rattle.tp2_qualify_wire.specs.Answer use is_op
+from RattleGenerated.Prelude use false, true, ◌≡◌
+from std.Path use refl
+
+-- Marginile operațiilor: 0 e ping, 13 nu există.
+pub ping_has_no_batch : is_op 0 ≡ false
+ping_has_no_batch = refl
+
+pub last_op_is_known : is_op 12 ≡ true
+last_op_is_known = refl
+
+pub op_after_last_is_unknown : is_op 13 ≡ false
+op_after_last_is_unknown = refl

@@ -5,13 +5,13 @@
 @@ -1,5 +1,4 @@
  #![targets("x86_64-linux")]
 -#![never_panics]
- 
+
  //! Persistent sandboxed x86-64 streaming engine over FD 0 (stdin) and FD 1 (stdout).
  //! Zero unconfined functions, zero axioms, proved end-to-end with always io + Guarantee.antt.
 @@ -108,7 +107,6 @@
      }
  }
- 
+
 -#[never_panics]
  fn main() -> u8
      always io { specs.Own specs.Serving io.log }

@@ -9,7 +9,7 @@
  not_before (Some _) None = false
 -not_before (Some started) (Some ended) = leb_ℤ ended started
 +not_before (Some started) (Some ended) = not (leb_ℤ started ended)
- 
+
  abbrev pub after : (run before : stages-Latest) → Bool
  after run before = not_before run.started before.ended
 --- a/rules/01-calificare/tp2_qualify/src/stages.rt

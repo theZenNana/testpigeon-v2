@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Poarta de livrare. Candidatul e copiat întâi într-un director privat, fără drept de scriere; de acolo încolo totul se
 # verifică pe copie. Instalarea e ultimul pas, după ce tot restul a trecut.
-# --cold ignoră rezultatele salvate și cere ca dovezile să fi rulat acum, în linux-sandbox.
+# --cold ignoră rezultatele salvate și cere, din jurnalul de execuție Bazel, ca teorema fiecărui crate și verdictul
+# binarului să fi rulat acum, în linux-sandbox.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -53,11 +54,27 @@ echo "unelte: rattle ${REVISION:0:12}, bazel ${BAZEL_SHA:0:12}"
 
 echo "=== [3/7] Dovezi, build și teste native ==="
 # Fără clean, un build deja făcut nu mai pornește nicio acțiune, deci nici dovada că rulează acum.
-if [ ${#cold[@]} -gt 0 ]; then tools/b clean; fi
-tools/b build --run_validations "${cold[@]}" //core:tp2_core //rules/... 2>&1 | tee "$work/build.log"
+journal=()
 if [ ${#cold[@]} -gt 0 ]; then
-    grep -qE '^INFO: [0-9]+ processes:.*linux-sandbox' "$work/build.log" || fail "--cold nu a rulat nimic în linux-sandbox"
+    tools/b clean
+    journal=("--execution_log_json_file=$work/exec.json")
+fi
+tools/b build --run_validations "${cold[@]}" "${journal[@]}" //core:tp2_core //rules/... 2>&1 | tee "$work/build.log"
+if [ ${#cold[@]} -gt 0 ]; then
     ! grep -qE '^INFO: [0-9]+ processes:.*(disk|remote) cache hit' "$work/build.log" || fail "--cold a luat rezultate din cache"
+    # Un câmp lipsă nu trece drept „fără cache”: rândul cere false scris în jurnal.
+    jq -r 'select(.mnemonic == "RattleTheorem" or .mnemonic == "RattleVerdict")
+        | "\(.mnemonic) \(.targetLabel) cacheHit=\(.cacheHit) \(.runner) exit=\(.exitCode)"' "$work/exec.json" >"$work/proofs"
+    rm "$work/exec.json"
+    now='cacheHit=false linux-sandbox exit=0'
+    if grep -vE " $now\$" "$work/proofs"; then fail "--cold: dovezile de mai sus nu au rulat acum"; fi
+    mapfile -t proved < <(find core rules -name BUILD.bazel -printf '%h\n' | LC_ALL=C sort |
+        while read -r dir; do echo "RattleTheorem //$dir:$(sed -nE 's/^ *name = "([^"]+)",$/\1/p' "$dir/BUILD.bazel" | head -n 1)"; done)
+    [ "${#proved[@]}" -eq $((crates + 1)) ] || fail "--cold: ${#proved[@]} teoreme cerute la $crates crate-uri și binar"
+    for it in "${proved[@]}" 'RattleVerdict //core:tp2_core'; do
+        grep -qxF "$it $now" "$work/proofs" || fail "--cold: $it nu apare în jurnal"
+        echo "rulat acum: $it $now"
+    done
 fi
 tools/b test --run_validations --nocache_test_results "${cold[@]}" "${tests[@]}"
 

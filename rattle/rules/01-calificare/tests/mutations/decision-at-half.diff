@@ -2,12 +2,10 @@
 # La scorul 0,5 Gemini decide singur. Mutația cere și verdictul Opus.
 --- a/rules/01-calificare/tp2_model/src/decision.rt
 +++ b/rules/01-calificare/tp2_model/src/decision.rt
-@@ -49,7 +49,7 @@
- pub fn valid_decision(it: &Decision) -> bool
+@@ -50,5 +50,5 @@
      ensures { result ≡ specs.valid_decision it.now }
  {
 -    well_formed(it) && same(&it.mode, &VIEWPORT) == it.digest.is_some() && (it.score < HALF) == it.opus_trace.is_some()
 +    well_formed(it) && same(&it.mode, &VIEWPORT) == it.digest.is_some() && (it.score <= HALF) == it.opus_trace.is_some()
          && it.opus_trace.is_some() == it.opus_accepted.is_some()
  }
- 

@@ -17,6 +17,7 @@ const PROOF = `${DOMAIN}/tp2_model/proofs/Lib.antt`;
 const VECTORS = `${DOMAIN}/tests/vectors.jsonl`;
 const MUTATION = `${DOMAIN}/tests/mutations/decision-at-half.diff`;
 const APP = 'console/a.ts';
+const JUDGES = ['console/rattle.test.ts', 'console/rattle-vectors.test.ts'];
 
 const repo = mkdtempSync(join(tmpdir(), 'check-pr-'));
 after(() => rmSync(repo, { recursive: true, force: true }));
@@ -34,7 +35,7 @@ const replace = (path: string, from: string, to: string) => {
   writeFileSync(file(path), text.replace(from, to));
 };
 
-const listed = execFileSync('git', ['-C', ROOT, 'ls-files', '-z', '--cached', '--others', '--exclude-standard', 'rattle', 'console/rattle.ts'], { encoding: 'utf8' });
+const listed = execFileSync('git', ['-C', ROOT, 'ls-files', '-z', '--cached', '--others', '--exclude-standard', 'rattle', 'console/rattle.ts', ...JUDGES], { encoding: 'utf8' });
 for (const path of new Set(listed.split('\0').filter(Boolean))) {
   mkdirSync(dirname(file(path)), { recursive: true });
   try {
@@ -80,6 +81,14 @@ test('refuses an implementation that touches what judges it', () => {
     refuses(/implementare nu schimbă/, () => { mkdirSync(dirname(file(path)), { recursive: true }); append(path); });
   }
   for (const path of [SPEC, VECTORS, 'rattle/core/proofs/Guarantee.antt', 'rattle/core/BUILD.bazel']) refuses(/implementare nu schimbă/, () => append(path), '--mode=impl');
+});
+
+test('refuses an implementation that touches a public entry point or the tests that compare the binary', () => {
+  for (const path of [`${DOMAIN}/tp2_model/src/lib.rt`, `${DOMAIN}/tp2_qualify_wire/src/lib.rt`, 'rattle/rules/00-wire/src/lib.rt', ...JUDGES]) {
+    refuses(/implementare nu schimbă/, () => append(path));
+    refuses(/implementare nu schimbă/, () => { append(path); newBody(); }, '--mode=impl');
+    refuses(/implementare nu schimbă/, () => rmSync(file(path)), '--mode=impl');
+  }
 });
 
 test('accepts a changed rule together with tests in the same domain', () => {

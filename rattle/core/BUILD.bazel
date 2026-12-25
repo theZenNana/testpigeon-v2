@@ -8,7 +8,7 @@ rattle_binary(
     whole_program = True,
     deps = [
         "//rules/00-wire:tp2_wire",
-        "//rules/01-calificare/tp2_qualify",
+        "//rules/01-calificare/tp2_qualify_wire",
         "@rattle//library/std",
     ],
 )

@@ -2,7 +2,8 @@
 # Granița dintre un PR de logică și unul de implementare. Se rulează din checkoutul ramurii de bază, cu directorul curent
 # în depozitul verificat: PR-ul nu își poate schimba judecătorul.
 #   promise  schimbă reguli: specs/, lemmas/, src/ și proofs/, cu teste în exact aceleași domenii, și nimic din consolă
-#   impl     schimbă consola sau corpul funcțiilor: semnăturile, contractele și testele de referință rămân
+#   impl     schimbă consola sau corpul funcțiilor: semnăturile, contractele și testele de referință rămân, la fel src/lib.rt
+#            din rules/ și testele din consolă care compară binarul cu vectorii
 #   auto     promise dacă PR-ul atinge specs/, lemmas/ sau tests/ din rattle/, altfel impl
 # Uneltele, .bazelrc, core/src/main.rt și workflow-ul nu trec în niciun mod: le integrează maintainer-ul, de mână.
 set -euo pipefail
@@ -45,6 +46,7 @@ fi
 
 common='^rattle/(README\.md|core/(manifest\.sha256|mutations\.tsv|src/respond\.rt|proofs/(Events|Invariants|Lib)\.antt)|rules/[0-9]{2}-[^/]+/(.+/)?(src/[^/]+\.rt|proofs/[^/]+\.antt))$'
 promised='^rattle/(core/(BUILD\.bazel|specs/.+|tests/.+|proofs/Guarantee\.antt)|rules/[0-9]{2}-[^/]+/(.+/)?(BUILD\.bazel|specs/.+|lemmas/.+|tests/.+))$'
+judged='^(rattle/rules/.+/src/lib\.rt|console/rattle(-vectors)?\.test\.ts)$'
 declare -A ruled=() tested=()
 for at in "${!paths[@]}"; do
     path=${paths[at]}
@@ -60,7 +62,7 @@ for at in "${!paths[@]}"; do
             esac
         fi
     else
-        [[ $path =~ $common || ! $path =~ ^(rattle|\.github)/ ]] || refuse "un PR de implementare nu schimbă $path"
+        [[ ! $path =~ $judged && ($path =~ $common || ! $path =~ ^(rattle|\.github)/) ]] || refuse "un PR de implementare nu schimbă $path"
     fi
 done
 

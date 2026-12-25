@@ -9,5 +9,5 @@
 -    text.len() > 0 && text.len() <= most && all(class, text)
 +    text.len() > 0 && text.len() <= most + 1 && all(class, text)
  }
- 
+
  /// Înaintea terminației rămâne un nume de cel puțin un octet, din mulțimea cerută.

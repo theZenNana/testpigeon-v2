@@ -11,14 +11,15 @@ Totul pornește din `rattle/run`.
 | `core/` | binarul: `main.rt` citește și scrie, `respond.rt` alege operația, `Guarantee.antt` fixează garanția codului mașină |
 | `rules/00-wire/` | protocolul: numere little-endian, texte, câmpuri opționale, liste, și leme dus-întors |
 | `rules/01-calificare/tp2_model/` | modele, decizii, dovezi, verdicte |
-| `rules/01-calificare/tp2_qualify/` | etape, lansare, card, și operațiile 1-12 |
+| `rules/01-calificare/tp2_qualify/` | etape, lansare, card: doar reguli, fără octeți |
+| `rules/01-calificare/tp2_qualify_wire/` | operațiile 1-12: citește înregistrările, cheamă regulile, scrie răspunsurile |
 | `rules/NN-*/tests/` | vectorii de referință și mutațiile |
 | `core/manifest.sha256` | digestul binarului pe care îl acceptă consola |
 | `core/mutations.tsv` | ce a omorât fiecare mutație la ultima rulare |
 | `tools/` | linterul, poarta, mutațiile, oracolul, granița PR-urilor |
 | `bin/` | binarul instalat de poartă, neurmărit în git |
 
-Într-un crate, `src/` e codul, `specs/` e promisiunea, `lemmas/` sunt legile demonstrate despre promisiune, iar `proofs/` leagă codul de ea. `specs/` scriu valorile (praguri, nume de modele), nu le iau din cod: altfel o greșeală în cod ar schimba și promisiunea.
+Într-un crate, `src/` e codul, `specs/` e promisiunea, `lemmas/` sunt legile demonstrate despre promisiune, iar `proofs/` leagă codul de ea. `specs/` scriu valorile (praguri, nume de modele), nu le iau din cod: altfel o greșeală în cod ar schimba și promisiunea. Un `src/` are sub 800 de linii, iar 1.000 e limita: peste ea, crate-ul se împarte.
 
 ## Indexul regulilor
 
@@ -31,19 +32,20 @@ Totul pornește din `rattle/run`.
 | Ce nu se potrivește într-o dovadă de etapă | 4 | `tp2_model/src/proof.rt` | `stage-proof.ts` |
 | Raportul are doar verificări Opus | 5 | `tp2_model/src/proof.rt` | `stage-proof.ts` |
 | Ultimul verdict al fiecărui model și starea verificării | 6 | `tp2_model/src/review.rt` | `store.ts` |
-| Etapa următoare, cardul și modelele unui caz | 7 | `tp2_qualify/src/stages.rt`, `card.rt` | `store.ts`, `scenario-page.ts`, `models.ts` |
+| Etapa următoare, cardul și modelele unui caz | 7 | `tp2_qualify/src/stages.rt`, `card.rt` | `store.ts`, `scenario-page.ts`, `models.ts`, `http.ts` |
 | De ce nu poate intra o rulare în coadă | 8 | `tp2_qualify/src/launch.rt` | `store.ts`, `http.ts` |
 | Ce rulează după o etapă dintr-un lanț | 9 | `tp2_qualify/src/launch.rt` | `store.ts` |
 | Două rulări active pe același caz se ciocnesc | 10 | `tp2_qualify/src/launch.rt` | `store.ts` |
 | Etapa de model a pasului următor | 11 | `tp2_qualify/src/stages.rt` | `store.ts` |
 | O rulare fără etapă ia modelul salvat | 12 | `tp2_qualify/src/launch.rt` | `store.ts` |
 
-Câmpurile fiecărei cereri sunt în encoderul cu același cod din `console/rattle.ts` și în `tp2_qualify/specs/Read.antt`. Textele refuzurilor, HTML-ul, SQL-ul și citirea fișierelor rămân în TypeScript.
+Câmpurile fiecărei cereri sunt în encoderul cu același cod din `console/rattle.ts` și în `tp2_qualify_wire/specs/Read.antt`. Textele refuzurilor, HTML-ul, SQL-ul și citirea fișierelor rămân în TypeScript.
 
-### Ce mai decide TypeScript, și până când
+### Tranzitoriu: ce mai decide TypeScript, și până când
 
-- `GEMINI_THRESHOLD` din `console/models.ts`, folosit de `nodes/triage.ts`: scorul se compară cu 0,5 când se cere verdictul Opus. Rattle verifică apoi decizia salvată cu același prag. Trece în Rattle la bucata 8.
-- Flagurile `invitation` și `archived` ale operației 7, și verificarea unei rulări de invitație din `store.ts`: trec la bucata 3. Până atunci regula le crede pe cuvânt.
+- `GEMINI_THRESHOLD` din `console/models.ts`, folosit de `nodes/triage.ts`: scorul se compară cu 0,5 când se cere verdictul Opus. Rattle verifică apoi decizia salvată cu același prag. Trece în Rattle la bucata 8 (B8).
+- Flagurile `invitation` și `archived` ale operației 7, și verificarea unei rulări de invitație din `store.ts`: trec la bucata 3 (B3). Până atunci regula le crede pe cuvânt.
+- `e2eReady` din `console/mcp-client.ts:101`: clientul MCP vede doar catalogul primit prin HTTP, deci recalculează din `playwright` și `next` ce spune deja operația 7. Trece la bucata 4 (B4). Consola însăși, `http.ts` inclus, ia `e2eReady` din Rattle.
 
 ### Proprietăți demonstrate separat
 
@@ -80,7 +82,7 @@ rattle/run dev //rules/00-wire:tp2_wire.dev --only word   # o funcție, sub o se
 rattle/run oracle                                     # vectorii pe binarul din surse
 rattle/run mutate                                     # toate mutațiile
 rattle/run gate                                       # poarta completă, singura care instalează
-rattle/run gate --cold                                # la fel, cu toate dovezile refăcute
+rattle/run gate --cold                                # la fel, cu dovezile refăcute, numite din jurnalul Bazel
 rattle/run shutdown                                   # oprește serverul Bazel
 ```
 
@@ -93,7 +95,7 @@ Nu chema Bazel direct. `rattle/tools/b` ține un singur server și scrie timpii 
 `rattle/run check-pr --base=<ref>` alege modul după fișiere:
 
 - **Logică** (`promise`): atinge `specs/`, `lemmas/` sau `tests/`. Domeniile cu logică schimbată sunt exact cele cu teste schimbate, și nimic din consolă nu intră.
-- **Implementare** (`impl`): consola, corpul funcțiilor și demonstrațiile. Semnăturile, contractele și testele de referință rămân.
+- **Implementare** (`impl`): consola, corpul funcțiilor și demonstrațiile. Semnăturile, contractele și testele de referință rămân. La fel `src/lib.rt` din `rules/`, `console/rattle.test.ts` și `console/rattle-vectors.test.ts`, care compară binarul cu vectorii.
 
 Niciun mod nu primește teste de referință șterse, vectori mai puțini, sau schimbări în `tools/`, `core/src/main.rt`, `.bazelrc` și `.github/`. Pe acelea le integrează maintainer-ul, de mână. În CI judecătorul vine din ramura de bază. Dacă verificarea e obligatorie la merge ține de setările depozitului, nu de fișierele de aici.
 
@@ -119,4 +121,5 @@ Commitul `733abbb` are `rules/06-sonda`: redactarea a două forme de secrete, UR
 
 - Deasupra fiecărei reguli scrii în română când se aplică și ce rezultă.
 - Dacă o dovadă pică, repari codul sau dovada. Nu slăbi `ensures` și nu adăuga `requires`.
+- `# expect:` numește dovada: `has goals` lângă numele funcției, sau egalitatea cu `expected type.*◌≡◌`. Un `expected type` singur e refuzat.
 - Un crate are un singur `#[test]`, pentru legătura cu codul mașină. Restul e dovadă, vectori și mutații.

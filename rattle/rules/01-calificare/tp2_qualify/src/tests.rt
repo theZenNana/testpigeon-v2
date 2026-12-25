@@ -1,8 +1,6 @@
 //! O singură rulare pe codul mașină. Regulile sunt dovedite, iar rezultatele vechi stau în vectorii domeniului.
 
 #[cfg(test)]
-use crate::handle_batch;
-#[cfg(test)]
 use crate::stages::{Run, Step, Version, state};
 
 #[cfg(test)]
@@ -39,6 +37,4 @@ fn boundaries() {
     runs.push(passed(b"large", b"claude-opus-5-5", 1, 2));
     assert!(state(&version, false, &runs).next.is_none());
     assert!(matches!(state(&version, true, &runs).next, Some(Step::Playwright)));
-    assert!(handle_batch(11, &[1, 0, 0, 0, 1]).unwrap() == [1, 0, 0, 0, 1]);
-    assert!(handle_batch(11, &[1, 0, 0, 0, 1, 0]).is_none() && handle_batch(11, &[2, 0, 0, 0, 1]).is_none());
 }

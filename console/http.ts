@@ -21,7 +21,7 @@ import { automationResponse, automationToken, correctionToken } from './automati
 import { ARCHIVE, placement } from './categories.ts';
 import { eligibleModels, executionModel, isReviewModel, primeModels } from './models.ts';
 import { CASE_PATH, playwrightSpec } from './playwright-plan.ts';
-import { askLaunches } from './rattle.ts';
+import { askCases, askLaunches } from './rattle.ts';
 import { openScreenshot, openVideo, runArtifacts, videos } from './screenshots.ts';
 import { isEval, nextStage, openStore, primeStageModels, runsByCase, scenarioState, scenarioStates, stageModel, type Placement, type Run, type Store } from './store.ts';
 import { css } from './style.ts';
@@ -356,19 +356,22 @@ const readForm = Effect.fnUntraced(function* (request: HttpServerRequest.HttpSer
 
 const SUBMIT_FIELDS = new Set(['csrf', 'requestId', 'casePath', 'model', 'target', 'parentId', 'verifyDb', 'engine', 'playwrightAll', 'mode']);
 const MODES = ['large', 'small', 'full', 'playwright'];
-const PLAYWRIGHT_NEXT = ['playwright', 'complete'];
 
 const inactive = (entry: Case, useless: Set<string>, groups: Map<string, Placement>) =>
   useless.has(entry.path) ? `${entry.path} este marcat inutil.`
   : placement({ ...entry, placement: groups.get(entry.path) ?? entry.placement }).zone === ARCHIVE ? `${entry.path} este în Arhivă.`
   : undefined;
 
+// The question scenarioStates asks, so a primed answer comes from memory.
+const e2eReady = ({ path, hash, playwright }: Case, history: readonly Run[]) =>
+  askCases([{ path, hash, playwright, runs: runsByCase(history).get(path) ?? [] }])[0].e2eReady;
+
 // Why the case may not run or export as Playwright now, or undefined: only a deterministic case, active and outside the
 // archive, whose Midscene stages passed on its current version. The caller has checked that the catalog has it valid.
 const playwrightRefusal = (entry: Case, history: readonly Run[], useless: Set<string>, groups: Map<string, Placement>) =>
   entry.playwright === false ? `${entry.path} este vizual: rulează doar cu Midscene.`
   : entry.playwright !== true ? `${entry.path} nu are test Playwright.`
-  : inactive(entry, useless, groups) ?? (PLAYWRIGHT_NEXT.includes(scenarioState(entry, history).next) ? undefined
+  : inactive(entry, useless, groups) ?? (e2eReady(entry, history) ? undefined
   : `${entry.path} trece întâi etapele Midscene mare și mică pe versiunea curentă.`);
 
 // An explicit mode runs only an active root case the catalog stages (playwright true or false).

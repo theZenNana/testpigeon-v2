@@ -2,19 +2,10 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.tp2_qualify.crate.needs use answer-answer-returns-goal
-from Rattle.tp2_qualify.specs.Answer use answer
 from Rattle.tp2_qualify.specs.Lemmas.Laws use
-    idle_case_has_no_conflict, last_op_is_known, no_chain_never_continues, op_after_last_is_unknown, ping_has_no_batch,
-    playwright_has_no_models
+    idle_case_has_no_conflict, no_chain_never_continues, playwright_has_no_models
 from Rattle.tp2_qualify.specs.Properties use
     bad_date_is_not_complete, bad_e2e_date_is_not_complete, complete_is_ordered, complete_state_is_ordered,
     newer_failure_returns_to_large, stage_model_is_offered
-from std.List use append-nil, append_assoc
 
-pub ruleset default_tactic = (auto, append-nil, append_assoc)
-
--- Fiecare ramură cere exact operația ei.
-pub answer-answer-returns {𝓁} : answer-answer-returns-goal {𝓁}
-unfolding answer
-answer-answer-returns known = grind_qf
+pub ruleset default_tactic = auto

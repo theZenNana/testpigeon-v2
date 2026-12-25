@@ -4,9 +4,9 @@ use tp2_model::decision::{Decision, score};
 use tp2_model::offer::Offered;
 use tp2_model::proof::{Capture, Found, Proof};
 use tp2_model::review::Review;
-use crate::card::Facts;
-use crate::launch::{Chain, Request};
-use crate::stages::{Case, Run, Version};
+use tp2_qualify::card::Facts;
+use tp2_qualify::launch::{Chain, Request};
+use tp2_qualify::stages::{Case, Run, Version};
 use tp2_wire::{get_bool, get_u32, get_u64, maybe_bool, maybe_i64, maybe_word, word};
 
 ghost { use Rattle.tp2_wire.specs as wire };

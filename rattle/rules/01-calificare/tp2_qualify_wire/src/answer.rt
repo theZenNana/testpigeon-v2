@@ -1,14 +1,14 @@
 //! Câte un răspuns pentru fiecare operație: citește o înregistrare, aplică regula, scrie rezultatul.
 
-use crate::card::{Look, e2e_ready, is_busy, is_qualified, look, modes};
-use crate::launch::{Refusal, check_stage, conflicts, continue_full, other_than_saved};
 use crate::read::{case, facts, found, maybe_decision, offers, proof, request, reviews, runs, version};
-use crate::stages::{Latest, Step, is_set, model_stage, next_stage, stage_model, state};
 use tp2_model::decision::accepted_decision;
 use tp2_model::names::{lite_model, safe_id};
 use tp2_model::offer::{Offered, eligible, execution_model, flow_model};
 use tp2_model::proof::{Flaw, flaw, only_opus};
 use tp2_model::review::{Review, State as Verdict, answers as answered, newest, state as verdict};
+use tp2_qualify::card::{Look, e2e_ready, is_busy, is_qualified, look, modes};
+use tp2_qualify::launch::{Refusal, check_stage, conflicts, continue_full, other_than_saved};
+use tp2_qualify::stages::{Latest, Step, is_set, model_stage, next_stage, stage_model, state};
 use tp2_wire::{get_bool, get_u8, get_u32, get_u64, maybe_bool, maybe_word, put_bool, put_cell, put_u8, put_u32, put_u64, word, words};
 
 ghost { use Rattle.tp2_wire.specs as wire };

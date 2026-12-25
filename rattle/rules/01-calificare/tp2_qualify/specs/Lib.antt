@@ -1,14 +1,10 @@
-pub mod Answer
 pub mod Card
 pub mod Launch
 pub mod Lemmas
 pub mod Properties
-pub mod Read
 pub mod Stages
 pub mod Words
 
-pub from Answer use *
 pub from Card use *
 pub from Launch use *
-pub from Read use *
 pub from Stages use *

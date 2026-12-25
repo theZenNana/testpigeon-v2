@@ -1,6 +1,6 @@
 //! Dispecerul, fără intrări sau ieșiri: [req_id u64LE][op u8][date] -> [req_id u64LE][op u8][răspuns], sau nimic.
 
-use tp2_qualify::{handle_batch, is_op};
+use tp2_qualify_wire::{handle_batch, is_op};
 use tp2_wire::{put_u8, put_u64, unwrap_frame};
 
 pub const MAX_FRAME: usize = 8 * 1024 * 1024;

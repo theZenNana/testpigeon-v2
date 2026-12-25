@@ -2,7 +2,7 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Numbers.Bits use of_little_endian
 pub from Rattle.std.specs.System.Io use Exchange, Own, Transfers, all_calls
 from Rattle.std.specs.System.Io use count_of, is_transfer
-from Rattle.tp2_qualify.specs use handle_batch, is_op
+from Rattle.tp2_qualify_wire.specs use handle_batch, is_op
 from Rattle.tp2_wire.specs use enc_u32, enc_u64, unwrap_frame
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, take, true, ◌++◌, ◌∷◌
 from RattleIntegers.Integer use negsuc, pos

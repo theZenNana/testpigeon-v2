@@ -9,5 +9,5 @@
 -    names_it(&run.actual_model, model) && is_of(step, model) && (!same(model, &TRIAGE) || accepted)
 +    is_of(step, model) && (!same(model, &TRIAGE) || accepted)
  }
- 
+
  /// Etapa Playwright e confirmată de o rulare reușită fără model și fără etapă, care a verificat baza de date.

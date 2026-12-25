@@ -1,0 +1,10 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Operațiile 1-12: citește înregistrările unui lot, cheamă regulile din tp2_model și tp2_qualify, scrie răspunsurile.
+
+mod answer;
+mod read;
+mod tests;
+
+pub use answer::{handle_batch, is_op};
