@@ -1,0 +1,161 @@
+//! Dovada scrisă de procesul copil pentru o rulare cu etapă.
+
+use crate::decision::{Decision, valid_decision, well_formed};
+use crate::names::same;
+use crate::{AGENT_VISUAL, EXECUTION, OPUS, TRIAGE, TRIAGE_KIND, VISUAL};
+
+#[derive(Drop)]
+pub struct Proof {
+    pub model: Vec<u8>,
+    pub hash: Vec<u8>,
+    pub kind: Vec<u8>,
+    pub decision: Option<Decision>,
+    /// Amprenta jurnalului agent-run.
+    pub log: Option<Vec<u8>>,
+}
+
+/// Ce cere rularea și ce se află pe disc lângă dovadă. Lipsa înseamnă că fișierul nu a putut fi folosit.
+#[derive(Drop)]
+pub struct Found {
+    pub model: Vec<u8>,
+    pub hash: Vec<u8>,
+    /// Modelul numit de sumarul Midscene.
+    pub summary: Option<Vec<u8>>,
+    pub capture: Option<Capture>,
+    pub log: Option<Vec<u8>>,
+}
+
+#[derive(Drop)]
+pub struct Capture {
+    pub mode: Vec<u8>,
+    pub digest: Option<Vec<u8>>,
+}
+
+/// De ce nu ține dovada.
+#[derive(Clone, Copy)]
+pub enum Flaw {
+    Malformed,
+    OtherModel,
+    OtherHash,
+    InvalidTriage,
+    NoCapture,
+    OtherCapture,
+    VisualSummary,
+    OtherSummary,
+    NotOpus,
+    NoLog,
+    OtherLog,
+}
+
+/// Ambele lipsesc sau ambele sunt același text.
+#[total]
+pub fn same_option(left: &Option<Vec<u8>>, right: &Option<Vec<u8>>) -> bool
+    ensures { result ≡ specs.same_option left.now right.now }
+{
+    match left {
+        Some(left) => names_it(right, left),
+        None => right.is_none(),
+    }
+}
+
+/// Textul există și e cel cerut.
+#[total]
+pub fn names_it(found: &Option<Vec<u8>>, wanted: &[u8]) -> bool
+    ensures { result ≡ specs.names_it found.now wanted.now }
+{
+    match found {
+        Some(found) => same(found, wanted),
+        None => false,
+    }
+}
+
+#[total]
+fn malformed(proof: &Proof) -> bool
+    ensures { result ≡ specs.malformed proof.now }
+{
+    let bad = match &proof.decision {
+        Some(decision) => !well_formed(decision),
+        None => false,
+    };
+    let known = same(&proof.kind, &EXECUTION) || same(&proof.kind, &VISUAL) || same(&proof.kind, &AGENT_VISUAL)
+        || same(&proof.kind, &TRIAGE_KIND);
+    bad || !known
+}
+
+/// O dovadă Gemini cere modelul, felul și decizia validă, fără model în sumar, pe captura care e încă pe disc.
+#[total]
+fn triage_flaw(proof: &Proof, found: &Found) -> Option<Flaw>
+    ensures { result ≡ specs.triage_flaw proof.now found.now }
+{
+    let Some(decision) = &proof.decision else {
+        return Some(Flaw::InvalidTriage);
+    };
+    if !same(&proof.model, &TRIAGE) || !same(&proof.kind, &TRIAGE_KIND) || !valid_decision(decision) || found.summary.is_some() {
+        return Some(Flaw::InvalidTriage);
+    }
+    let Some(capture) = &found.capture else {
+        return Some(Flaw::NoCapture);
+    };
+    if !same(&decision.mode, &capture.mode) || !same_option(&decision.digest, &capture.digest) {
+        return Some(Flaw::OtherCapture);
+    }
+    None
+}
+
+/// O dovadă obișnuită: sumarul unei rulări vizuale numește modelul ei, celelalte sumare nu numesc altul, iar o rulare
+/// agent-visual e a lui Opus, pe jurnalul verificat.
+#[total]
+fn run_flaw(proof: &Proof, found: &Found) -> Option<Flaw>
+    ensures { result ≡ specs.run_flaw proof.now found.now }
+{
+    let summary = names_it(&found.summary, &proof.model);
+    if same(&proof.kind, &VISUAL) {
+        return if summary { None } else { Some(Flaw::VisualSummary) };
+    }
+    if found.summary.is_some() && !summary {
+        return Some(Flaw::OtherSummary);
+    }
+    if !same(&proof.kind, &AGENT_VISUAL) {
+        return None;
+    }
+    if !same(&proof.model, &OPUS) {
+        return Some(Flaw::NotOpus);
+    }
+    let Some(log) = &found.log else {
+        return Some(Flaw::NoLog);
+    };
+    if names_it(&proof.log, log) { None } else { Some(Flaw::OtherLog) }
+}
+
+/// Primul motiv pentru care dovada nu ține, în ordinea verificărilor. `None` înseamnă că ține pentru modelul și versiunea cerute.
+#[total]
+pub fn flaw(proof: &Proof, found: &Found) -> Option<Flaw>
+    ensures { result ≡ specs.flaw proof.now found.now }
+{
+    if malformed(proof) {
+        return Some(Flaw::Malformed);
+    }
+    if !same(&proof.model, &found.model) {
+        return Some(Flaw::OtherModel);
+    }
+    if !same(&proof.hash, &found.hash) {
+        return Some(Flaw::OtherHash);
+    }
+    if same(&proof.model, &TRIAGE) || same(&proof.kind, &TRIAGE_KIND) || proof.decision.is_some() {
+        return triage_flaw(proof, found);
+    }
+    run_flaw(proof, found)
+}
+
+/// O rulare agent-visual nu lasă în metricile Midscene alt model decât Opus.
+#[total]
+pub fn only_opus(models: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.only_opus models.now }
+{
+    for model in models {
+        if !same(model, &OPUS) {
+            return false;
+        }
+    }
+    true
+}

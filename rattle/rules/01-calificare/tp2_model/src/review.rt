@@ -1,0 +1,140 @@
+//! Ce spun verificările făcute de modele unei rulări. Contează doar ultima cerere către fiecare model.
+
+use crate::names::same;
+use crate::{CONFIRMED, DISPUTED, QUEUED, RUNNING, UNCLEAR};
+
+#[derive(Drop)]
+pub struct Review {
+    pub id: u64,
+    pub model: Vec<u8>,
+    pub status: Vec<u8>,
+}
+
+/// Cea mai nouă cerere către un model: locul în listă și id-ul.
+#[derive(Clone, Copy)]
+pub struct Newest {
+    pub at: usize,
+    pub id: u64,
+    pub answer: Answer,
+}
+
+#[derive(Clone, Copy)]
+pub enum Answer {
+    /// În coadă sau în lucru.
+    Open,
+    Confirmed,
+    /// Contestat sau neclar.
+    Other,
+    /// Eroare: nu e un răspuns.
+    Failed,
+}
+
+#[derive(Clone, Copy)]
+pub enum State {
+    Unasked,
+    Pending,
+    Validated,
+    Attention,
+}
+
+#[total]
+fn answer(status: &[u8]) -> Answer
+    ensures { result ≡ specs.answer status.now }
+{
+    if same(status, &QUEUED) || same(status, &RUNNING) {
+        Answer::Open
+    } else if same(status, &CONFIRMED) {
+        Answer::Confirmed
+    } else if same(status, &DISPUTED) || same(status, &UNCLEAR) {
+        Answer::Other
+    } else {
+        Answer::Failed
+    }
+}
+
+/// Ultima cerere către model e cea cu id-ul cel mai mare. La id-uri egale rămâne prima din listă.
+#[total]
+pub fn newest(model: &[u8], reviews: &[Review]) -> Option<Newest>
+    ensures { result ≡ specs.newest model.now reviews.now }
+{
+    let mut best: Option<Newest> = None;
+    let mut at = 0;
+    for it in reviews {
+        let is_newer = match best {
+            Some(best) => best.id < it.id,
+            None => true,
+        };
+        if is_newer && same(&it.model, model) {
+            best = Some(Newest { at, id: it.id, answer: answer(&it.status) });
+        }
+        at += 1;
+    }
+    best
+}
+
+/// Câte modele cerute au dat un răspuns: confirmat, contestat sau neclar.
+#[total]
+pub fn answers(required: &[Vec<u8>], reviews: &[Review]) -> usize
+    ensures { result ≡ specs.answers reviews.now required.now }
+{
+    let mut count = 0;
+    for model in required {
+        if let Some(Newest { at: _, id: _, answer: Answer::Confirmed | Answer::Other }) = newest(model, reviews) {
+            count += 1;
+        }
+    }
+    count
+}
+
+#[total]
+fn any_open(reviews: &[Review], all: &[Review]) -> bool
+    ensures { result ≡ specs.any_open all.now reviews.now }
+{
+    for it in reviews {
+        if let Some(Newest { at: _, id: _, answer: Answer::Open }) = newest(&it.model, all) {
+            return true;
+        }
+    }
+    false
+}
+
+#[total]
+fn all_confirmed(reviews: &[Review], all: &[Review]) -> bool
+    ensures { result ≡ specs.all_confirmed all.now reviews.now }
+{
+    for it in reviews {
+        let Some(Newest { at: _, id: _, answer: Answer::Confirmed }) = newest(&it.model, all) else {
+            return false;
+        };
+    }
+    true
+}
+
+#[total]
+fn all_asked(required: &[Vec<u8>], reviews: &[Review]) -> bool
+    ensures { result ≡ specs.all_asked reviews.now required.now }
+{
+    for model in required {
+        if newest(model, reviews).is_none() {
+            return false;
+        }
+    }
+    true
+}
+
+/// Fără cereri nu există stare. O cerere neterminată ține rularea în așteptare. Validarea cere ca toate ultimele răspunsuri
+/// să confirme și fiecare model cerut să fi fost întrebat. Orice altceva cere atenție.
+#[total]
+pub fn state(reviews: &[Review], required: &[Vec<u8>]) -> State
+    ensures { result ≡ specs.state reviews.now required.now }
+{
+    if reviews.len() == 0 {
+        State::Unasked
+    } else if any_open(reviews, reviews) {
+        State::Pending
+    } else if all_confirmed(reviews, reviews) && all_asked(required, reviews) {
+        State::Validated
+    } else {
+        State::Attention
+    }
+}

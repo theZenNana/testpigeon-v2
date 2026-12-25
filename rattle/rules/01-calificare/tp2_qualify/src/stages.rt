@@ -1,0 +1,307 @@
+//! Etapele confirmate de istoric și etapa care urmează.
+
+use crate::{
+    ASTRA, ERROR, FAILED, GLM, GPT55, INTERRUPTED, LARGE, PASSED, PLAYWRIGHT, SMALL, SOL56, SOL61, TERRA,
+};
+use tp2_model::decision::{Decision, accepted_decision};
+use tp2_model::names::{is_root_case, same};
+use tp2_model::proof::names_it;
+use tp2_model::{LUNA, OPUS, QUEUED, RUNNING, TRIAGE};
+
+#[derive(Clone, Copy)]
+pub enum Step {
+    Large,
+    Small,
+    Playwright,
+}
+
+/// O versiune a unui caz: calea și amprenta fișierului.
+#[derive(Drop)]
+pub struct Version {
+    pub path: Vec<u8>,
+    pub hash: Vec<u8>,
+}
+
+#[derive(Drop)]
+pub struct Case {
+    pub version: Version,
+    /// Cazul are reluare Playwright. Lipsa înseamnă un caz fără calificare.
+    pub playwright: Option<bool>,
+}
+
+/// O rulare din istoric. Datele sunt în milisecunde, iar una necitibilă lipsește.
+#[derive(Drop)]
+pub struct Run {
+    pub path: Vec<u8>,
+    pub hash: Option<Vec<u8>>,
+    pub recording: bool,
+    pub engine: Option<Vec<u8>>,
+    pub stage: Option<Vec<u8>>,
+    pub status: Vec<u8>,
+    pub model: Option<Vec<u8>>,
+    pub actual_model: Option<Vec<u8>>,
+    pub decision: Option<Decision>,
+    pub started: Option<i64>,
+    pub ended: Option<i64>,
+    pub verify_db: bool,
+}
+
+#[derive(Clone, Copy)]
+pub enum Status {
+    /// În coadă sau în lucru.
+    Open,
+    Passed,
+    /// Picată, cu eroare sau întreruptă.
+    Failed,
+    Unknown,
+}
+
+/// Cea mai nouă rulare a unei etape: locul ei în istoric și ce contează la calificare.
+#[derive(Clone, Copy)]
+pub struct Latest {
+    pub at: usize,
+    pub status: Status,
+    pub confirmed: bool,
+    pub started: Option<i64>,
+    pub ended: Option<i64>,
+}
+
+/// Starea calificării. Fără etapă următoare, calificarea e completă.
+#[derive(Clone, Copy)]
+pub struct State {
+    pub large: Option<Latest>,
+    pub small: Option<Latest>,
+    pub playwright: Option<Latest>,
+    pub next: Option<Step>,
+}
+
+/// Da, și nu doar cunoscut.
+#[total]
+pub fn is_set(flag: Option<bool>) -> bool
+    ensures { result ≡ specs.is_set flag }
+{
+    match flag {
+        Some(flag) => flag,
+        None => false,
+    }
+}
+
+#[total]
+fn status(text: &[u8]) -> Status
+    ensures { result ≡ specs.status text.now }
+{
+    if same(text, &QUEUED) || same(text, &RUNNING) {
+        Status::Open
+    } else if same(text, &PASSED) {
+        Status::Passed
+    } else if same(text, &FAILED) || same(text, &ERROR) || same(text, &INTERRUPTED) {
+        Status::Failed
+    } else {
+        Status::Unknown
+    }
+}
+
+/// Clasa unui model: mare, mic sau niciuna. Doar modelele dintr-o clasă pot confirma o etapă.
+#[total]
+pub fn model_stage(id: &[u8]) -> Option<Step>
+    ensures { result ≡ specs.model_stage id.now }
+{
+    if same(id, &TRIAGE) || same(id, &OPUS) || same(id, &ASTRA) || same(id, &SOL61) || same(id, &SOL56) || same(id, &TERRA)
+        || same(id, &GPT55)
+    {
+        Some(Step::Large)
+    } else if same(id, &LUNA) || same(id, &GLM) {
+        Some(Step::Small)
+    } else {
+        None
+    }
+}
+
+/// Modelul e din clasa etapei. Etapa Playwright nu are modele.
+#[total]
+pub fn is_of(step: Step, id: &[u8]) -> bool
+    ensures { result ≡ specs.is_of step id.now }
+{
+    match (step, model_stage(id)) {
+        (Step::Large, Some(Step::Large)) | (Step::Small, Some(Step::Small)) => true,
+        _ => false,
+    }
+}
+
+/// O rulare aparține etapei dacă e pe aceeași cale și versiune, nu e înregistrare și poartă semnul etapei.
+#[total]
+fn belongs(step: Step, of: &Version, run: &Run) -> bool
+    ensures { result ≡ specs.belongs step of.now run.now }
+{
+    let marked = match step {
+        Step::Large => run.engine.is_none() && names_it(&run.stage, &LARGE),
+        Step::Small => run.engine.is_none() && names_it(&run.stage, &SMALL),
+        Step::Playwright => names_it(&run.engine, &PLAYWRIGHT),
+    };
+    marked && !run.recording && same(&run.path, &of.path) && names_it(&run.hash, &of.hash)
+}
+
+/// O etapă cu model e confirmată de o rulare reușită în care a lucrat chiar modelul cerut, din clasa etapei. Verificarea
+/// Gemini cere și o decizie acceptată.
+#[total]
+fn confirmed_by_model(step: Step, run: &Run) -> bool
+    ensures { result ≡ specs.confirmed_by_model step run.now }
+{
+    let Some(model) = &run.model else {
+        return false;
+    };
+    let accepted = match &run.decision {
+        Some(decision) => accepted_decision(decision),
+        None => false,
+    };
+    names_it(&run.actual_model, model) && is_of(step, model) && (!same(model, &TRIAGE) || accepted)
+}
+
+/// Etapa Playwright e confirmată de o rulare reușită fără model și fără etapă, care a verificat baza de date.
+#[total]
+fn confirmed(step: Step, run: &Run) -> bool
+    ensures { result ≡ specs.confirmed step run.now }
+{
+    let proved = match step {
+        Step::Playwright => run.model.is_none() && run.stage.is_none() && run.verify_db,
+        Step::Large | Step::Small => confirmed_by_model(step, run),
+    };
+    same(&run.status, &PASSED) && proved
+}
+
+/// Prima rulare a etapei din istoric, care vine cu cea mai nouă în față. Una picată o înlocuiește pe cea reușită înainte.
+#[total]
+pub fn newest(step: Step, of: &Version, runs: &[Run]) -> Option<Latest>
+    ensures { result ≡ specs.newest step of.now runs.now }
+{
+    let mut at = 0;
+    for run in runs {
+        if belongs(step, of, run) {
+            return Some(Latest {
+                at,
+                status: status(&run.status),
+                confirmed: confirmed(step, run),
+                started: run.started,
+                ended: run.ended,
+            });
+        }
+        at += 1;
+    }
+    None
+}
+
+/// O etapă ține doar dacă a pornit după ce s-a terminat cea dinainte. O dată lipsă sau necitibilă nu ține.
+#[total]
+fn after(run: Latest, before: Latest) -> bool
+    ensures { result ≡ specs.after run before }
+{
+    match (run.started, before.ended) {
+        (Some(started), Some(ended)) => started >= ended,
+        _ => false,
+    }
+}
+
+/// Prima etapă neconfirmată, în ordinea mare, mic, E2E. E2E contează doar la cazurile cu reluare Playwright.
+#[total]
+fn next(e2e: bool, large: Option<Latest>, small: Option<Latest>, playwright: Option<Latest>) -> Option<Step>
+    ensures { result ≡ specs.next e2e large small playwright }
+{
+    let Some(large) = large else {
+        return Some(Step::Large);
+    };
+    if !large.confirmed {
+        return Some(Step::Large);
+    }
+    let Some(small) = small else {
+        return Some(Step::Small);
+    };
+    if !small.confirmed || !after(small, large) {
+        return Some(Step::Small);
+    }
+    if !e2e {
+        return None;
+    }
+    let Some(playwright) = playwright else {
+        return Some(Step::Playwright);
+    };
+    if playwright.confirmed && after(playwright, small) { None } else { Some(Step::Playwright) }
+}
+
+/// Starea unei versiuni, din istoricul cu cea mai nouă rulare în față. `e2e` cere și etapa Playwright.
+#[total]
+pub fn state(of: &Version, e2e: bool, runs: &[Run]) -> State
+    ensures { result ≡ specs.state of.now e2e runs.now }
+{
+    let large = newest(Step::Large, of, runs);
+    let small = newest(Step::Small, of, runs);
+    let playwright = newest(Step::Playwright, of, runs);
+    let next = next(e2e, large, small, playwright);
+    State { large, small, playwright, next }
+}
+
+/// Etapa cu model pe care o rulează cazul: mare până se confirmă, apoi mic, și după ce E2E s-a deschis.
+#[total]
+pub fn next_stage(next: Option<Step>) -> Step
+    ensures { result ≡ specs.next_stage next }
+{
+    match next {
+        Some(Step::Large) => Step::Large,
+        _ => Step::Small,
+    }
+}
+
+#[total]
+fn offers(models: &[Vec<u8>], id: &[u8]) -> bool
+    ensures { result ≡ specs.offers id.now models.now }
+{
+    for model in models {
+        if same(model, id) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Modelul dacă e oferit, altfel gol.
+#[total]
+fn if_offered<'a>(models: &[Vec<u8>], id: &'a [u8]) -> &'a [u8]
+    ensures { result.now ≡ specs.if_offered models.now id.now }
+{
+    if offers(models, id) { id } else { b"" }
+}
+
+/// Modelul implicit al etapei. La mare, un caz activ cu reluare Playwright, direct în `cases/`, ia verificarea Gemini când
+/// ea și Opus sunt oferite, altfel Opus. La mic, Luna, apoi GLM.
+#[total]
+fn default_model(step: Step, case: &Case, archived: bool, models: &[Vec<u8>]) -> &'static [u8]
+    ensures { result.now ≡ specs.default_model step case.now archived models.now }
+{
+    match step {
+        Step::Large => {
+            let checked = is_set(case.playwright) && is_root_case(&case.version.path) && !archived && offers(models, &TRIAGE);
+            if !offers(models, &OPUS) {
+                b""
+            } else if checked {
+                &TRIAGE
+            } else {
+                &OPUS
+            }
+        }
+        Step::Small => if offers(models, &LUNA) { &LUNA } else { if_offered(models, &GLM) },
+        Step::Playwright => b"",
+    }
+}
+
+/// Alegerea salvată câștigă dacă e din clasa etapei, iar una care nu mai e oferită dă gol, nu alt model. Verificarea Gemini
+/// nu e o alegere.
+#[total]
+pub fn stage_model<'a>(step: Step, case: &Case, archived: bool, models: &[Vec<u8>], preferred: &'a Option<Vec<u8>>) -> &'a [u8]
+    ensures { result.now ≡ specs.stage_model step case.now archived models.now preferred.now }
+{
+    if let Some(preferred) = preferred {
+        if !same(preferred, &TRIAGE) && is_of(step, preferred) {
+            return if_offered(models, preferred);
+        }
+    }
+    default_model(step, case, archived, models)
+}

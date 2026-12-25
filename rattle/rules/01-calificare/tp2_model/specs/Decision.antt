@@ -1,0 +1,32 @@
+-- Decizia Gemini și verdictul Opus.
+
+from Rattle.tp2_model.specs.Names use is_generation, is_hash, is_some, is_uuid, same
+from Rattle.tp2_model.types use GEMINI, RECORD, STUDIO, VIEWPORT, decision-Decision, decision-HALF, decision-ONE
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, false, leb, ltb, not, true, ℕ, ◌&&◌, ◌||◌
+
+abbrev pub same_flag : Bool → Bool → Bool
+same_flag true right = right
+same_flag false right = not right
+
+-- Un câmp care lipsește trece.
+abbrev pub if_some : (List ℕ → Bool) → Option (List ℕ) → Bool
+if_some _ None = true
+if_some test (Some it) = test it
+
+abbrev pub well_formed : decision-Decision → Bool
+well_formed it =
+    is_generation it.id && same it.model GEMINI && same it.provider STUDIO && leb it.score decision-ONE
+      && (same it.mode RECORD || same it.mode VIEWPORT) && if_some is_hash it.digest && if_some is_uuid it.opus_trace
+
+abbrev pub valid_decision : decision-Decision → Bool
+valid_decision it =
+    well_formed it && same_flag (same it.mode VIEWPORT) (is_some it.digest)
+      && same_flag (ltb it.score decision-HALF) (is_some it.opus_trace)
+      && same_flag (is_some it.opus_trace) (is_some it.opus_accepted)
+
+abbrev pub rejected : Option Bool → Bool
+rejected None = false
+rejected (Some accepted) = not accepted
+
+abbrev pub accepted_decision : decision-Decision → Bool
+accepted_decision it = valid_decision it && not (rejected it.opus_accepted)

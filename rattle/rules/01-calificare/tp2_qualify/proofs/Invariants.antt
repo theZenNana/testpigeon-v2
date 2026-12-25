@@ -1,0 +1,24 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌+◌, ◌≡◌, ◌≤◌
+from Rattle.tp2_qualify.crate.given use launch-conflicts-given, stages-newest-given, stages-offers-given
+use Rattle.tp2_qualify.specs as specs
+
+-- Ce a rămas de citit dă același rezultat ca toată lista.
+abbrev pub stages-newest {𝓁} : stages-newest-given {𝓁, _}
+stages-newest = record {
+  loop-run = λ now.
+      (specs.newest_from now.step now.of.now now.at now.run-iterator ≡ specs.newest now.step now.of.now now.args.runs.now)
+      × (now.at + length now.run-iterator ≤ length now.args.runs.now);
+}
+
+abbrev pub stages-offers {𝓁} : stages-offers-given {𝓁, _}
+stages-offers = record {
+  loop-model = λ now. specs.offers now.id.now now.model-iterator ≡ specs.offers now.id.now now.args.models.now;
+}
+
+abbrev pub launch-conflicts {𝓁} : launch-conflicts-given {𝓁, _}
+launch-conflicts = record {
+  loop-other = λ now. specs.conflicts now.mode.now now.other-iterator ≡ specs.conflicts now.mode.now now.args.active.now;
+}

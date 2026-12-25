@@ -1,0 +1,125 @@
+-- Forma identificatorilor, a căilor și a semnăturilor.
+
+from Prim.Native.Nat use suc
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, nat_eq_is_eqb, same_if_list_eq
+from Rattle.core.specs.Traits.Cmp use is_eq, list_eq, nat_cmp
+from Rattle.tp2_model.types use
+    CASES, E2E, EVAL, GEN, GLM_FLASH, GPT5, GPT54, GPT54_MINI, GPT6, Hex, Id, Max, Name, Nil, Plain, SUB, Slug, Versioned,
+    Word, YAML, YML, names-Class, names-Uuid
+from Rattle.tp2_wire.specs use skip
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ, ◌&&◌, ◌+◌, ◌-◌, ◌≡◌,
+    ◌∷◌, ◌||◌
+from std.Path use ap
+
+-- Închisă: în demonstrații contează doar faptele de sub ea.
+pub same : List ℕ → List ℕ → Bool
+same left right = list_eq eqb left right
+
+pub same_is_eq : (left right : List ℕ) → list_eq (λ x y. is_eq (nat_cmp x y)) left right ≡ same left right
+unfolding same
+same_is_eq left right = ap (λ eq. list_eq eq left right) nat_eq_is_eqb
+
+pub same_itself : (text : List ℕ) → same text text ≡ true
+unfolding same
+same_itself text = list_eq_itself eqb text (λ _. grind)
+
+pub equal_if_same : (left right : List ℕ) → same left right ≡ true → left ≡ right
+unfolding same
+equal_if_same left right is = same_if_list_eq eqb left right is (λ x y is. grind only is)
+
+abbrev pub is_some : {A : Type 0} → Option A → Bool
+is_some None = false
+is_some (Some _) = true
+
+abbrev pub between : (low high : ℕ) → ℕ → Bool
+between low high byte = leb low byte && leb byte high
+
+abbrev pub belongs : names-Class → ℕ → Bool
+belongs Plain byte = between 97 122 byte || between 48 57 byte
+belongs Slug byte = between 97 122 byte || between 48 57 byte || eqb byte 45
+belongs Id byte = between 97 122 byte || between 48 57 byte || eqb byte 45 || eqb byte 46
+belongs Word byte = between 97 122 byte || between 48 57 byte || eqb byte 45 || eqb byte 95 || between 65 90 byte
+belongs Hex byte = between 97 102 byte || between 48 57 byte
+belongs Name byte = not (eqb byte 47)
+
+abbrev pub all : names-Class → List ℕ → Bool
+all _ [] = true
+all class (byte ∷ rest) = belongs class byte && all class rest
+
+abbrev pub word : names-Class → (most : ℕ) → List ℕ → Bool
+word class most text = ltb 0 (length text) && leb (length text) most && all class text
+
+abbrev pub named : names-Class → (ending text : List ℕ) → Bool
+named class ending text =
+    let size = length text - length ending in
+    ltb (length ending) (length text) && same (drop size text) ending && all class (take size text)
+
+abbrev pub starts : names-Class → List ℕ → Bool
+starts _ [] = false
+starts class (first ∷ _) = belongs class first
+
+-- `sub/glm-5.3-flash`, `sub/gpt-5.<versiune>`, `sub/gpt-6` sau `sub/gpt-6` urmat de `.` ori `-` și o versiune.
+abbrev pub safe_id : List ℕ → Bool
+safe_id id = starts Plain id && word Id 64 id
+
+abbrev pub gpt5 : List ℕ → Bool
+gpt5 name = elim (skip GPT5 name) [ None ↦ false | Some version ↦ ltb 0 (length version) && all Id version ]
+
+abbrev pub marked : List ℕ → Bool
+marked [] = true
+marked (mark ∷ version) = (eqb mark 45 || eqb mark 46) && ltb 0 (length version) && all Id version
+
+abbrev pub gpt6 : List ℕ → Bool
+gpt6 name = elim (skip GPT6 name) [ None ↦ false | Some rest ↦ marked rest ]
+
+abbrev pub lite_model : List ℕ → Bool
+lite_model id = elim (skip SUB id) [
+    None ↦ false
+  | Some name ↦ (same name GLM_FLASH || gpt5 name || gpt6 name) && not (same id GPT54) && not (same id GPT54_MINI)
+  ]
+
+abbrev pub is_eval : List ℕ → Bool
+is_eval path = is_some (skip EVAL path)
+
+abbrev pub is_e2e : List ℕ → Bool
+is_e2e path = is_some (skip E2E path)
+
+abbrev pub is_root_case : List ℕ → Bool
+is_root_case path = elim (skip CASES path) [
+    None ↦ false
+  | Some name ↦ starts Plain name && leb (length name) 105 && named Slug YAML name
+  ]
+
+abbrev pub takes_opus : List ℕ → Bool
+takes_opus path = elim (skip CASES path) [
+    None ↦ false
+  | Some name ↦ eqb (length name) 0 || named Name YAML name || named Name YML name
+  ]
+
+abbrev pub is_hash : List ℕ → Bool
+is_hash text = eqb (length text) 64 && all Hex text
+
+abbrev pub is_generation : List ℕ → Bool
+is_generation id = elim (skip GEN id) [ None ↦ false | Some rest ↦ word Word 150 rest ]
+
+abbrev pub lower : ℕ → ℕ
+lower byte = cond (between 65 90 byte) (byte + 32) byte
+
+abbrev pub uuid_digit : names-Uuid → (at byte : ℕ) → Bool
+uuid_digit Versioned at byte =
+    cond (eqb at 14) (between 49 56 byte)
+      (cond (eqb at 19) (between 56 57 byte || between 97 98 (lower byte)) (belongs Hex (lower byte)))
+uuid_digit Nil _ byte = eqb byte 48
+uuid_digit Max _ byte = eqb (lower byte) 102
+
+abbrev pub uuid_byte : names-Uuid → (at byte : ℕ) → Bool
+uuid_byte kind at byte =
+    cond (eqb at 8 || eqb at 13 || eqb at 18 || eqb at 23) (eqb byte 45) (uuid_digit kind at byte)
+
+abbrev pub uuid_of : names-Uuid → (at : ℕ) → List ℕ → Bool
+uuid_of _ _ [] = true
+uuid_of kind at (byte ∷ rest) = uuid_byte kind at byte && uuid_of kind (suc at) rest
+
+abbrev pub is_uuid : List ℕ → Bool
+is_uuid text = eqb (length text) 36 && (uuid_of Versioned 0 text || uuid_of Nil 0 text || uuid_of Max 0 text)

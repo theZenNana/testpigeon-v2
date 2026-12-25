@@ -1,0 +1,120 @@
+-- Ce rulare cu etapă intră în coadă și cu ce continuă o rulare cap-coadă.
+
+from Rattle.tp2_model.specs use is_hash, is_root_case, is_some, names_it, same
+from Rattle.tp2_qualify.specs.Stages use is_of, next_stage, state
+from Rattle.tp2_qualify.types use
+    BadChain, BadPath, FULL, LARGE, Large, Needs, NoChain, NoDatabase, NoHash, NotSaved, OtherClass, OtherStage, PLAYWRIGHT,
+    Playwright, PlaywrightExtras, Recording, SMALL, Small, TooEarly, UnknownEngine, UnknownMode, UnknownStage,
+    launch-Chain, launch-Refusal, launch-Request, stages-Latest, stages-Run, stages-State, stages-Step, stages-Version
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, not, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub or_else : Option launch-Refusal → Option launch-Refusal → Option launch-Refusal
+or_else None second = second
+or_else (Some first) _ = Some first
+
+abbrev pub too_early : Option stages-Step → Option launch-Refusal
+too_early None = None
+too_early (Some Large) = Some (TooEarly Large)
+too_early (Some Small) = Some (TooEarly Small)
+too_early (Some Playwright) = None
+
+abbrev pub has_chain : Option launch-Chain → Bool
+has_chain None = false
+has_chain (Some _) = true
+
+abbrev pub check_playwright : launch-Request → Option stages-Step → Option launch-Refusal
+check_playwright run next =
+    cond (is_some run.stage || is_some run.model || is_some run.mode || has_chain run.chain || not run.verify_db)
+      (Some PlaywrightExtras) (too_early next)
+
+abbrev pub breaks_saved : stages-Step → (saved model : Option (List ℕ)) → Bool
+breaks_saved _ None _ = false
+breaks_saved step (Some saved) model = is_of step saved && not (names_it model saved)
+
+abbrev pub check_small : (small : List ℕ) → (saved : Option (List ℕ)) → Option launch-Refusal
+check_small small saved =
+    cond (is_of Small small) (cond (breaks_saved Small saved (Some small)) (Some NotSaved) None) (Some BadChain)
+
+abbrev pub check_steps :
+  (small : Option (List ℕ)) → (playwright : Option Bool) → (saved : Option (List ℕ)) → Option launch-Refusal
+check_steps None _ _ = Some BadChain
+check_steps (Some _) None _ = Some BadChain
+check_steps (Some small) (Some _) saved = check_small small saved
+
+abbrev pub check_full : Option launch-Chain → (saved : Option (List ℕ)) → Option launch-Refusal
+check_full None _ = Some BadChain
+check_full (Some chain) saved = check_steps chain.small_model chain.playwright saved
+
+abbrev pub check_chain : launch-Request → (saved : Option (List ℕ)) → Option launch-Refusal
+check_chain run saved =
+    cond (names_it run.mode FULL) (cond run.verify_db (check_full run.chain saved) (Some NoDatabase))
+      (cond (has_chain run.chain) (Some NoChain) None)
+
+abbrev pub is_class : stages-Step → (model : Option (List ℕ)) → Bool
+is_class _ None = false
+is_class step (Some model) = is_of step model
+
+abbrev pub is_mode : Option (List ℕ) → Bool
+is_mode mode = not (is_some mode) || names_it mode SMALL || names_it mode LARGE || names_it mode FULL
+
+abbrev pub check_mode : stages-Step → (mode : Option (List ℕ)) → Option launch-Refusal
+check_mode Large mode = cond (names_it mode SMALL) (Some (OtherStage Small)) None
+check_mode Small mode = cond (is_some mode && not (names_it mode SMALL)) (Some (OtherStage Large)) None
+check_mode Playwright _ = None
+
+abbrev pub check_turn : (step needed : stages-Step) → (mode : Option (List ℕ)) → Option launch-Refusal
+check_turn Large Large _ = None
+check_turn Large Small mode = cond (is_some mode) None (Some (Needs Small))
+check_turn Large Playwright _ = None
+check_turn Small Large _ = Some (Needs Large)
+check_turn Small Small _ = None
+check_turn Small Playwright _ = None
+check_turn Playwright _ _ = None
+
+abbrev pub check_model :
+  launch-Request → stages-Step → Option stages-Step → (saved : Option (List ℕ)) → Option launch-Refusal
+check_model run step next saved =
+    cond (is_class step run.model)
+      (cond (is_mode run.mode)
+        (or_else (check_mode step run.mode)
+          (or_else (check_chain run saved)
+            (or_else (check_turn step (next_stage next) run.mode)
+              (cond (breaks_saved step saved run.model) (Some NotSaved) None))))
+        (Some UnknownMode))
+      (Some OtherClass)
+
+abbrev pub check_staged : launch-Request → (saved : Option (List ℕ)) → Option stages-Step → Option launch-Refusal
+check_staged run saved next =
+    cond (names_it run.stage LARGE) (check_model run Large next saved)
+      (cond (names_it run.stage SMALL) (check_model run Small next saved) (Some UnknownStage))
+
+abbrev pub check_stage : launch-Request → (saved : Option (List ℕ)) → List stages-Run → Option launch-Refusal
+check_stage run saved runs =
+    cond (is_hash run.version.hash)
+      (cond (is_root_case run.version.path)
+        (cond run.recording (Some Recording)
+          (cond (names_it run.engine PLAYWRIGHT) (check_playwright run (state run.version true runs).next)
+            (cond (is_some run.engine) (Some UnknownEngine) (check_staged run saved (state run.version true runs).next))))
+        (Some BadPath))
+      (Some NoHash)
+
+abbrev pub is_at : Option stages-Latest → (at : ℕ) → Bool
+is_at None _ = false
+is_at (Some latest) at = eqb latest.at at
+
+abbrev pub continues : (parent : ℕ) → stages-State → Option stages-Step → Bool
+continues _ _ None = false
+continues _ _ (Some Large) = false
+continues parent state (Some Small) = is_at state.large parent
+continues parent state (Some Playwright) = is_at state.small parent
+
+abbrev pub if_continues : (parent : ℕ) → stages-State → Option stages-Step
+if_continues parent state = cond (continues parent state state.next) state.next None
+
+abbrev pub continue_full : stages-Version → (chain : Option Bool) → (parent : ℕ) → List stages-Run → Option stages-Step
+continue_full _ None _ _ = None
+continue_full of (Some e2e) parent runs = if_continues parent (state of e2e runs)
+
+abbrev pub conflicts : (mode : Option (List ℕ)) → (active : List (List ℕ)) → Bool
+conflicts _ [] = false
+conflicts mode (other ∷ rest) = names_it mode FULL || same other FULL || conflicts mode rest

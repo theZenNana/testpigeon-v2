@@ -1,0 +1,68 @@
+-- Primul motiv pentru care o dovadă de etapă nu ține.
+
+from Rattle.tp2_model.specs.Decision use valid_decision, well_formed
+from Rattle.tp2_model.specs.Names use is_some, same
+from Rattle.tp2_model.types use
+    AGENT_VISUAL, EXECUTION, InvalidTriage, Malformed, NoCapture, NoLog, NotOpus, OPUS, OtherCapture, OtherHash, OtherLog,
+    OtherModel, OtherSummary, TRIAGE, TRIAGE_KIND, VISUAL, VisualSummary, decision-Decision, proof-Capture, proof-Flaw,
+    proof-Found, proof-Proof
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, not, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub names_it : Option (List ℕ) → List ℕ → Bool
+names_it None _ = false
+names_it (Some found) wanted = same found wanted
+
+abbrev pub same_option : (left right : Option (List ℕ)) → Bool
+same_option None right = not (is_some right)
+same_option (Some left) right = names_it right left
+
+abbrev pub bad_decision : Option decision-Decision → Bool
+bad_decision None = false
+bad_decision (Some decision) = not (well_formed decision)
+
+abbrev pub malformed : proof-Proof → Bool
+malformed proof =
+    bad_decision proof.decision
+      || not (same proof.kind EXECUTION || same proof.kind VISUAL || same proof.kind AGENT_VISUAL
+        || same proof.kind TRIAGE_KIND)
+
+abbrev pub capture_flaw : decision-Decision → Option proof-Capture → Option proof-Flaw
+capture_flaw _ None = Some NoCapture
+capture_flaw decision (Some capture) =
+    cond (same decision.mode capture.mode && same_option decision.digest capture.digest) None (Some OtherCapture)
+
+abbrev pub decision_flaw : proof-Proof → proof-Found → Option decision-Decision → Option proof-Flaw
+decision_flaw _ _ None = Some InvalidTriage
+decision_flaw proof found (Some decision) =
+    cond (same proof.model TRIAGE && same proof.kind TRIAGE_KIND && valid_decision decision
+        && not (is_some found.summary))
+      (capture_flaw decision found.capture) (Some InvalidTriage)
+
+abbrev pub triage_flaw : proof-Proof → proof-Found → Option proof-Flaw
+triage_flaw proof found = decision_flaw proof found proof.decision
+
+abbrev pub log_flaw : (proved found : Option (List ℕ)) → Option proof-Flaw
+log_flaw _ None = Some NoLog
+log_flaw proved (Some log) = cond (names_it proved log) None (Some OtherLog)
+
+abbrev pub run_flaw : proof-Proof → proof-Found → Option proof-Flaw
+run_flaw proof found =
+    let summary = names_it found.summary proof.model in
+    cond (same proof.kind VISUAL) (cond summary None (Some VisualSummary))
+      (cond (is_some found.summary && not summary) (Some OtherSummary)
+        (cond (same proof.kind AGENT_VISUAL)
+          (cond (same proof.model OPUS) (log_flaw proof.log found.log) (Some NotOpus)) None))
+
+abbrev pub flaw : proof-Proof → proof-Found → Option proof-Flaw
+flaw proof found =
+    cond (malformed proof) (Some Malformed)
+      (cond (same proof.model found.model)
+        (cond (same proof.hash found.hash)
+          (cond (same proof.model TRIAGE || same proof.kind TRIAGE_KIND || is_some proof.decision)
+            (triage_flaw proof found) (run_flaw proof found))
+          (Some OtherHash))
+        (Some OtherModel))
+
+abbrev pub only_opus : List (List ℕ) → Bool
+only_opus [] = true
+only_opus (model ∷ rest) = same model OPUS && only_opus rest

@@ -1,0 +1,206 @@
+//! Ce rulare cu etapă intră în coadă și cu ce continuă o rulare cap-coadă.
+
+use crate::stages::{Latest, Run, Step, Version, is_of, next_stage, state};
+use crate::{FULL, LARGE, PLAYWRIGHT, SMALL};
+use tp2_model::names::{is_hash, is_root_case, same};
+use tp2_model::proof::names_it;
+
+/// O rulare care cere loc în coadă. Un câmp cu alt tip decât cel așteptat lipsește.
+#[derive(Drop)]
+pub struct Request {
+    pub version: Version,
+    pub recording: bool,
+    pub engine: Option<Vec<u8>>,
+    pub stage: Option<Vec<u8>>,
+    pub model: Option<Vec<u8>>,
+    pub mode: Option<Vec<u8>>,
+    pub chain: Option<Chain>,
+    pub verify_db: bool,
+}
+
+/// Pașii de după primul, la o rulare cap-coadă.
+#[derive(Drop)]
+pub struct Chain {
+    pub small_model: Option<Vec<u8>>,
+    pub playwright: Option<bool>,
+}
+
+/// De ce nu intră rularea în coadă.
+#[derive(Clone, Copy)]
+pub enum Refusal {
+    NoHash,
+    BadPath,
+    Recording,
+    PlaywrightExtras,
+    TooEarly(Step),
+    UnknownEngine,
+    UnknownStage,
+    OtherClass,
+    UnknownMode,
+    OtherStage(Step),
+    NoDatabase,
+    BadChain,
+    NotSaved,
+    NoChain,
+    Needs(Step),
+}
+
+/// Reluarea Playwright nu ia etapă, model, mod sau lanț, verifică baza de date și așteaptă ambele etape cu model.
+#[total]
+fn check_playwright(run: &Request, next: Option<Step>) -> Option<Refusal>
+    ensures { result ≡ specs.check_playwright run.now next }
+{
+    if run.stage.is_some() || run.model.is_some() || run.mode.is_some() || run.chain.is_some() || !run.verify_db {
+        return Some(Refusal::PlaywrightExtras);
+    }
+    match next {
+        Some(Step::Large) => Some(Refusal::TooEarly(Step::Large)),
+        Some(Step::Small) => Some(Refusal::TooEarly(Step::Small)),
+        _ => None,
+    }
+}
+
+/// Modelul salvat obligă doar etapa din clasa lui.
+#[total]
+fn breaks_saved(step: Step, saved: &Option<Vec<u8>>, model: &Option<Vec<u8>>) -> bool
+    ensures { result ≡ specs.breaks_saved step saved.now model.now }
+{
+    match saved {
+        Some(saved) => is_of(step, saved) && !names_it(model, saved),
+        None => false,
+    }
+}
+
+/// O rulare cap-coadă verifică baza de date și știe modelul mic și dacă urmează Playwright. Alt mod nu are lanț.
+#[total]
+fn check_chain(run: &Request, saved: &Option<Vec<u8>>) -> Option<Refusal>
+    ensures { result ≡ specs.check_chain run.now saved.now }
+{
+    if !names_it(&run.mode, &FULL) {
+        return if run.chain.is_some() { Some(Refusal::NoChain) } else { None };
+    }
+    if !run.verify_db {
+        return Some(Refusal::NoDatabase);
+    }
+    let Some(Chain { small_model: Some(small), playwright: Some(_) }) = &run.chain else {
+        return Some(Refusal::BadChain);
+    };
+    if !is_of(Step::Small, small) {
+        return Some(Refusal::BadChain);
+    }
+    let kept = match saved {
+        Some(saved) => !is_of(Step::Small, saved) || same(small, saved),
+        None => true,
+    };
+    if kept { None } else { Some(Refusal::NotSaved) }
+}
+
+/// Modul `small` rulează etapa mică, iar `large` și `full` pe cea mare. Ele o pot repeta și după ce s-a confirmat. Fără mod,
+/// rularea trebuie să fie pentru etapa la care a ajuns cazul.
+#[total]
+fn check_model(run: &Request, step: Step, next: Option<Step>, saved: &Option<Vec<u8>>) -> Option<Refusal>
+    ensures { result ≡ specs.check_model run.now step next saved.now }
+{
+    let of_class = match &run.model {
+        Some(model) => is_of(step, model),
+        None => false,
+    };
+    if !of_class {
+        return Some(Refusal::OtherClass);
+    }
+    let is_small = names_it(&run.mode, &SMALL);
+    if run.mode.is_some() && !is_small && !names_it(&run.mode, &LARGE) && !names_it(&run.mode, &FULL) {
+        return Some(Refusal::UnknownMode);
+    }
+    match (step, is_small) {
+        (Step::Large, true) => return Some(Refusal::OtherStage(Step::Small)),
+        (Step::Small, false) => {
+            if run.mode.is_some() {
+                return Some(Refusal::OtherStage(Step::Large));
+            }
+        }
+        _ => {}
+    }
+    if let Some(refusal) = check_chain(run, saved) {
+        return Some(refusal);
+    }
+    match (step, next_stage(next)) {
+        (Step::Large, Step::Small) => {
+            if run.mode.is_none() {
+                return Some(Refusal::Needs(Step::Small));
+            }
+        }
+        (Step::Small, Step::Large) => return Some(Refusal::Needs(Step::Large)),
+        _ => {}
+    }
+    if breaks_saved(step, saved, &run.model) { Some(Refusal::NotSaved) } else { None }
+}
+
+/// O rulare cu etapă sau Playwright, față de istoricul cazului ei. `None` înseamnă că intră în coadă.
+#[total]
+pub fn check_stage(run: &Request, saved: &Option<Vec<u8>>, runs: &[Run]) -> Option<Refusal>
+    ensures { result ≡ specs.check_stage run.now saved.now runs.now }
+{
+    if !is_hash(&run.version.hash) {
+        return Some(Refusal::NoHash);
+    }
+    if !is_root_case(&run.version.path) {
+        return Some(Refusal::BadPath);
+    }
+    if run.recording {
+        return Some(Refusal::Recording);
+    }
+    let next = state(&run.version, true, runs).next;
+    if names_it(&run.engine, &PLAYWRIGHT) {
+        return check_playwright(run, next);
+    }
+    if run.engine.is_some() {
+        return Some(Refusal::UnknownEngine);
+    }
+    if names_it(&run.stage, &LARGE) {
+        check_model(run, Step::Large, next, saved)
+    } else if names_it(&run.stage, &SMALL) {
+        check_model(run, Step::Small, next, saved)
+    } else {
+        Some(Refusal::UnknownStage)
+    }
+}
+
+#[total]
+fn is_at(latest: Option<Latest>, at: u64) -> bool
+    ensures { result ≡ specs.is_at latest at }
+{
+    match latest {
+        Some(latest) => latest.at as u64 == at,
+        None => false,
+    }
+}
+
+/// Pasul de după o rulare cap-coadă care tocmai și-a confirmat etapa: mic după mare, apoi Playwright dacă lanțul îl cere.
+/// Dacă între timp altă rulare a luat locul părintelui, sau rularea nu are lanț, nu urmează nimic.
+#[total]
+pub fn continue_full(of: &Version, chain: Option<bool>, parent: u64, runs: &[Run]) -> Option<Step>
+    ensures { result ≡ specs.continue_full of.now chain parent runs.now }
+{
+    let state = state(of, chain?, runs);
+    let ready = match state.next {
+        Some(Step::Small) => is_at(state.large, parent),
+        Some(Step::Playwright) => is_at(state.small, parent),
+        _ => false,
+    };
+    if ready { state.next } else { None }
+}
+
+/// O rulare cap-coadă nu împarte cazul cu nicio rulare activă. `active` ține modul fiecărei rulări active, gol dacă lipsește.
+#[total]
+pub fn conflicts(mode: &Option<Vec<u8>>, active: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.conflicts mode.now active.now }
+{
+    let is_full = names_it(mode, &FULL);
+    for other in active {
+        if is_full || same(other, &FULL) {
+            return true;
+        }
+    }
+    false
+}

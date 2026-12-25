@@ -1,0 +1,232 @@
+//! Forma identificatorilor, a căilor și a semnăturilor. Textele sunt octeți UTF-8.
+
+use crate::{CASES, E2E, EVAL, GEN, GLM_FLASH, GPT5, GPT54, GPT54_MINI, GPT6, SUB, YAML, YML};
+use tp2_wire::skip;
+
+/// Mulțimile de caractere din care se compun numele.
+#[derive(Clone, Copy)]
+pub enum Class {
+    /// `a-z 0-9`
+    Plain,
+    /// `a-z 0-9 -`
+    Slug,
+    /// `a-z 0-9 . -`
+    Id,
+    /// `A-Z a-z 0-9 _ -`
+    Word,
+    /// `0-9 a-f`
+    Hex,
+    /// Orice în afară de `/`.
+    Name,
+}
+
+/// Două texte sunt la fel, octet cu octet.
+#[total]
+pub fn same(left: &[u8], right: &[u8]) -> bool
+    ensures { result ≡ specs.same left.now right.now }
+{
+    left == right
+}
+
+#[total]
+fn belongs(class: Class, byte: u8) -> bool
+    ensures { result ≡ specs.belongs class byte }
+{
+    let plain = (byte >= 97 && byte <= 122) || (byte >= 48 && byte <= 57);
+    match class {
+        Class::Plain => plain,
+        Class::Slug => plain || byte == 45,
+        Class::Id => plain || byte == 45 || byte == 46,
+        Class::Word => plain || byte == 45 || byte == 95 || (byte >= 65 && byte <= 90),
+        Class::Hex => (byte >= 97 && byte <= 102) || (byte >= 48 && byte <= 57),
+        Class::Name => byte != 47,
+    }
+}
+
+/// Toți octeții sunt din mulțimea cerută. Un text gol trece.
+#[total]
+fn all(class: Class, text: &[u8]) -> bool
+    ensures { result ≡ specs.all class text.now }
+{
+    for byte in text {
+        if !belongs(class, *byte) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Textul are între 1 și `most` octeți, toți din mulțimea cerută.
+#[total]
+fn word(class: Class, most: usize, text: &[u8]) -> bool
+    ensures { result ≡ specs.word class most text.now }
+{
+    text.len() > 0 && text.len() <= most && all(class, text)
+}
+
+/// Înaintea terminației rămâne un nume de cel puțin un octet, din mulțimea cerută.
+#[total]
+fn named(class: Class, ending: &[u8], text: &[u8]) -> bool
+    ensures { result ≡ specs.named class ending.now text.now }
+{
+    if text.len() <= ending.len() {
+        return false;
+    }
+    let (name, end) = text.split_at(text.len() - ending.len());
+    same(end, ending) && all(class, name)
+}
+
+/// Un id de model ajunge în argv și în HTML: începe cu literă mică sau cifră și are cel mult 64 de octeți.
+#[total]
+pub fn safe_id(id: &[u8]) -> bool
+    ensures { result ≡ specs.safe_id id.now }
+{
+    let [first, ..] = id else {
+        return false;
+    };
+    belongs(Class::Plain, *first) && word(Class::Id, 64, id)
+}
+
+/// Un model LiteLLM pe care Midscene îl conduce după captură: GLM 5.3 Flash și familiile GPT-5.x și GPT-6.
+/// GPT-5.4 și GPT-5.4 mini sunt refuzate, fiindcă gateway-ul le listează, dar răspunde cu 400.
+#[total]
+pub fn lite_model(id: &[u8]) -> bool
+    ensures { result ≡ specs.lite_model id.now }
+{
+    let Some(name) = skip(&SUB, id) else {
+        return false;
+    };
+    (same(name, &GLM_FLASH) || gpt5(name) || gpt6(name)) && !same(id, &GPT54) && !same(id, &GPT54_MINI)
+}
+
+#[total]
+fn gpt5(name: &[u8]) -> bool
+    ensures { result ≡ specs.gpt5 name.now }
+{
+    match skip(&GPT5, name) {
+        Some(version) => version.len() > 0 && all(Class::Id, version),
+        None => false,
+    }
+}
+
+#[total]
+fn gpt6(name: &[u8]) -> bool
+    ensures { result ≡ specs.gpt6 name.now }
+{
+    let Some(rest) = skip(&GPT6, name) else {
+        return false;
+    };
+    let [mark, version @ ..] = rest else {
+        return true;
+    };
+    (*mark == 45 || *mark == 46) && version.len() > 0 && all(Class::Id, version)
+}
+
+/// O evaluare stă în `cases/eval/`.
+#[total]
+pub fn is_eval(path: &[u8]) -> bool
+    ensures { result ≡ specs.is_eval path.now }
+{
+    skip(&EVAL, path).is_some()
+}
+
+/// Un scenariu portat stă în `cases/e2e/`.
+#[total]
+pub fn is_e2e(path: &[u8]) -> bool
+    ensures { result ≡ specs.is_e2e path.now }
+{
+    skip(&E2E, path).is_some()
+}
+
+/// Un caz direct sub `cases/`, cu nume de 1-100 de litere mici, cifre și `-`: ce scrie o înregistrare și ce rulează etapele.
+#[total]
+pub fn is_root_case(path: &[u8]) -> bool
+    ensures { result ≡ specs.is_root_case path.now }
+{
+    let Some(name) = skip(&CASES, path) else {
+        return false;
+    };
+    let [first, ..] = name else {
+        return false;
+    };
+    belongs(Class::Plain, *first) && name.len() <= 105 && named(Class::Slug, &YAML, name)
+}
+
+/// Cazurile native și modelul global, scris `cases/`, pot lua și Opus.
+#[total]
+pub fn takes_opus(path: &[u8]) -> bool
+    ensures { result ≡ specs.takes_opus path.now }
+{
+    let Some(name) = skip(&CASES, path) else {
+        return false;
+    };
+    name.len() == 0 || named(Class::Name, &YAML, name) || named(Class::Name, &YML, name)
+}
+
+/// O amprentă SHA-256: 64 de cifre hexazecimale mici.
+#[total]
+pub fn is_hash(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_hash text.now }
+{
+    text.len() == 64 && all(Class::Hex, text)
+}
+
+/// Un id de răspuns OpenRouter: `gen-`, apoi 1-150 de caractere.
+#[total]
+pub fn is_generation(id: &[u8]) -> bool
+    ensures { result ≡ specs.is_generation id.now }
+{
+    match skip(&GEN, id) {
+        Some(rest) => word(Class::Word, 150, rest),
+        None => false,
+    }
+}
+
+/// Felurile de UUID acceptate: cu versiune și variantă, numai zerouri sau numai `f`.
+#[derive(Clone, Copy)]
+pub enum Uuid {
+    Versioned,
+    Nil,
+    Max,
+}
+
+#[total]
+fn uuid_byte(kind: Uuid, at: usize, byte: u8) -> bool
+    ensures { result ≡ specs.uuid_byte kind at byte }
+{
+    if at == 8 || at == 13 || at == 18 || at == 23 {
+        return byte == 45;
+    }
+    let lower = if byte >= 65 && byte <= 90 { byte + 32 } else { byte };
+    match kind {
+        Uuid::Versioned if at == 14 => byte >= 49 && byte <= 56,
+        Uuid::Versioned if at == 19 => lower == 56 || lower == 57 || lower == 97 || lower == 98,
+        Uuid::Versioned => belongs(Class::Hex, lower),
+        Uuid::Nil => byte == 48,
+        Uuid::Max => lower == 102,
+    }
+}
+
+#[total]
+fn uuid_of(kind: Uuid, text: &[u8]) -> bool
+    ensures { result ≡ specs.uuid_of kind 0 text.now }
+{
+    let mut at = 0;
+    let mut rest = text;
+    while let [byte, after @ ..] = rest {
+        if !uuid_byte(kind, at, *byte) {
+            return false;
+        }
+        at += 1;
+        rest = after;
+    }
+    true
+}
+
+/// Un UUID de 36 de caractere.
+#[total]
+pub fn is_uuid(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_uuid text.now }
+{
+    text.len() == 36 && (uuid_of(Uuid::Versioned, text) || uuid_of(Uuid::Nil, text) || uuid_of(Uuid::Max, text))
+}

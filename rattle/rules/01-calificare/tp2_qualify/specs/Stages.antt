@@ -1,0 +1,143 @@
+-- Etapele confirmate de istoric și etapa care urmează.
+
+from Prim.Native.Nat use suc
+from Rattle.tp2_model.specs use accepted_decision, is_root_case, is_some, names_it, same
+from Rattle.tp2_model.types use LUNA, OPUS, QUEUED, RUNNING, TRIAGE, decision-Decision
+from Rattle.tp2_qualify.types use
+    ASTRA, ERROR, FAILED, Failed, GLM, GPT55, INTERRUPTED, LARGE, Large, Open, PASSED, PLAYWRIGHT, Passed, Playwright, SMALL,
+    SOL56, SOL61, Small, TERRA, Unknown,
+    stages-Case, stages-Latest, stages-Run, stages-State, stages-Status, stages-Step, stages-Version
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, not, true, ℕ, ℤ, ◌&&◌, ◌∷◌, ◌||◌
+from RattleIntegers.Integer use leb_ℤ
+
+abbrev pub is_set : Option Bool → Bool
+is_set None = false
+is_set (Some flag) = flag
+
+abbrev pub status : List ℕ → stages-Status
+status text =
+    cond (same text QUEUED || same text RUNNING) Open
+      (cond (same text PASSED) Passed
+        (cond (same text FAILED || same text ERROR || same text INTERRUPTED) Failed Unknown))
+
+abbrev pub is_large_model : List ℕ → Bool
+is_large_model id =
+    same id TRIAGE || same id OPUS || same id ASTRA || same id SOL61 || same id SOL56 || same id TERRA || same id GPT55
+
+abbrev pub is_small_model : List ℕ → Bool
+is_small_model id = same id LUNA || same id GLM
+
+abbrev pub model_stage : List ℕ → Option stages-Step
+model_stage id = cond (is_large_model id) (Some Large) (cond (is_small_model id) (Some Small) None)
+
+-- Clasa mare se verifică prima.
+abbrev pub is_of : stages-Step → List ℕ → Bool
+is_of Large id = is_large_model id
+is_of Small id = not (is_large_model id) && is_small_model id
+is_of Playwright _ = false
+
+abbrev pub is_marked : stages-Step → stages-Run → Bool
+is_marked Large run = not (is_some run.engine) && names_it run.stage LARGE
+is_marked Small run = not (is_some run.engine) && names_it run.stage SMALL
+is_marked Playwright run = names_it run.engine PLAYWRIGHT
+
+abbrev pub belongs : stages-Step → stages-Version → stages-Run → Bool
+belongs step of run =
+    is_marked step run && not run.recording && same run.path of.path && names_it run.hash of.hash
+
+abbrev pub is_accepted : Option decision-Decision → Bool
+is_accepted None = false
+is_accepted (Some decision) = accepted_decision decision
+
+abbrev pub proves : stages-Step → stages-Run → (model : Option (List ℕ)) → Bool
+proves _ _ None = false
+proves step run (Some model) =
+    names_it run.actual_model model && is_of step model && (not (same model TRIAGE) || is_accepted run.decision)
+
+abbrev pub confirmed_by_model : stages-Step → stages-Run → Bool
+confirmed_by_model step run = proves step run run.model
+
+abbrev pub proved_for : stages-Step → stages-Run → Bool
+proved_for Large run = confirmed_by_model Large run
+proved_for Small run = confirmed_by_model Small run
+proved_for Playwright run = not (is_some run.model) && not (is_some run.stage) && run.verify_db
+
+abbrev pub confirmed : stages-Step → stages-Run → Bool
+confirmed step run = same run.status PASSED && proved_for step run
+
+abbrev pub latest_of : stages-Step → (at : ℕ) → stages-Run → stages-Latest
+latest_of step at run = record {
+  at = at;
+  status = status run.status;
+  confirmed = confirmed step run;
+  started = run.started;
+  ended = run.ended;
+}
+
+abbrev pub newest_from : stages-Step → stages-Version → (at : ℕ) → List stages-Run → Option stages-Latest
+newest_from _ _ _ [] = None
+newest_from step of at (run ∷ rest) =
+    cond (belongs step of run) (Some (latest_of step at run)) (newest_from step of (suc at) rest)
+
+abbrev pub newest : stages-Step → stages-Version → List stages-Run → Option stages-Latest
+newest step of runs = newest_from step of 0 runs
+
+abbrev pub not_before : (started ended : Option ℤ) → Bool
+not_before None _ = false
+not_before (Some _) None = false
+not_before (Some started) (Some ended) = leb_ℤ ended started
+
+abbrev pub after : (run before : stages-Latest) → Bool
+after run before = not_before run.started before.ended
+
+abbrev pub next_after_small : (e2e : Bool) → (small : stages-Latest) → (playwright : Option stages-Latest) → Option stages-Step
+next_after_small false _ _ = None
+next_after_small true _ None = Some Playwright
+next_after_small true small (Some playwright) =
+    cond (playwright.confirmed && after playwright small) None (Some Playwright)
+
+abbrev pub next_after_large :
+  (e2e : Bool) → (large : stages-Latest) → (small playwright : Option stages-Latest) → Option stages-Step
+next_after_large _ _ None _ = Some Small
+next_after_large e2e large (Some small) playwright =
+    cond (small.confirmed && after small large) (next_after_small e2e small playwright) (Some Small)
+
+abbrev pub next : (e2e : Bool) → (large small playwright : Option stages-Latest) → Option stages-Step
+next _ None _ _ = Some Large
+next e2e (Some large) small playwright = cond large.confirmed (next_after_large e2e large small playwright) (Some Large)
+
+abbrev pub state : stages-Version → (e2e : Bool) → List stages-Run → stages-State
+state of e2e runs = record {
+  large = newest Large of runs;
+  small = newest Small of runs;
+  playwright = newest Playwright of runs;
+  next = next e2e (newest Large of runs) (newest Small of runs) (newest Playwright of runs);
+}
+
+abbrev pub next_stage : Option stages-Step → stages-Step
+next_stage None = Small
+next_stage (Some Large) = Large
+next_stage (Some Small) = Small
+next_stage (Some Playwright) = Small
+
+abbrev pub offers : (id : List ℕ) → (models : List (List ℕ)) → Bool
+offers _ [] = false
+offers id (model ∷ rest) = same model id || offers id rest
+
+abbrev pub if_offered : (models : List (List ℕ)) → (id : List ℕ) → List ℕ
+if_offered models id = cond (offers id models) id []
+
+abbrev pub default_model : stages-Step → stages-Case → (archived : Bool) → (models : List (List ℕ)) → List ℕ
+default_model Large case archived models =
+    cond (offers OPUS models)
+      (cond (is_set case.playwright && is_root_case case.version.path && not archived && offers TRIAGE models) TRIAGE OPUS) []
+default_model Small _ _ models = cond (offers LUNA models) LUNA (if_offered models GLM)
+default_model Playwright _ _ _ = []
+
+abbrev pub stage_model :
+  stages-Step → stages-Case → (archived : Bool) → (models : List (List ℕ)) → (preferred : Option (List ℕ)) → List ℕ
+stage_model step case archived models None = default_model step case archived models
+stage_model step case archived models (Some preferred) =
+    cond (not (same preferred TRIAGE) && is_of step preferred) (if_offered models preferred)
+      (default_model step case archived models)

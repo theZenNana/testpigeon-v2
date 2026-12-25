@@ -1,0 +1,62 @@
+-- Verificările unei rulări: contează ultima cerere către fiecare model.
+
+from Prim.Native.Nat use suc
+from Rattle.tp2_model.specs.Names use is_some, same
+from Rattle.tp2_model.types use
+    Attention, CONFIRMED, Confirmed, DISPUTED, Failed, Open, Other, Pending, QUEUED, RUNNING, UNCLEAR, Unasked, Validated,
+    review-Answer, review-Newest, review-Review, review-State
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, ltb, true, ℕ, ◌&&◌, ◌+◌, ◌∷◌, ◌||◌
+
+abbrev pub answer : List ℕ → review-Answer
+answer status =
+    cond (same status QUEUED || same status RUNNING) Open
+      (cond (same status CONFIRMED) Confirmed (cond (same status DISPUTED || same status UNCLEAR) Other Failed))
+
+abbrev pub newer : (best : Option review-Newest) → (id : ℕ) → Bool
+newer None _ = true
+newer (Some best) id = ltb best.id id
+
+abbrev pub newest_from : (model : List ℕ) → (at : ℕ) → (best : Option review-Newest) → List review-Review → Option review-Newest
+newest_from _ _ best [] = best
+newest_from model at best (it ∷ rest) =
+    newest_from model (suc at)
+      (cond (newer best it.id && same it.model model) (Some (record { at = at; id = it.id; answer = answer it.status })) best)
+      rest
+
+abbrev pub newest : (model : List ℕ) → List review-Review → Option review-Newest
+newest model reviews = newest_from model 0 None reviews
+
+abbrev pub is_open : Option review-Newest → Bool
+is_open None = false
+is_open (Some it) = elim it.answer [ Open ↦ true | Confirmed ↦ false | Other ↦ false | Failed ↦ false ]
+
+abbrev pub is_confirmed : Option review-Newest → Bool
+is_confirmed None = false
+is_confirmed (Some it) = elim it.answer [ Open ↦ false | Confirmed ↦ true | Other ↦ false | Failed ↦ false ]
+
+abbrev pub is_answer : Option review-Newest → Bool
+is_answer None = false
+is_answer (Some it) = elim it.answer [ Open ↦ false | Confirmed ↦ true | Other ↦ true | Failed ↦ false ]
+
+abbrev pub answers : List review-Review → (required : List (List ℕ)) → ℕ
+answers _ [] = 0
+answers reviews (model ∷ rest) = cond (is_answer (newest model reviews)) 1 0 + answers reviews rest
+
+abbrev pub any_open : (all reviews : List review-Review) → Bool
+any_open _ [] = false
+any_open all (it ∷ rest) = is_open (newest it.model all) || any_open all rest
+
+abbrev pub all_confirmed : (all reviews : List review-Review) → Bool
+all_confirmed _ [] = true
+all_confirmed all (it ∷ rest) = is_confirmed (newest it.model all) && all_confirmed all rest
+
+abbrev pub all_asked : List review-Review → (required : List (List ℕ)) → Bool
+all_asked _ [] = true
+all_asked reviews (model ∷ rest) = is_some (newest model reviews) && all_asked reviews rest
+
+abbrev pub state : List review-Review → (required : List (List ℕ)) → review-State
+state [] _ = Unasked
+state (it ∷ rest) required =
+    cond (any_open (it ∷ rest) (it ∷ rest)) Pending
+      (cond (all_confirmed (it ∷ rest) (it ∷ rest) && all_asked (it ∷ rest) required) Validated Attention)

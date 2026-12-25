@@ -1,0 +1,67 @@
+-- Ce garantează calificarea, dincolo de fiecare funcție luată separat.
+
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_qualify.specs.Stages use
+    after, belongs, default_model, if_offered, is_of, next, offers, stage_model, state
+from Rattle.tp2_model.types use TRIAGE
+from Rattle.tp2_qualify.types use Large, PASSED, Playwright, Small, stages-Case, stages-Latest, stages-Run, stages-Step, stages-Version
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, not, true, ℕ, ◌&&◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+
+-- Mare și mic confirmate, în ordine, iar la cazurile cu reluare și E2E confirmat după mic.
+abbrev pub Ordered : (e2e : Bool) → (large small playwright : Option stages-Latest) → Type 0
+Ordered e2e large small playwright =
+    (first second : stages-Latest) × (large ≡ Some first) × (small ≡ Some second) × (first.confirmed ≡ true)
+      × (second.confirmed ≡ true) × (after second first ≡ true)
+      × (e2e ≡ true → (third : stages-Latest) × (playwright ≡ Some third) × (third.confirmed ≡ true) × (after third second ≡ true))
+
+pub complete_is_ordered : (e2e : Bool) (large small playwright : Option stages-Latest)
+    → next e2e large small playwright ≡ None → Ordered e2e large small playwright
+complete_is_ordered _ None _ _ is = absurd (cc only is)
+complete_is_ordered e2e (Some large) small playwright is = grind
+
+-- Aceeași garanție pentru starea citită din istoric.
+pub complete_state_is_ordered : (of : stages-Version) (e2e : Bool) (runs : List stages-Run)
+    → (state of e2e runs).next ≡ None
+    → Ordered e2e (state of e2e runs).large (state of e2e runs).small (state of e2e runs).playwright
+complete_state_is_ordered of e2e runs is =
+    let now = state of e2e runs in complete_is_ordered e2e now.large now.small now.playwright is
+
+-- O dată comparată care lipsește sau nu se poate citi nu dă niciodată o calificare completă.
+pub bad_date_is_not_complete : (e2e : Bool) (large small : stages-Latest) (playwright : Option stages-Latest)
+    → (large.ended ≡ None) ⊎ (small.started ≡ None) → next e2e (Some large) (Some small) playwright ≢ None
+bad_date_is_not_complete e2e large small playwright bad is = grind
+
+pub bad_e2e_date_is_not_complete : (large small playwright : stages-Latest)
+    → (small.ended ≡ None) ⊎ (playwright.started ≡ None) → next true (Some large) (Some small) (Some playwright) ≢ None
+bad_e2e_date_is_not_complete large small playwright bad is = grind
+
+-- O rulare mare mai nouă care nu a reușit întoarce cazul la mare, orice ar fi trecut înainte.
+pub newer_failure_returns_to_large : (of : stages-Version) (e2e : Bool) (run : stages-Run) (older : List stages-Run)
+    → belongs Large of run ≡ true → same run.status PASSED ≡ false → (state of e2e (run ∷ older)).next ≡ Some Large
+newer_failure_returns_to_large of e2e run older mine failed = grind
+
+abbrev pub Offered : (models : List (List ℕ)) → (model : List ℕ) → Type 0
+Offered models model = (model ≡ []) ⊎ (offers model models ≡ true)
+
+either_offered : (models : List (List ℕ)) (which : Bool) (first second : List ℕ)
+    → Offered models first → Offered models second → Offered models (cond which first second)
+either_offered _ true _ _ first _ = first
+either_offered _ false _ _ _ second = second
+
+kept_offered : (models : List (List ℕ)) (id : List ℕ) → Offered models (if_offered models id)
+kept_offered models id = grind
+
+default_offered : (step : stages-Step) (case : stages-Case) (archived : Bool) (models : List (List ℕ))
+    → Offered models (default_model step case archived models)
+default_offered Large case archived models = grind
+default_offered Small case archived models = grind
+default_offered Playwright _ _ _ = grind
+
+-- Modelul unei etape e unul oferit, sau niciunul.
+pub stage_model_is_offered :
+  (step : stages-Step) (case : stages-Case) (archived : Bool) (models : List (List ℕ)) (preferred : Option (List ℕ))
+    → Offered models (stage_model step case archived models preferred)
+stage_model_is_offered step case archived models None = default_offered step case archived models
+stage_model_is_offered step case archived models (Some preferred) =
+    either_offered models (not (same preferred TRIAGE) && is_of step preferred) (if_offered models preferred)
+      (default_model step case archived models) (kept_offered models preferred) (default_offered step case archived models)

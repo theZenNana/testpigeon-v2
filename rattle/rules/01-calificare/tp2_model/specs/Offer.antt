@@ -1,0 +1,38 @@
+-- Ce modele oferite poate rula un caz și cu care rulează.
+
+from Rattle.tp2_model.specs.Names use is_e2e, is_eval, is_some, lite_model, same, takes_opus
+from Rattle.tp2_model.types use HAIKU, LUNA, OPUS, TRIAGE, offer-Offered
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, not, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub flow_model : List ℕ → (claude : Bool) → Bool
+flow_model id claude = claude || lite_model id
+
+abbrev pub eligible : (path : List ℕ) → offer-Offered → Bool
+eligible path it =
+    cond (is_eval path) (same it.id HAIKU)
+      (cond (is_e2e path) (flow_model it.id it.claude)
+        (not (same it.id TRIAGE) && (not it.routed || (same it.id OPUS && it.claude && takes_opus path))))
+
+abbrev pub has : (path id : List ℕ) → List offer-Offered → Bool
+has _ _ [] = false
+has path id (it ∷ rest) = (same it.id id && eligible path it) || has path id rest
+
+abbrev pub first_free : (path : List ℕ) → List offer-Offered → List ℕ
+first_free _ [] = []
+first_free path (it ∷ rest) = cond (not it.routed && eligible path it) it.id (first_free path rest)
+
+-- Alegerea, dacă e potrivită, altfel gol.
+abbrev pub if_has : (path : List ℕ) → List offer-Offered → (id : List ℕ) → List ℕ
+if_has path models id = cond (has path id models) id []
+
+abbrev pub default_model : (path : List ℕ) → List offer-Offered → List ℕ
+default_model path models =
+    cond (is_e2e path) (if_has path models HAIKU) (cond (has path LUNA models) LUNA (first_free path models))
+
+abbrev pub chosen_model : (path : List ℕ) → List offer-Offered → (chosen : Option (List ℕ)) → List ℕ
+chosen_model path models None = default_model path models
+chosen_model path models (Some chosen) = if_has path models chosen
+
+abbrev pub execution_model : (path : List ℕ) → List offer-Offered → (global own : Option (List ℕ)) → List ℕ
+execution_model path models global own =
+    cond (is_eval path) HAIKU (chosen_model path models (cond (is_some own) own global))

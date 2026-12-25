@@ -1,0 +1,134 @@
+//! Exemple scrise de mână pentru calificare.
+
+#[cfg(test)]
+use crate::launch::{Chain, Refusal, Request, check_stage, conflicts, continue_full};
+#[cfg(test)]
+use crate::stages::{Case, Run, Step, Version, stage_model, state};
+
+#[cfg(test)]
+const HASH: [u8; 64] = [97; 64];
+
+#[cfg(test)]
+fn text(from: &[u8]) -> Vec<u8> {
+    let mut text = Vec::new();
+    text.extend_from_slice(from);
+    text
+}
+
+#[cfg(test)]
+fn version() -> Version {
+    Version { path: text(b"cases/a.yaml"), hash: text(&HASH) }
+}
+
+/// O rulare reușită a etapei, cu modelul dat, între cele două momente.
+#[cfg(test)]
+fn passed(stage: &[u8], model: &[u8], started: Option<i64>, ended: Option<i64>) -> Run {
+    Run {
+        path: text(b"cases/a.yaml"),
+        hash: Some(text(&HASH)),
+        recording: false,
+        engine: None,
+        stage: Some(text(stage)),
+        status: text(b"passed"),
+        model: Some(text(model)),
+        actual_model: Some(text(model)),
+        decision: None,
+        started,
+        ended,
+        verify_db: true,
+    }
+}
+
+#[cfg(test)]
+fn both(small_started: Option<i64>, large_started: Option<i64>) -> Vec<Run> {
+    let mut runs = Vec::new();
+    runs.push(passed(b"small", b"sub/gpt-5.6-luna", small_started, Some(3)));
+    runs.push(passed(b"large", b"claude-opus-5-5", large_started, Some(2)));
+    runs
+}
+
+#[test]
+fn small_may_start_exactly_when_large_ended() {
+    assert!(state(&version(), false, &both(Some(2), Some(1))).next.is_none());
+    let Some(Step::Small) = state(&version(), false, &both(Some(1), Some(1))).next else {
+        panic!();
+    };
+}
+
+#[test]
+fn only_a_compared_date_can_block() {
+    assert!(state(&version(), false, &both(Some(2), None)).next.is_none());
+    let Some(Step::Small) = state(&version(), false, &both(None, Some(1))).next else {
+        panic!();
+    };
+}
+
+#[test]
+fn a_run_with_another_model_confirms_nothing() {
+    let mut run = passed(b"large", b"claude-opus-5-5", Some(1), Some(2));
+    run.actual_model = Some(text(b"sub/gpt-5.5"));
+    let mut runs = Vec::new();
+    runs.push(run);
+    let Some(Step::Large) = state(&version(), true, &runs).next else {
+        panic!();
+    };
+}
+
+#[test]
+fn gemini_checks_an_active_case_with_a_replay() {
+    let case = Case { version: version(), playwright: Some(true) };
+    let mut models = Vec::new();
+    models.push(text(b"claude-opus-5-5"));
+    models.push(text(b"gemini-decision-2-opus"));
+    assert!(stage_model(Step::Large, &case, false, &models, &None) == b"gemini-decision-2-opus");
+    assert!(stage_model(Step::Large, &case, true, &models, &None) == b"claude-opus-5-5");
+    assert!(stage_model(Step::Small, &case, false, &models, &None) == b"");
+}
+
+#[cfg(test)]
+fn full() -> Request {
+    Request {
+        version: version(),
+        recording: false,
+        engine: None,
+        stage: Some(text(b"large")),
+        model: Some(text(b"claude-opus-5-5")),
+        mode: Some(text(b"full")),
+        chain: Some(Chain { small_model: Some(text(b"sub/gpt-5.6-luna")), playwright: Some(true) }),
+        verify_db: true,
+    }
+}
+
+#[test]
+fn a_full_run_may_repeat_large_and_needs_its_chain() {
+    assert!(check_stage(&full(), &None, &both(Some(2), Some(1))).is_none());
+    let mut run = full();
+    run.chain = None;
+    let Some(Refusal::BadChain) = check_stage(&run, &None, &[]) else {
+        panic!();
+    };
+    let Some(Refusal::NotSaved) = check_stage(&full(), &Some(text(b"sub/glm-5.3-flash")), &[]) else {
+        panic!();
+    };
+}
+
+#[test]
+fn a_full_run_continues_only_from_its_own_place() {
+    let mut runs = Vec::new();
+    runs.push(passed(b"large", b"claude-opus-5-5", Some(1), Some(2)));
+    let Some(Step::Small) = continue_full(&version(), Some(true), 0, &runs) else {
+        panic!();
+    };
+    assert!(continue_full(&version(), Some(true), 1, &runs).is_none());
+    assert!(continue_full(&version(), None, 0, &runs).is_none());
+}
+
+#[test]
+fn a_full_run_shares_its_case_with_none() {
+    let mut active = Vec::new();
+    assert!(!conflicts(&Some(text(b"full")), &active));
+    active.push(text(b""));
+    assert!(conflicts(&Some(text(b"full")), &active) && !conflicts(&None, &active));
+    active.push(text(b"full"));
+    assert!(conflicts(&None, &active));
+}

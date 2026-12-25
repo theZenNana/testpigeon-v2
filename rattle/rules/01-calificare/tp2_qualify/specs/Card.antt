@@ -1,0 +1,92 @@
+-- Ce arată și ce permite pagina unui caz.
+
+from Rattle.tp2_model.specs use is_eval
+from Rattle.tp2_qualify.specs.Stages use is_set
+from Rattle.tp2_qualify.types use
+    Blocked, Current, Done, Failed, Large, Moving, Open, Passed, Playwright, Small, Stopped, Unknown, card-Facts, card-Look,
+    card-Modes, stages-Case, stages-Latest, stages-State, stages-Status, stages-Step
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, eqb, false, ltb, not, true, ℕ, ◌&&◌, ◌||◌
+
+abbrev pub is_open_status : stages-Status → Bool
+is_open_status Open = true
+is_open_status Passed = false
+is_open_status Failed = false
+is_open_status Unknown = false
+
+abbrev pub is_open : Option stages-Latest → Bool
+is_open None = false
+is_open (Some latest) = is_open_status latest.status
+
+abbrev pub is_busy : stages-State → Bool
+is_busy state = is_open state.large || is_open state.small || is_open state.playwright
+
+abbrev pub is_past_models : Option stages-Step → Bool
+is_past_models None = true
+is_past_models (Some Large) = false
+is_past_models (Some Small) = false
+is_past_models (Some Playwright) = true
+
+abbrev pub e2e_ready : stages-Case → stages-State → Bool
+e2e_ready case state = is_set case.playwright && is_past_models state.next
+
+abbrev pub is_complete : Option stages-Step → Bool
+is_complete None = true
+is_complete (Some _) = false
+
+abbrev pub is_unstaged : Option Bool → Bool
+is_unstaged None = true
+is_unstaged (Some _) = false
+
+abbrev pub is_qualified : stages-Case → stages-State → Bool
+is_qualified case state = is_unstaged case.playwright || is_complete state.next
+
+abbrev pub is_past_large : Option stages-Step → Bool
+is_past_large None = true
+is_past_large (Some Large) = false
+is_past_large (Some Small) = true
+is_past_large (Some Playwright) = true
+
+abbrev pub only : (playwright : Bool) → card-Modes
+only playwright = record { full = false; large = false; small = false; playwright = playwright }
+
+abbrev pub modes : stages-Case → stages-State → card-Facts → (large small : Bool) → card-Modes
+modes case state facts large small =
+    cond (facts.is_invitation && not facts.is_broken && facts.has_test) (only true)
+      (cond (facts.is_broken || is_unstaged case.playwright || is_eval case.version.path || is_busy state) (only false)
+        (record {
+          full = large && small && facts.has_test;
+          large = large;
+          small = small && is_past_large state.next;
+          playwright = facts.has_test && e2e_ready case state;
+        }))
+
+abbrev pub place : stages-Step → ℕ
+place Large = 0
+place Small = 1
+place Playwright = 2
+
+abbrev pub latest_at : stages-Step → stages-State → Option stages-Latest
+latest_at Large state = state.large
+latest_at Small state = state.small
+latest_at Playwright state = state.playwright
+
+abbrev pub is_blocked : stages-Step → Option stages-Step → Bool
+is_blocked _ None = false
+is_blocked step (Some next) = ltb (place next) (place step)
+
+abbrev pub is_current : stages-Step → Option stages-Step → Bool
+is_current _ None = false
+is_current step (Some next) = eqb (place step) (place next)
+
+abbrev pub look_of : (current : Bool) → stages-Status → card-Look
+look_of current Passed = cond current Current Done
+look_of _ Failed = Stopped
+look_of _ Open = Moving
+look_of _ Unknown = Current
+
+abbrev pub seen_look : (current : Bool) → Option stages-Latest → card-Look
+seen_look _ None = Current
+seen_look current (Some latest) = look_of current latest.status
+
+abbrev pub look : stages-Step → stages-State → card-Look
+look step state = cond (is_blocked step state.next) Blocked (seen_look (is_current step state.next) (latest_at step state))

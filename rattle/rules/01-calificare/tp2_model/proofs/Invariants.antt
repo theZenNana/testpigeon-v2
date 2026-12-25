@@ -1,0 +1,64 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌+◌, ◌≡◌, ◌≤◌
+from Rattle.tp2_model.crate.given use
+    names-all-given, names-uuid_of-given, offer-first_free-given, offer-has-given, proof-only_opus-given,
+    review-all_asked-given, review-all_confirmed-given, review-answers-given, review-any_open-given, review-newest-given
+use Rattle.tp2_model.specs as specs
+
+-- Ce a rămas de citit dă același rezultat ca tot textul.
+abbrev pub names-all {𝓁} : names-all-given {𝓁, _}
+names-all = record {
+  loop-byte = λ now. specs.all now.class now.byte-iterator ≡ specs.all now.args.class now.args.text.now;
+}
+
+abbrev pub names-uuid_of {𝓁} : names-uuid_of-given {𝓁, _}
+names-uuid_of = record {
+  loop-rest = λ now.
+      (specs.uuid_of now.kind now.at now.rest.now ≡ specs.uuid_of now.args.kind 0 now.args.text.now)
+      × (now.at + length now.rest.now ≤ length now.args.text.now);
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub proof-only_opus {𝓁} : proof-only_opus-given {𝓁, _}
+proof-only_opus = record { loop-model = λ now. specs.only_opus now.model-iterator ≡ specs.only_opus now.args.models.now; }
+
+abbrev pub offer-has {𝓁} : offer-has-given {𝓁, _}
+offer-has = record {
+  loop-it = λ now. specs.has now.path.now now.id.now now.it-iterator ≡ specs.has now.path.now now.id.now now.args.models.now;
+}
+
+abbrev pub offer-first_free {𝓁} : offer-first_free-given {𝓁, _}
+offer-first_free = record {
+  loop-it = λ now. specs.first_free now.path.now now.it-iterator ≡ specs.first_free now.path.now now.args.models.now;
+}
+
+abbrev pub review-newest {𝓁} : review-newest-given {𝓁, _}
+review-newest = record {
+  loop-it = λ now.
+      (specs.newest_from now.model.now now.at now.best now.it-iterator ≡ specs.newest now.model.now now.args.reviews.now)
+      × (now.at + length now.it-iterator ≤ length now.args.reviews.now);
+}
+
+abbrev pub review-answers {𝓁} : review-answers-given {𝓁, _}
+review-answers = record {
+  loop-model = λ now.
+      (now.count + specs.answers now.reviews.now now.model-iterator ≡ specs.answers now.reviews.now now.args.required.now)
+      × (now.count + length now.model-iterator ≤ length now.args.required.now);
+}
+
+abbrev pub review-any_open {𝓁} : review-any_open-given {𝓁, _}
+review-any_open = record {
+  loop-it = λ now. specs.any_open now.all.now now.it-iterator ≡ specs.any_open now.all.now now.args.reviews.now;
+}
+
+abbrev pub review-all_confirmed {𝓁} : review-all_confirmed-given {𝓁, _}
+review-all_confirmed = record {
+  loop-it = λ now. specs.all_confirmed now.all.now now.it-iterator ≡ specs.all_confirmed now.all.now now.args.reviews.now;
+}
+
+abbrev pub review-all_asked {𝓁} : review-all_asked-given {𝓁, _}
+review-all_asked = record {
+  loop-model = λ now. specs.all_asked now.reviews.now now.model-iterator ≡ specs.all_asked now.reviews.now now.args.required.now;
+}

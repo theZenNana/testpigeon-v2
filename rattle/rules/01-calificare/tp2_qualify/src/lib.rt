@@ -1,0 +1,26 @@
+#![targets("x86_64-linux")]
+
+//! Calificarea unui caz: 1 Mare, 2 Mic, 3 E2E. Fiecare etapă se dovedește pe aceeași versiune a cazului.
+
+pub mod card;
+pub mod launch;
+pub mod stages;
+mod tests;
+
+const GLM: [u8; 17] = *b"sub/glm-5.3-flash";
+// Modelele mari după Opus 5.5 rulează doar la alegere explicită. Istoricul lor rămâne valabil.
+const ASTRA: [u8; 15] = *b"sub/gpt-6-astra";
+const SOL61: [u8; 15] = *b"sub/gpt-6.1-sol";
+const SOL56: [u8; 15] = *b"sub/gpt-5.6-sol";
+const TERRA: [u8; 17] = *b"sub/gpt-5.6-terra";
+const GPT55: [u8; 11] = *b"sub/gpt-5.5";
+
+const LARGE: [u8; 5] = *b"large";
+const SMALL: [u8; 5] = *b"small";
+const PLAYWRIGHT: [u8; 10] = *b"playwright";
+const FULL: [u8; 4] = *b"full";
+
+const PASSED: [u8; 6] = *b"passed";
+const FAILED: [u8; 6] = *b"failed";
+const ERROR: [u8; 5] = *b"error";
+const INTERRUPTED: [u8; 11] = *b"interrupted";

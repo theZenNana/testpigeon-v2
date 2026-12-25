@@ -1,0 +1,13 @@
+expect: stages-after
+O etapă pornită exact când s-a terminat cea dinainte ține. Mutația o respinge.
+--- a/rules/01-calificare/tp2_qualify/src/stages.rt
++++ b/rules/01-calificare/tp2_qualify/src/stages.rt
+@@ -196,7 +196,7 @@
+     ensures { result ≡ specs.after run before }
+ {
+     match (run.started, before.ended) {
+-        (Some(started), Some(ended)) => started >= ended,
++        (Some(started), Some(ended)) => started > ended,
+         _ => false,
+     }
+ }

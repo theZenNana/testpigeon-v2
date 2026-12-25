@@ -1,0 +1,87 @@
+//! Ce modele oferite poate rula un caz și cu care rulează.
+
+use crate::names::{is_e2e, is_eval, lite_model, same, takes_opus};
+use crate::{HAIKU, LUNA, OPUS, TRIAGE};
+
+/// Un model oferit de consolă.
+#[derive(Drop)]
+pub struct Offered {
+    pub id: Vec<u8>,
+    /// Rulează prin runnerul Claude din agent-run.
+    pub claude: bool,
+    /// Are rută în agent-run, Claude sau Codex.
+    pub routed: bool,
+}
+
+/// Un scenariu portat rulează cu un model Claude din agent-run sau cu un model LiteLLM acceptat.
+#[total]
+pub fn flow_model(id: &[u8], claude: bool) -> bool
+    ensures { result ≡ specs.flow_model id.now claude }
+{
+    claude || lite_model(id)
+}
+
+/// Evaluările iau doar Haiku, iar scenariile portate orice model de scenariu. Restul iau modelele fără rută agent-run, plus
+/// Opus pe Claude la cazurile native. Verificarea Gemini nu e o alegere.
+#[total]
+pub fn eligible(path: &[u8], it: &Offered) -> bool
+    ensures { result ≡ specs.eligible path.now it.now }
+{
+    if is_eval(path) {
+        same(&it.id, &HAIKU)
+    } else if is_e2e(path) {
+        flow_model(&it.id, it.claude)
+    } else {
+        !same(&it.id, &TRIAGE) && (!it.routed || (same(&it.id, &OPUS) && it.claude && takes_opus(path)))
+    }
+}
+
+/// Modelul cerut e oferit și cazul îl poate rula.
+#[total]
+fn has(path: &[u8], models: &[Offered], id: &[u8]) -> bool
+    ensures { result ≡ specs.has path.now id.now models.now }
+{
+    for it in models {
+        if same(&it.id, id) && eligible(path, it) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Primul model potrivit fără rută agent-run, sau gol.
+#[total]
+fn first_free<'a>(path: &[u8], models: &'a [Offered]) -> &'a [u8]
+    ensures { result.now ≡ specs.first_free path.now models.now }
+{
+    for it in models {
+        if !it.routed && eligible(path, it) {
+            return &it.id;
+        }
+    }
+    b""
+}
+
+/// Evaluările rulează mereu cu Haiku. Altfel contează alegerea cazului, apoi cea globală, iar una nepotrivită dă gol, nu alt
+/// model. Fără alegere, scenariile portate iau Haiku, iar restul Luna sau primul model fără rută agent-run.
+#[total]
+pub fn execution_model<'a>(
+    path: &[u8],
+    models: &'a [Offered],
+    global: &'a Option<Vec<u8>>,
+    own: &'a Option<Vec<u8>>,
+) -> &'a [u8]
+    ensures { result.now ≡ specs.execution_model path.now models.now global.now own.now }
+{
+    if is_eval(path) {
+        return &HAIKU;
+    }
+    let chosen = if own.is_some() { own } else { global };
+    if let Some(chosen) = chosen {
+        return if has(path, models, chosen) { chosen } else { b"" };
+    }
+    if is_e2e(path) {
+        return if has(path, models, &HAIKU) { &HAIKU } else { b"" };
+    }
+    if has(path, models, &LUNA) { &LUNA } else { first_free(path, models) }
+}

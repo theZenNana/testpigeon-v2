@@ -1,0 +1,13 @@
+expect: stages-confirmed_by_model
+O etapă se confirmă doar dacă a lucrat chiar modelul cerut. Mutația acceptă orice model efectiv.
+--- a/rules/01-calificare/tp2_qualify/src/stages.rt
++++ b/rules/01-calificare/tp2_qualify/src/stages.rt
+@@ -154,7 +154,7 @@
+         Some(decision) => accepted_decision(decision),
+         None => false,
+     };
+-    names_it(&run.actual_model, model) && is_of(step, model) && (!same(model, &TRIAGE) || accepted)
++    is_of(step, model) && (!same(model, &TRIAGE) || accepted)
+ }
+ 
+ /// Etapa Playwright e confirmată de o rulare reușită fără model și fără etapă, care a verificat baza de date.

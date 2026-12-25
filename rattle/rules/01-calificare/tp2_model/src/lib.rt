@@ -1,0 +1,46 @@
+#![targets("x86_64-linux")]
+
+//! Ce modele rulează un caz, ce dovadă ține pentru o etapă și ce spun verificările unei rulări.
+
+pub mod decision;
+pub mod names;
+pub mod offer;
+pub mod proof;
+pub mod review;
+mod tests;
+
+// Modelele numite de reguli.
+pub const OPUS: [u8; 15] = *b"claude-opus-5-5";
+pub const HAIKU: [u8; 16] = *b"claude-haiku-5-5";
+pub const LUNA: [u8; 16] = *b"sub/gpt-5.6-luna";
+/// Verificare Gemini cu Opus la respingere: nu conduce Midscene și nu e o alegere salvată.
+pub const TRIAGE: [u8; 22] = *b"gemini-decision-2-opus";
+pub const GEMINI: [u8; 33] = *b"google/gemini-decision-2-20261215";
+pub const STUDIO: [u8; 16] = *b"Google AI Studio";
+
+// Începuturile și terminațiile din care se recunosc căile și familiile de modele.
+const CASES: [u8; 6] = *b"cases/";
+const EVAL: [u8; 11] = *b"cases/eval/";
+const E2E: [u8; 10] = *b"cases/e2e/";
+const YAML: [u8; 5] = *b".yaml";
+const YML: [u8; 4] = *b".yml";
+const SUB: [u8; 4] = *b"sub/";
+const GLM_FLASH: [u8; 13] = *b"glm-5.3-flash";
+const GPT5: [u8; 6] = *b"gpt-5.";
+const GPT6: [u8; 5] = *b"gpt-6";
+const GPT54: [u8; 11] = *b"sub/gpt-5.4";
+const GPT54_MINI: [u8; 16] = *b"sub/gpt-5.4-mini";
+const GEN: [u8; 4] = *b"gen-";
+
+// Cuvintele din rulări și din dovezi.
+pub const QUEUED: [u8; 6] = *b"queued";
+pub const RUNNING: [u8; 7] = *b"running";
+const CONFIRMED: [u8; 9] = *b"confirmed";
+const DISPUTED: [u8; 8] = *b"disputed";
+const UNCLEAR: [u8; 7] = *b"unclear";
+const RECORD: [u8; 6] = *b"record";
+const VIEWPORT: [u8; 8] = *b"viewport";
+const EXECUTION: [u8; 9] = *b"execution";
+const VISUAL: [u8; 6] = *b"visual";
+const AGENT_VISUAL: [u8; 12] = *b"agent-visual";
+const TRIAGE_KIND: [u8; 6] = *b"triage";

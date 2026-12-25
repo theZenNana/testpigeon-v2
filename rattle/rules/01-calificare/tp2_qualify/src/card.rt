@@ -1,0 +1,133 @@
+//! Ce arată și ce permite pagina unui caz, din starea calificării.
+
+use crate::stages::{Case, Latest, State, Status, Step, is_set};
+use tp2_model::names::is_eval;
+
+/// Ce știe consola despre caz și despre țintele ei. Invitațiile și arhiva se decid în TypeScript până la B3.
+#[derive(Clone, Copy)]
+pub struct Facts {
+    pub is_invitation: bool,
+    pub is_broken: bool,
+    /// Ținta de test e oferită.
+    pub has_test: bool,
+}
+
+/// Cum arată o etapă în bandă.
+#[derive(Clone, Copy)]
+pub enum Look {
+    Blocked,
+    Done,
+    Stopped,
+    Moving,
+    Current,
+}
+
+/// Modurile care pot porni acum.
+#[derive(Clone, Copy)]
+pub struct Modes {
+    pub full: bool,
+    pub large: bool,
+    pub small: bool,
+    pub playwright: bool,
+}
+
+#[total]
+fn is_open(latest: Option<Latest>) -> bool
+    ensures { result ≡ specs.is_open latest }
+{
+    match latest {
+        Some(Latest { at: _, status: Status::Open, confirmed: _, started: _, ended: _ }) => true,
+        _ => false,
+    }
+}
+
+/// Un caz e ocupat cât ultima rulare a oricărei etape e în coadă sau în lucru.
+#[total]
+pub fn is_busy(state: State) -> bool
+    ensures { result ≡ specs.is_busy state }
+{
+    is_open(state.large) || is_open(state.small) || is_open(state.playwright)
+}
+
+/// E2E se deschide după ambele etape cu model, la cazurile cu reluare Playwright, și rămâne deschis pentru repetare.
+#[total]
+pub fn e2e_ready(case: &Case, state: State) -> bool
+    ensures { result ≡ specs.e2e_ready case.now state }
+{
+    is_set(case.playwright) && match state.next {
+        Some(Step::Playwright) | None => true,
+        _ => false,
+    }
+}
+
+/// Un caz cu calificare trece doar când ea e completă. Celelalte își păstrează ultimul verdict.
+#[total]
+pub fn is_qualified(case: &Case, state: State) -> bool
+    ensures { result ≡ specs.is_qualified case.now state }
+{
+    case.playwright.is_none() || state.next.is_none()
+}
+
+/// O invitație validă pornește doar cu Playwright, pe ținta de test. Un caz stricat, fără calificare, de evaluare sau ocupat
+/// nu pornește. Restul cer modelele oferite: `small` și după ce marele a trecut, iar cap-coadă și E2E și ținta de test.
+#[total]
+pub fn modes(case: &Case, state: State, facts: Facts, large: bool, small: bool) -> Modes
+    ensures { result ≡ specs.modes case.now state facts large small }
+{
+    if facts.is_invitation && !facts.is_broken && facts.has_test {
+        return Modes { full: false, large: false, small: false, playwright: true };
+    }
+    if facts.is_broken || case.playwright.is_none() || is_eval(&case.version.path) || is_busy(state) {
+        return Modes { full: false, large: false, small: false, playwright: false };
+    }
+    let has_large = match state.next {
+        Some(Step::Large) => false,
+        _ => true,
+    };
+    Modes {
+        full: large && small && facts.has_test,
+        large,
+        small: small && has_large,
+        playwright: facts.has_test && e2e_ready(case, state),
+    }
+}
+
+/// Locul unei etape în bandă.
+#[total]
+fn place(step: Step) -> u8
+    ensures { result ≡ specs.place step }
+{
+    match step {
+        Step::Large => 0,
+        Step::Small => 1,
+        Step::Playwright => 2,
+    }
+}
+
+/// O etapă de după cea curentă e blocată. Cea curentă nu apare trecută, fiindcă o reușită veche nu o confirmă.
+#[total]
+pub fn look(step: Step, state: State) -> Look
+    ensures { result ≡ specs.look step state }
+{
+    let latest = match step {
+        Step::Large => state.large,
+        Step::Small => state.small,
+        Step::Playwright => state.playwright,
+    };
+    let (is_blocked, is_current) = match state.next {
+        Some(next) => (place(step) > place(next), place(step) == place(next)),
+        None => (false, false),
+    };
+    if is_blocked {
+        return Look::Blocked;
+    }
+    let Some(latest) = latest else {
+        return Look::Current;
+    };
+    match latest.status {
+        Status::Passed => if is_current { Look::Current } else { Look::Done },
+        Status::Failed => Look::Stopped,
+        Status::Open => Look::Moving,
+        Status::Unknown => Look::Current,
+    }
+}
