@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Singura comandă pentru nucleul Rattle. Fiecare ramură doar pornește unealta ei din tools/.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+cmd=${1:-help}
+shift || true
+
+case $cmd in
+lint) exec node tools/lint.ts "$@" ;;
+dev) exec tools/b run "${1:-//core:tp2_core.dev}" -- "${@:2}" ;;
+test) exec tools/b test //rules/... ;;
+build) exec tools/b build //core:tp2_core ;;
+oracle) exec tools/oracle.sh "$@" ;;
+mutate) exec tools/mutate.sh ;;
+gate) exec tools/gate.sh "$@" ;;
+check-pr) exec tools/check-pr.sh "$@" ;;
+shutdown) exec tools/b shutdown ;;
+*)
+    cat <<'HELP'
+Folosire: rattle/run <comandă>
+  lint [--self|--skip-registry]   regulile L01-L12, sub o secundă
+  dev [țintă.dev] [--only fn]     dovada unui singur crate, implicit //core:tp2_core.dev
+  test                            testele native, pe codul mașină dovedit
+  build                           binarul //core:tp2_core, dovedit și O3
+  oracle [binar] [sha256]         vectorii și testele de protocol pe un binar, în bwrap
+  mutate                          toate mutațiile, apoi core/mutations.tsv
+  gate [--cold]                   poarta în 7 pași; doar ea instalează binarul
+  check-pr --base=<ref> [--head=<ref>] [--mode=auto|promise|impl]
+  shutdown                        oprește serverul Bazel
+HELP
+    ;;
+esac

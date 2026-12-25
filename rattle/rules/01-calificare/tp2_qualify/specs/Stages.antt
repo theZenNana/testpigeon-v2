@@ -2,11 +2,13 @@
 
 from Prim.Native.Nat use suc
 from Rattle.tp2_model.specs use accepted_decision, is_root_case, is_some, names_it, same
-from Rattle.tp2_model.types use LUNA, OPUS, QUEUED, RUNNING, TRIAGE, decision-Decision
+from Rattle.tp2_model.specs.Words use LUNA, OPUS, QUEUED, RUNNING, TRIAGE
+from Rattle.tp2_model.types use decision-Decision
+from Rattle.tp2_qualify.specs.Words use
+    ASTRA, ERROR, FAILED, GLM, GPT55, INTERRUPTED, LARGE, PASSED, PLAYWRIGHT, SMALL, SOL56, SOL61, TERRA
 from Rattle.tp2_qualify.types use
-    ASTRA, ERROR, FAILED, Failed, GLM, GPT55, INTERRUPTED, LARGE, Large, Open, PASSED, PLAYWRIGHT, Passed, Playwright, SMALL,
-    SOL56, SOL61, Small, TERRA, Unknown,
-    stages-Case, stages-Latest, stages-Run, stages-State, stages-Status, stages-Step, stages-Version
+    Failed, Large, Open, Passed, Playwright, Small, Unknown, stages-Case, stages-Latest, stages-Run, stages-State,
+    stages-Status, stages-Step, stages-Version
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, false, not, true, ℕ, ℤ, ◌&&◌, ◌∷◌, ◌||◌
 from RattleIntegers.Integer use leb_ℤ

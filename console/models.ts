@@ -8,7 +8,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import * as Schema from 'effect/Schema';
 import { parse } from 'yaml';
-import { askModels, askOffers, type Offer } from './rattle.ts';
+import { askCases, askModels, askOffers, type Offer } from './rattle.ts';
 import { keyPath, site } from './site.ts';
 
 export type ReviewModel = string;
@@ -80,7 +80,10 @@ export const modelLabel = (id: string) =>
 export async function discoverModels(): Promise<string[]> {
   const claude = REVIEW_MODELS.filter(hasImages);
   if (offline) return [...FIXTURE_LITE, ...claude];
-  if (claude.includes(OPUS) && existsSync(routerKeyPath)) claude.push(TRIAGE);
+  // Offered only when the stage rule would choose it with these models; Rattle knows what the Gemini check needs.
+  const checked = [...claude, TRIAGE];
+  const [{ models }] = askCases([{ path: 'cases/a.yaml', hash: '', playwright: true, models: checked }]);
+  if (models.large === TRIAGE && existsSync(routerKeyPath)) claude.push(TRIAGE);
   try {
     const response = await fetch(`${site.litellm.replace(/\/$/, '')}/models`, {
       headers: { authorization: `Bearer ${readFileSync(keyPath, 'utf8').trim()}` },
@@ -99,7 +102,6 @@ export async function discoverModels(): Promise<string[]> {
   }
 }
 
-const OPUS = 'claude-opus-5-5';
 const offer = (path: string, models: readonly string[], global?: string, own?: string): Offer =>
   ({ path, global, own, models: models.map((id) => ({ id, claude: hasImages(id), routed: ROUTES.has(id) })) });
 

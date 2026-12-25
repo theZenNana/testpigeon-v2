@@ -3,7 +3,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from RattleGenerated.Prelude use length, ◌+◌, ◌≡◌, ◌≤◌
 from Rattle.tp2_model.crate.given use
-    names-all-given, names-uuid_of-given, offer-first_free-given, offer-has-given, proof-only_opus-given,
+    names-all-given, names-skip-given, names-uuid_of-given, offer-first_free-given, offer-has-given, proof-only_opus-given,
     review-all_asked-given, review-all_confirmed-given, review-answers-given, review-any_open-given, review-newest-given
 use Rattle.tp2_model.specs as specs
 
@@ -11,6 +11,12 @@ use Rattle.tp2_model.specs as specs
 abbrev pub names-all {𝓁} : names-all-given {𝓁, _}
 names-all = record {
   loop-byte = λ now. specs.all now.class now.byte-iterator ≡ specs.all now.args.class now.args.text.now;
+}
+
+abbrev pub names-skip {𝓁} : names-skip-given {𝓁, _}
+names-skip = record {
+  loop-left = λ now. specs.skip now.left.now now.rest.now ≡ specs.skip now.args.expected.now now.args.text.now;
+  loop-left-measure = λ now. length now.left;
 }
 
 abbrev pub names-uuid_of {𝓁} : names-uuid_of-given {𝓁, _}

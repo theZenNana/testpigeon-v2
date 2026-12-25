@@ -1,8 +1,23 @@
 -- Decizia Gemini și verdictul Opus.
 
 from Rattle.tp2_model.specs.Names use is_generation, is_hash, is_some, is_uuid, same
-from Rattle.tp2_model.types use GEMINI, RECORD, STUDIO, VIEWPORT, decision-Decision, decision-HALF, decision-ONE
-from RattleGenerated.Prelude use Bool, List, None, Option, Some, false, leb, ltb, not, true, ℕ, ◌&&◌, ◌||◌
+from Rattle.tp2_model.specs.Words use GEMINI, RECORD, STUDIO, VIEWPORT
+from Rattle.tp2_model.types use decision-Decision
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, cond, eqb, false, leb, ltb, not, true, ℕ, ◌&&◌, ◌||◌
+
+-- Biții IEEE-754 ai lui 0,5, ai lui 1 și ai lui -0.
+abbrev pub half : ℕ
+half = 4602678819172646912
+
+abbrev pub one : ℕ
+one = 4607182418800017408
+
+abbrev pub minus_zero : ℕ
+minus_zero = 9223372036854775808
+
+-- -0 e același scor ca 0. Orice alt număr negativ rămâne peste `one` și îl refuză `well_formed`.
+abbrev pub score : (bits : ℕ) → ℕ
+score bits = cond (eqb bits minus_zero) 0 bits
 
 abbrev pub same_flag : Bool → Bool → Bool
 same_flag true right = right
@@ -15,13 +30,13 @@ if_some test (Some it) = test it
 
 abbrev pub well_formed : decision-Decision → Bool
 well_formed it =
-    is_generation it.id && same it.model GEMINI && same it.provider STUDIO && leb it.score decision-ONE
+    is_generation it.id && same it.model GEMINI && same it.provider STUDIO && leb it.score one
       && (same it.mode RECORD || same it.mode VIEWPORT) && if_some is_hash it.digest && if_some is_uuid it.opus_trace
 
 abbrev pub valid_decision : decision-Decision → Bool
 valid_decision it =
     well_formed it && same_flag (same it.mode VIEWPORT) (is_some it.digest)
-      && same_flag (ltb it.score decision-HALF) (is_some it.opus_trace)
+      && same_flag (ltb it.score half) (is_some it.opus_trace)
       && same_flag (is_some it.opus_trace) (is_some it.opus_accepted)
 
 abbrev pub rejected : Option Bool → Bool

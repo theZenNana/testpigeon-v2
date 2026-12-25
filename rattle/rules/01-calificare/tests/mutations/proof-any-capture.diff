@@ -1,0 +1,13 @@
+# expect: proof-triage_flaw.*has goals
+# Decizia ține doar pe captura de pe disc. Mutația nu mai compară amprenta.
+--- a/rules/01-calificare/tp2_model/src/proof.rt
++++ b/rules/01-calificare/tp2_model/src/proof.rt
+@@ -92,7 +92,7 @@
+     let Some(capture) = &found.capture else {
+         return Some(Flaw::NoCapture);
+     };
+-    if !same(&decision.mode, &capture.mode) || !same_option(&decision.digest, &capture.digest) {
++    if !same(&decision.mode, &capture.mode) {
+         return Some(Flaw::OtherCapture);
+     }
+     None

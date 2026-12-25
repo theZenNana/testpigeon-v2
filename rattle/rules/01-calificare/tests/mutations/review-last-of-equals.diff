@@ -1,0 +1,13 @@
+# expect: review-newest.*has goals
+# La id-uri egale rămâne prima cerere. Mutația o ia pe ultima.
+--- a/rules/01-calificare/tp2_model/src/review.rt
++++ b/rules/01-calificare/tp2_model/src/review.rt
+@@ -59,7 +59,7 @@
+     let mut at = 0;
+     for it in reviews {
+         let is_newer = match best {
+-            Some(best) => best.id < it.id,
++            Some(best) => best.id <= it.id,
+             None => true,
+         };
+         if is_newer && same(&it.model, model) {

@@ -1,0 +1,31 @@
+-- Ce garantează protocolul și etapele, dincolo de fiecare funcție luată separat.
+
+from Rattle.tp2_qualify.specs.Answer use is_op
+from Rattle.tp2_qualify.specs.Launch use conflicts, continue_full
+from Rattle.tp2_qualify.specs.Stages use is_of
+from Rattle.tp2_qualify.types use Playwright, stages-Run, stages-Version
+from RattleGenerated.Prelude use List, None, Option, [], false, true, ℕ, ◌≡◌
+from std.Path use refl
+
+-- Marginile operațiilor: 0 e ping, 13 nu există.
+pub ping_has_no_batch : is_op 0 ≡ false
+ping_has_no_batch = refl
+
+pub last_op_is_known : is_op 12 ≡ true
+last_op_is_known = refl
+
+pub op_after_last_is_unknown : is_op 13 ≡ false
+op_after_last_is_unknown = refl
+
+-- Etapa Playwright nu are modele.
+pub playwright_has_no_models : (id : List ℕ) → is_of Playwright id ≡ false
+playwright_has_no_models _ = refl
+
+-- Fără lanț nu urmează nimic, orice ar spune istoricul.
+pub no_chain_never_continues : (of : stages-Version) (parent : ℕ) (runs : List stages-Run)
+    → continue_full of None parent runs ≡ None
+no_chain_never_continues _ _ _ = refl
+
+-- Un caz liber nu blochează nicio rulare.
+pub idle_case_has_no_conflict : (mode : Option (List ℕ)) → conflicts mode [] ≡ false
+idle_case_has_no_conflict _ = refl

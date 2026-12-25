@@ -14,7 +14,6 @@ pub struct Offered {
 }
 
 /// Un scenariu portat rulează cu un model Claude din agent-run sau cu un model LiteLLM acceptat.
-#[total]
 pub fn flow_model(id: &[u8], claude: bool) -> bool
     ensures { result ≡ specs.flow_model id.now claude }
 {
@@ -23,7 +22,6 @@ pub fn flow_model(id: &[u8], claude: bool) -> bool
 
 /// Evaluările iau doar Haiku, iar scenariile portate orice model de scenariu. Restul iau modelele fără rută agent-run, plus
 /// Opus pe Claude la cazurile native. Verificarea Gemini nu e o alegere.
-#[total]
 pub fn eligible(path: &[u8], it: &Offered) -> bool
     ensures { result ≡ specs.eligible path.now it.now }
 {
@@ -37,7 +35,6 @@ pub fn eligible(path: &[u8], it: &Offered) -> bool
 }
 
 /// Modelul cerut e oferit și cazul îl poate rula.
-#[total]
 fn has(path: &[u8], models: &[Offered], id: &[u8]) -> bool
     ensures { result ≡ specs.has path.now id.now models.now }
 {
@@ -50,7 +47,6 @@ fn has(path: &[u8], models: &[Offered], id: &[u8]) -> bool
 }
 
 /// Primul model potrivit fără rută agent-run, sau gol.
-#[total]
 fn first_free<'a>(path: &[u8], models: &'a [Offered]) -> &'a [u8]
     ensures { result.now ≡ specs.first_free path.now models.now }
 {
@@ -64,7 +60,6 @@ fn first_free<'a>(path: &[u8], models: &'a [Offered]) -> &'a [u8]
 
 /// Evaluările rulează mereu cu Haiku. Altfel contează alegerea cazului, apoi cea globală, iar una nepotrivită dă gol, nu alt
 /// model. Fără alegere, scenariile portate iau Haiku, iar restul Luna sau primul model fără rută agent-run.
-#[total]
 pub fn execution_model<'a>(
     path: &[u8],
     models: &'a [Offered],

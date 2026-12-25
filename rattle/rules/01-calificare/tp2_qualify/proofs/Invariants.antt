@@ -1,9 +1,12 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use length, ◌+◌, ◌≡◌, ◌≤◌
-from Rattle.tp2_qualify.crate.given use launch-conflicts-given, stages-newest-given, stages-offers-given
+from RattleGenerated.Prelude use length, ◌+◌, ◌++◌, ◌≡◌, ◌≤◌
+from Rattle.tp2_qualify.crate.given use
+    answer-handle_batch-given, answer-put_eligible-given, answer-put_newest-given, launch-conflicts-given, read-offers-given,
+    read-reviews-given, read-runs-given, stages-newest-given, stages-offers-given
 use Rattle.tp2_qualify.specs as specs
+use Rattle.tp2_wire.specs as wire
 
 -- Ce a rămas de citit dă același rezultat ca toată lista.
 abbrev pub stages-newest {𝓁} : stages-newest-given {𝓁, _}
@@ -21,4 +24,45 @@ stages-offers = record {
 abbrev pub launch-conflicts {𝓁} : launch-conflicts-given {𝓁, _}
 launch-conflicts = record {
   loop-other = λ now. specs.conflicts now.mode.now now.other-iterator ≡ specs.conflicts now.mode.now now.args.active.now;
+}
+
+abbrev pub read-offers {𝓁} : read-offers-given {𝓁, _}
+read-offers = record {
+  loop-left = λ now. wire.items specs.offered now.left now.rest.now now.done ≡ wire.list specs.offered now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub read-reviews {𝓁} : read-reviews-given {𝓁, _}
+read-reviews = record {
+  loop-left = λ now. wire.items specs.review now.left now.rest.now now.done ≡ wire.list specs.review now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub read-runs {𝓁} : read-runs-given {𝓁, _}
+read-runs = record {
+  loop-left = λ now. wire.items specs.run now.left now.rest.now now.done ≡ wire.list specs.run now.args.bytes.now;
+  loop-left-measure = λ now. now.left;
+}
+
+-- Ce e scris, urmat de ce a rămas de scris, e tot răspunsul.
+abbrev pub answer-put_eligible {𝓁} : answer-put_eligible-given {𝓁, _}
+answer-put_eligible = record {
+  loop-it = λ now.
+      (now.out.old ++ specs.eligible_bytes now.path.now now.it-iterator
+          ≡ now.args.out.old ++ specs.eligible_bytes now.path.now now.args.models.now)
+      × (now.out.new ≡ now.args.out.new);
+}
+
+abbrev pub answer-put_newest {𝓁} : answer-put_newest-given {𝓁, _}
+answer-put_newest = record {
+  loop-it = λ now.
+      (now.out.old ++ specs.newest_bytes now.all.now now.it-iterator
+          ≡ now.args.out.old ++ specs.newest_bytes now.all.now now.args.each.now)
+      × (now.out.new ≡ now.args.out.new);
+}
+
+abbrev pub answer-handle_batch {𝓁} : answer-handle_batch-given {𝓁, _}
+answer-handle_batch = record {
+  records = λ now. specs.batch now.op now.left now.rest.now now.out ≡ specs.handle_batch now.args.op now.args.payload.now;
+  records-measure = λ now. now.left;
 }

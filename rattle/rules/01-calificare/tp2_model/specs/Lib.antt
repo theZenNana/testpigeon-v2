@@ -1,8 +1,10 @@
 pub mod Decision
+pub mod Lemmas
 pub mod Names
 pub mod Offer
 pub mod Proof
 pub mod Review
+pub mod Words
 
 pub from Decision use *
 pub from Names use *

@@ -1,0 +1,13 @@
+# expect: answer-handle_batch.*has goals
+# Niciun octet nu rămâne după ultima înregistrare. Mutația iartă unul.
+--- a/rules/01-calificare/tp2_qualify/src/answer.rt
++++ b/rules/01-calificare/tp2_qualify/src/answer.rt
+@@ -357,7 +357,7 @@
+         rest = after;
+         left -= 1;
+     }
+-    if rest.len() != 0 {
++    if rest.len() > 1 {
+         return None;
+     }
+     Some(out)

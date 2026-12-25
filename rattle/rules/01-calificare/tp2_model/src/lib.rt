@@ -1,4 +1,5 @@
 #![targets("x86_64-linux")]
+#![total]
 
 //! Ce modele rulează un caz, ce dovadă ține pentru o etapă și ce spun verificările unei rulări.
 

@@ -2,9 +2,10 @@
 
 from Rattle.tp2_model.specs use is_hash, is_root_case, is_some, names_it, same
 from Rattle.tp2_qualify.specs.Stages use is_of, next_stage, state
+from Rattle.tp2_qualify.specs.Words use FULL, LARGE, PLAYWRIGHT, SMALL
 from Rattle.tp2_qualify.types use
-    BadChain, BadPath, FULL, LARGE, Large, Needs, NoChain, NoDatabase, NoHash, NotSaved, OtherClass, OtherStage, PLAYWRIGHT,
-    Playwright, PlaywrightExtras, Recording, SMALL, Small, TooEarly, UnknownEngine, UnknownMode, UnknownStage,
+    BadChain, BadPath, Large, Needs, NoChain, NoDatabase, NoHash, NotSaved, OtherClass, OtherStage, Playwright,
+    PlaywrightExtras, Recording, Small, TooEarly, UnknownEngine, UnknownMode, UnknownStage,
     launch-Chain, launch-Refusal, launch-Request, stages-Latest, stages-Run, stages-State, stages-Step, stages-Version
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, not, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
 
@@ -30,6 +31,10 @@ check_playwright run next =
 abbrev pub breaks_saved : stages-Step → (saved model : Option (List ℕ)) → Bool
 breaks_saved _ None _ = false
 breaks_saved step (Some saved) model = is_of step saved && not (names_it model saved)
+
+abbrev pub other_than_saved : (saved model : Option (List ℕ)) → Bool
+other_than_saved None _ = false
+other_than_saved (Some saved) model = not (names_it model saved)
 
 abbrev pub check_small : (small : List ℕ) → (saved : Option (List ℕ)) → Option launch-Refusal
 check_small small saved =

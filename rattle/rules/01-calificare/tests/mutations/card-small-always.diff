@@ -1,0 +1,13 @@
+# expect: card-modes.*has goals
+# Modul mic se deschide după ce marele a trecut. Mutația îl arată mereu.
+--- a/rules/01-calificare/tp2_qualify/src/card.rt
++++ b/rules/01-calificare/tp2_qualify/src/card.rt
+@@ -82,7 +82,7 @@
+     Modes {
+         full: large && small && facts.has_test,
+         large,
+-        small: small && has_large,
++        small,
+         playwright: facts.has_test && e2e_ready(case, state),
+     }
+ }

@@ -1,11 +1,16 @@
 #![targets("x86_64-linux")]
+#![total]
 
 //! Calificarea unui caz: 1 Mare, 2 Mic, 3 E2E. Fiecare etapă se dovedește pe aceeași versiune a cazului.
 
+mod answer;
 pub mod card;
 pub mod launch;
+mod read;
 pub mod stages;
 mod tests;
+
+pub use answer::{handle_batch, is_op};
 
 const GLM: [u8; 17] = *b"sub/glm-5.3-flash";
 // Modelele mari după Opus 5.5 rulează doar la alegere explicită. Istoricul lor rămâne valabil.

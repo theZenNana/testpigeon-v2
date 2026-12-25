@@ -1,18 +1,9 @@
-//! Exemple scrise de mână pentru modele, dovezi și verificări.
+//! O singură rulare pe codul mașină. Regulile sunt dovedite, iar rezultatele vechi stau în vectorii domeniului.
 
 #[cfg(test)]
-use crate::decision::{Decision, accepted_decision, valid_decision};
+use crate::decision::{Decision, accepted_decision, score, valid_decision};
 #[cfg(test)]
-use crate::names::{is_root_case, is_uuid, lite_model, safe_id};
-#[cfg(test)]
-use crate::offer::{Offered, eligible, execution_model};
-#[cfg(test)]
-use crate::proof::{Flaw, Found, Proof, flaw};
-#[cfg(test)]
-use crate::review::{Review, State, answers, state};
-
-#[cfg(test)]
-const UUID: [u8; 36] = *b"0b6f8c3e-5d2a-4f1b-9c7e-1a2b3c4d5e6f";
+use crate::names::{is_root_case, lite_model};
 
 #[cfg(test)]
 fn text(from: &[u8]) -> Vec<u8> {
@@ -21,89 +12,26 @@ fn text(from: &[u8]) -> Vec<u8> {
     text
 }
 
-/// Fără captură; `accepted` lipsește când Opus nu a fost întrebat.
 #[cfg(test)]
-fn decision(score: u64, accepted: Option<bool>) -> Decision {
+fn decision(bits: u64, accepted: Option<bool>) -> Decision {
     Decision {
         id: text(b"gen-1"),
         model: text(&crate::GEMINI),
         provider: text(&crate::STUDIO),
-        score,
+        score: score(bits),
         mode: text(b"record"),
         digest: None,
-        opus_trace: if accepted.is_some() { Some(text(&UUID)) } else { None },
+        opus_trace: if accepted.is_some() { Some(text(b"0b6f8c3e-5d2a-4f1b-9c7e-1a2b3c4d5e6f")) } else { None },
         opus_accepted: accepted,
     }
 }
 
 #[test]
-fn knows_the_names() {
-    assert!(lite_model(b"sub/glm-5.3-flash") && lite_model(b"sub/gpt-5.6-luna") && lite_model(b"sub/gpt-6"));
-    assert!(!lite_model(b"sub/gpt-5.4") && !lite_model(b"sub/gpt-5.") && !lite_model(b"sub/gpt-60") && !lite_model(b"gpt-6"));
-    assert!(safe_id(b"fable") && !safe_id(b"-a") && !safe_id(b"a_b") && !safe_id(b""));
-    assert!(is_root_case(b"cases/a.yaml") && !is_root_case(b"cases/x/a.yaml") && !is_root_case(b"cases/.yaml"));
-    assert!(is_uuid(&UUID) && !is_uuid(b"0b6f8c3e"));
-}
-
-#[test]
-fn half_is_enough_without_opus() {
+#[partial]
+fn boundaries() {
+    assert!(lite_model(b"sub/gpt-6") && !lite_model(b"sub/gpt-5.4") && is_root_case(b"cases/a.yaml"));
     assert!(valid_decision(&decision(0x3FE0000000000000, None)));
     assert!(!valid_decision(&decision(0x3FDFFFFFFFFFFFFF, None)));
-    assert!(accepted_decision(&decision(0x3FDFFFFFFFFFFFFF, Some(true))));
-}
-
-#[test]
-fn opus_can_reject_a_valid_decision() {
-    let rejected = decision(0, Some(false));
-    assert!(valid_decision(&rejected) && !accepted_decision(&rejected));
-}
-
-#[test]
-fn a_score_outside_the_range_is_refused() {
-    assert!(!valid_decision(&decision(0x3FF0000000000001, None)));
-    assert!(!valid_decision(&decision(0x8000000000000001, Some(true))));
-}
-
-#[test]
-fn a_visual_proof_needs_the_summary_to_name_its_model() {
-    let proof = Proof { model: text(b"m"), hash: text(b"h"), kind: text(b"visual"), decision: None, log: None };
-    let mut found = Found { model: text(b"m"), hash: text(b"h"), summary: Some(text(b"m")), capture: None, log: None };
-    assert!(flaw(&proof, &found).is_none());
-    found.summary = None;
-    let Some(Flaw::VisualSummary) = flaw(&proof, &found) else {
-        panic!();
-    };
-}
-
-#[test]
-fn a_native_case_takes_opus_but_no_other_routed_model() {
-    let opus = Offered { id: text(b"claude-opus-5-5"), claude: true, routed: true };
-    let fable = Offered { id: text(b"fable"), claude: true, routed: true };
-    assert!(eligible(b"cases/a.yaml", &opus) && !eligible(b"cases/a.yaml", &fable) && !eligible(b"cases/x/a.yaml", &opus));
-    assert!(eligible(b"cases/e2e/a.yaml", &fable));
-}
-
-#[test]
-fn a_choice_that_is_not_offered_is_never_replaced() {
-    let mut models = Vec::new();
-    models.push(Offered { id: text(b"sub/gpt-5.6-luna"), claude: false, routed: false });
-    assert!(execution_model(b"cases/a.yaml", &models, &None, &None) == b"sub/gpt-5.6-luna");
-    assert!(execution_model(b"cases/a.yaml", &models, &None, &Some(text(b"model-1"))) == b"");
-}
-
-#[test]
-fn only_the_newest_review_of_a_model_counts() {
-    let mut reviews = Vec::new();
-    reviews.push(Review { id: 1, model: text(b"fable"), status: text(b"error") });
-    reviews.push(Review { id: 2, model: text(b"fable"), status: text(b"confirmed") });
-    let mut required = Vec::new();
-    required.push(text(b"fable"));
-    assert!(answers(&required, &reviews) == 1);
-    let State::Validated = state(&reviews, &required) else {
-        panic!();
-    };
-    required.push(text(b"gpt-6-astra"));
-    let State::Attention = state(&reviews, &required) else {
-        panic!();
-    };
+    assert!(accepted_decision(&decision(0x8000000000000000, Some(true))));
+    assert!(!accepted_decision(&decision(0x8000000000000001, Some(true))));
 }

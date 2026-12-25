@@ -3,8 +3,9 @@
 from Rattle.tp2_model.specs use same
 from Rattle.tp2_qualify.specs.Stages use
     after, belongs, default_model, if_offered, is_of, next, offers, stage_model, state
-from Rattle.tp2_model.types use TRIAGE
-from Rattle.tp2_qualify.types use Large, PASSED, Playwright, Small, stages-Case, stages-Latest, stages-Run, stages-Step, stages-Version
+from Rattle.tp2_model.specs.Words use TRIAGE
+from Rattle.tp2_qualify.specs.Words use PASSED
+from Rattle.tp2_qualify.types use Large, Playwright, Small, stages-Case, stages-Latest, stages-Run, stages-Step, stages-Version
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, not, true, ℕ, ◌&&◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
 
 -- Mare și mic confirmate, în ordine, iar la cazurile cu reluare și E2E confirmat după mic.

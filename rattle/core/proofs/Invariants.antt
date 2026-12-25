@@ -1,0 +1,22 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.tp2_core.crate.given use main-given, read_body-given, read_header-given
+from Rattle.tp2_core.specs use MidBody, MidHeader, Settled
+from std.Path use ◌≡◌
+from native.List use length
+
+abbrev pub read_header {𝓁} : read_header-given {𝓁, _}
+read_header = record {
+  hdr = λ now. MidHeader now.io.now now.hdr × (length now.tmp ≡ 4);
+}
+
+abbrev pub read_body {𝓁} : read_body-given {𝓁, _}
+read_body = record {
+  body = λ now. MidBody now.io.now now.len now.body × (length now.buf ≡ 4096);
+}
+
+abbrev pub main {𝓁} : main-given {𝓁, _}
+main = record {
+  serve = λ now. Settled now.io.now;
+}

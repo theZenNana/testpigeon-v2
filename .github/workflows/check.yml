@@ -1,0 +1,46 @@
+# Verificări care nu cer Bazel: linterul nucleului Rattle și granița dintre un PR de logică și unul de implementare.
+# Poarta completă, `rattle/run gate`, cere uneltele Rattle fixate și rulează pe mașina maintainer-ului.
+name: check
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  rattle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: head
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          path: base
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: lint
+        working-directory: head
+        run: |
+          rattle/run lint --self
+          rattle/run lint
+      # Judecătorul vine din ramura de bază, ca PR-ul să nu și-l poată schimba.
+      - name: check-pr
+        if: github.event_name == 'pull_request'
+        working-directory: head
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -f ../base/rattle/tools/check-pr.sh ]; then
+            bash ../base/rattle/tools/check-pr.sh --base="$BASE"
+          else
+            echo "::notice::ramura de bază nu are încă rattle/tools/check-pr.sh, deci granița nu s-a verificat"
+          fi

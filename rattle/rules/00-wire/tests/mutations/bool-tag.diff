@@ -1,0 +1,13 @@
+# expect: get_bool.*has goals
+# Un flag e 0 sau 1. Mutația primește și 2.
+--- a/rules/00-wire/src/lib.rt
++++ b/rules/00-wire/src/lib.rt
+@@ -31,7 +31,7 @@
+     let (tag, rest) = get_u8(b)?;
+     if tag == 0 {
+         Some((false, rest))
+-    } else if tag == 1 {
++    } else if tag == 1 || tag == 2 {
+         Some((true, rest))
+     } else {
+         None

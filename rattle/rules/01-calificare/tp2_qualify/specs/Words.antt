@@ -1,0 +1,59 @@
+-- Textele numite de calificare, scrise octet cu octet, nu citite din cod.
+
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌
+
+-- `sub/glm-5.3-flash`
+abbrev pub GLM : List ℕ
+GLM = [ 115, 117, 98, 47, 103, 108, 109, 45, 53, 46, 51, 45, 102, 108, 97, 115, 104 ]
+
+-- `sub/gpt-6-astra`
+abbrev pub ASTRA : List ℕ
+ASTRA = [ 115, 117, 98, 47, 103, 112, 116, 45, 54, 45, 97, 115, 116, 114, 97 ]
+
+-- `sub/gpt-6.1-sol`
+abbrev pub SOL61 : List ℕ
+SOL61 = [ 115, 117, 98, 47, 103, 112, 116, 45, 54, 46, 49, 45, 115, 111, 108 ]
+
+-- `sub/gpt-5.6-sol`
+abbrev pub SOL56 : List ℕ
+SOL56 = [ 115, 117, 98, 47, 103, 112, 116, 45, 53, 46, 54, 45, 115, 111, 108 ]
+
+-- `sub/gpt-5.6-terra`
+abbrev pub TERRA : List ℕ
+TERRA = [ 115, 117, 98, 47, 103, 112, 116, 45, 53, 46, 54, 45, 116, 101, 114, 114, 97 ]
+
+-- `sub/gpt-5.5`
+abbrev pub GPT55 : List ℕ
+GPT55 = [ 115, 117, 98, 47, 103, 112, 116, 45, 53, 46, 53 ]
+
+-- `large`
+abbrev pub LARGE : List ℕ
+LARGE = [ 108, 97, 114, 103, 101 ]
+
+-- `small`
+abbrev pub SMALL : List ℕ
+SMALL = [ 115, 109, 97, 108, 108 ]
+
+-- `playwright`
+abbrev pub PLAYWRIGHT : List ℕ
+PLAYWRIGHT = [ 112, 108, 97, 121, 119, 114, 105, 103, 104, 116 ]
+
+-- `full`
+abbrev pub FULL : List ℕ
+FULL = [ 102, 117, 108, 108 ]
+
+-- `passed`
+abbrev pub PASSED : List ℕ
+PASSED = [ 112, 97, 115, 115, 101, 100 ]
+
+-- `failed`
+abbrev pub FAILED : List ℕ
+FAILED = [ 102, 97, 105, 108, 101, 100 ]
+
+-- `error`
+abbrev pub ERROR : List ℕ
+ERROR = [ 101, 114, 114, 111, 114 ]
+
+-- `interrupted`
+abbrev pub INTERRUPTED : List ℕ
+INTERRUPTED = [ 105, 110, 116, 101, 114, 114, 117, 112, 116, 101, 100 ]

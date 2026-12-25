@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { ARCHIVE, CHAT, evalPrefix, isEval, placement, type CategoryCase, type Placement } from './categories.ts';
 import { isReviewModel, REVIEW_MODELS, type ReviewModel } from './models.ts';
 import {
-  askCases, askConflict, askLaunches, askModels, askNextRun, askReviews, askStage, type CaseAnswer, type CaseQuestion, type LaunchQuestion,
+  askCases, askConflict, askLaunches, askModels, askNextRun, askOtherThanSaved, askReviews, askStage, type CaseAnswer, type CaseQuestion, type LaunchQuestion,
 } from './rattle.ts';
 import type { StageProof } from './stage-proof.ts';
 import { openScenarios } from './scenarios.ts';
@@ -796,7 +796,7 @@ export function openStore(filename: string) {
                 run.stage !== undefined || run.mode !== undefined || run.chain !== undefined || run.recording !== undefined ||
                 !run.hash || !HASH.test(run.hash)) throw new Error('Invalid local invitation run');
           } else if (isStaged(run)) checkStage(question(run));
-          else if (model !== undefined && run.model !== model) throw new Error(`run ${run.id}: case requires model ${model}`);
+          else if (askOtherThanSaved({ saved: model, model: run.model })) throw new Error(`run ${run.id}: case requires model ${model}`);
           if (askConflict({ mode: run.mode, active: activeOnCase.all(run.casePath, run.id).map((row) => String(row.mode ?? '')) })) {
             throw new Error(`run ${run.id}: case ${run.casePath} has an active run, and a full run shares its case with none`);
           }

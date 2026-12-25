@@ -1,0 +1,136 @@
+#![targets("x86_64-linux")]
+#![never_panics]
+
+//! Persistent sandboxed x86-64 streaming engine over FD 0 (stdin) and FD 1 (stdout).
+//! Zero unconfined functions, zero axioms, proved end-to-end with always io + Guarantee.antt.
+
+mod respond;
+
+use respond::{MAX_FRAME, respond};
+use std::io;
+
+const INPUT: u32 = 0;
+const OUTPUT: u32 = 1;
+
+const EXIT_EOF: u8 = 0;
+const EXIT_IO: u8 = 1;
+const EXIT_BAD_FRAME: u8 = 2;
+
+enum HeaderRead {
+    Eof,
+    Len(usize),
+    TooLarge,
+    IoErr,
+}
+
+/// Reads a 4-byte little-endian length prefix. Clean EOF at 0 bytes returns Eof.
+fn read_header() -> HeaderRead
+    requires io { specs.Settled io.old }
+    always io { specs.Own specs.Serving io.log }
+    ensures io {
+        elim result [
+          | types.HeaderRead.Eof ↦ specs.CleanEof io.new
+          | types.HeaderRead.Len n ↦ specs.HeaderDone io.new n
+          | types.HeaderRead.TooLarge ↦ specs.BadFrame io.new
+          | types.HeaderRead.IoErr ↦ specs.IoStopped io.new
+        ]
+    }
+{
+    let mut hdr: Vec<u8> = Vec::with_capacity(4);
+    let mut tmp = [0u8; 4];
+    'hdr: while hdr.len() < 4 {
+        let need = 4 - hdr.len();
+        let slice = tmp.split_at_mut(need).0;
+        let Ok(n) = io::read(INPUT, slice) else {
+            return HeaderRead::IoErr;
+        };
+        if n == 0 {
+            if hdr.len() == 0 {
+                return HeaderRead::Eof;
+            }
+            return HeaderRead::IoErr;
+        }
+        hdr.extend_from_slice(slice.split_at(n).0);
+    }
+    let len = u32::from_le_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]) as usize;
+    if len > MAX_FRAME {
+        return HeaderRead::TooLarge;
+    }
+    HeaderRead::Len(len)
+}
+
+/// Reads exactly `len` body bytes after a valid 4-byte header.
+fn read_body(len: usize) -> Option<Vec<u8>>
+    requires io { specs.HeaderDone io.old len }
+    always io { specs.Own specs.Serving io.log }
+    ensures io {
+        elim result [
+          | Some body ↦ specs.BodyDone io.new body
+          | None ↦ specs.IoStopped io.new
+        ]
+    }
+{
+    let mut body: Vec<u8> = Vec::new();
+    let mut buf = [0u8; 4096];
+    'body: while body.len() < len {
+        let rem = len - body.len();
+        let want = if rem < 4096 { rem } else { 4096 };
+        let slice = buf.split_at_mut(want).0;
+        let Ok(n) = io::read(INPUT, slice) else {
+            return None;
+        };
+        if n == 0 {
+            return None;
+        }
+        body.extend_from_slice(slice.split_at(n).0);
+    }
+    Some(body)
+}
+
+/// Writes one length-prefixed reply frame via std::io::write_all (handles partial writes, Ok(0), EINTR).
+fn write_reply(reply: &[u8]) -> bool
+    requires { length reply.now < 4294967296 }
+    requires io { specs.WaitingWrite io.old reply.now }
+    always io { specs.Own specs.Serving io.log }
+    ensures io {
+        elim result [
+          | true ↦ specs.Settled io.new
+          | false ↦ specs.IoStopped io.new
+        ]
+    }
+{
+    let mut framed = Vec::new();
+    tp2_wire::put_u32(&mut framed, reply.len() as u32);
+    framed.extend_from_slice(reply);
+    match io::write_all(OUTPUT, &framed) {
+        Ok(()) => true,
+        Err(_) => false,
+    }
+}
+
+#[never_panics]
+fn main() -> u8
+    always io { specs.Own specs.Serving io.log }
+    ensures io { specs.Exits result (specs.all_calls io.log) }
+{
+    'serve: loop {
+        let len = match read_header() {
+            HeaderRead::Eof => return EXIT_EOF,
+            HeaderRead::Len(n) => n,
+            HeaderRead::TooLarge => return EXIT_BAD_FRAME,
+            HeaderRead::IoErr => return EXIT_IO,
+        };
+        let Some(body) = read_body(len) else {
+            return EXIT_IO;
+        };
+        let Some(reply) = respond(&body) else {
+            return EXIT_BAD_FRAME;
+        };
+        if reply.len() > u32::MAX as usize {
+            return EXIT_BAD_FRAME;
+        }
+        if !write_reply(&reply) {
+            return EXIT_IO;
+        }
+    }
+}

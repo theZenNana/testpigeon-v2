@@ -48,7 +48,6 @@ pub enum Flaw {
 }
 
 /// Ambele lipsesc sau ambele sunt același text.
-#[total]
 pub fn same_option(left: &Option<Vec<u8>>, right: &Option<Vec<u8>>) -> bool
     ensures { result ≡ specs.same_option left.now right.now }
 {
@@ -59,7 +58,6 @@ pub fn same_option(left: &Option<Vec<u8>>, right: &Option<Vec<u8>>) -> bool
 }
 
 /// Textul există și e cel cerut.
-#[total]
 pub fn names_it(found: &Option<Vec<u8>>, wanted: &[u8]) -> bool
     ensures { result ≡ specs.names_it found.now wanted.now }
 {
@@ -69,7 +67,6 @@ pub fn names_it(found: &Option<Vec<u8>>, wanted: &[u8]) -> bool
     }
 }
 
-#[total]
 fn malformed(proof: &Proof) -> bool
     ensures { result ≡ specs.malformed proof.now }
 {
@@ -83,7 +80,6 @@ fn malformed(proof: &Proof) -> bool
 }
 
 /// O dovadă Gemini cere modelul, felul și decizia validă, fără model în sumar, pe captura care e încă pe disc.
-#[total]
 fn triage_flaw(proof: &Proof, found: &Found) -> Option<Flaw>
     ensures { result ≡ specs.triage_flaw proof.now found.now }
 {
@@ -104,7 +100,6 @@ fn triage_flaw(proof: &Proof, found: &Found) -> Option<Flaw>
 
 /// O dovadă obișnuită: sumarul unei rulări vizuale numește modelul ei, celelalte sumare nu numesc altul, iar o rulare
 /// agent-visual e a lui Opus, pe jurnalul verificat.
-#[total]
 fn run_flaw(proof: &Proof, found: &Found) -> Option<Flaw>
     ensures { result ≡ specs.run_flaw proof.now found.now }
 {
@@ -128,7 +123,6 @@ fn run_flaw(proof: &Proof, found: &Found) -> Option<Flaw>
 }
 
 /// Primul motiv pentru care dovada nu ține, în ordinea verificărilor. `None` înseamnă că ține pentru modelul și versiunea cerute.
-#[total]
 pub fn flaw(proof: &Proof, found: &Found) -> Option<Flaw>
     ensures { result ≡ specs.flaw proof.now found.now }
 {
@@ -148,7 +142,6 @@ pub fn flaw(proof: &Proof, found: &Found) -> Option<Flaw>
 }
 
 /// O rulare agent-visual nu lasă în metricile Midscene alt model decât Opus.
-#[total]
 pub fn only_opus(models: &[Vec<u8>]) -> bool
     ensures { result ≡ specs.only_opus models.now }
 {

@@ -1,0 +1,8 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+from Rattle.tp2_wire.specs.Lemmas.Roundtrip use
+    bool_inverse, bool_roundtrip, cell_inverse, cell_roundtrip, i64_roundtrip, le_inverse, le_len,
+    le_roundtrip, u32_inverse, u32_roundtrip, u64_roundtrip, u8_roundtrip
+pub ruleset default_tactic = (auto, append-nil, append_assoc)

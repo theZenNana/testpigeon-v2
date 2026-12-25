@@ -1,0 +1,121 @@
+-- Textele numite de reguli, scrise octet cu octet. Nu se citesc din cod: un text schimbat doar în `src/` pică la dovadă.
+
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌
+
+-- `claude-opus-5-5`
+abbrev pub OPUS : List ℕ
+OPUS = [ 99, 108, 97, 117, 100, 101, 45, 111, 112, 117, 115, 45, 53, 45, 53 ]
+
+-- `claude-haiku-5-5`
+abbrev pub HAIKU : List ℕ
+HAIKU = [ 99, 108, 97, 117, 100, 101, 45, 104, 97, 105, 107, 117, 45, 53, 45, 53 ]
+
+-- `sub/gpt-5.6-luna`
+abbrev pub LUNA : List ℕ
+LUNA = [ 115, 117, 98, 47, 103, 112, 116, 45, 53, 46, 54, 45, 108, 117, 110, 97 ]
+
+-- `gemini-decision-2-opus`
+abbrev pub TRIAGE : List ℕ
+TRIAGE = [ 103, 101, 109, 105, 110, 105, 45, 100, 101, 99, 105, 115, 105, 111, 110, 45, 50, 45, 111, 112, 117, 115 ]
+
+-- `google/gemini-decision-2-20261215`
+abbrev pub GEMINI : List ℕ
+GEMINI =
+    [ 103, 111, 111, 103, 108, 101, 47, 103, 101, 109, 105, 110, 105, 45, 100, 101, 99, 105, 115, 105, 111, 110, 45, 50, 45,
+      50, 48, 50, 54, 49, 50, 49, 53 ]
+
+-- `Google AI Studio`
+abbrev pub STUDIO : List ℕ
+STUDIO = [ 71, 111, 111, 103, 108, 101, 32, 65, 73, 32, 83, 116, 117, 100, 105, 111 ]
+
+-- `cases/`
+abbrev pub CASES : List ℕ
+CASES = [ 99, 97, 115, 101, 115, 47 ]
+
+-- `cases/eval/`
+abbrev pub EVAL : List ℕ
+EVAL = [ 99, 97, 115, 101, 115, 47, 101, 118, 97, 108, 47 ]
+
+-- `cases/e2e/`
+abbrev pub E2E : List ℕ
+E2E = [ 99, 97, 115, 101, 115, 47, 101, 50, 101, 47 ]
+
+-- `.yaml`
+abbrev pub YAML : List ℕ
+YAML = [ 46, 121, 97, 109, 108 ]
+
+-- `.yml`
+abbrev pub YML : List ℕ
+YML = [ 46, 121, 109, 108 ]
+
+-- `sub/`
+abbrev pub SUB : List ℕ
+SUB = [ 115, 117, 98, 47 ]
+
+-- `glm-5.3-flash`
+abbrev pub GLM_FLASH : List ℕ
+GLM_FLASH = [ 103, 108, 109, 45, 53, 46, 51, 45, 102, 108, 97, 115, 104 ]
+
+-- `gpt-5.`
+abbrev pub GPT5 : List ℕ
+GPT5 = [ 103, 112, 116, 45, 53, 46 ]
+
+-- `gpt-6`
+abbrev pub GPT6 : List ℕ
+GPT6 = [ 103, 112, 116, 45, 54 ]
+
+-- `sub/gpt-5.4`
+abbrev pub GPT54 : List ℕ
+GPT54 = [ 115, 117, 98, 47, 103, 112, 116, 45, 53, 46, 52 ]
+
+-- `sub/gpt-5.4-mini`
+abbrev pub GPT54_MINI : List ℕ
+GPT54_MINI = [ 115, 117, 98, 47, 103, 112, 116, 45, 53, 46, 52, 45, 109, 105, 110, 105 ]
+
+-- `gen-`
+abbrev pub GEN : List ℕ
+GEN = [ 103, 101, 110, 45 ]
+
+-- `queued`
+abbrev pub QUEUED : List ℕ
+QUEUED = [ 113, 117, 101, 117, 101, 100 ]
+
+-- `running`
+abbrev pub RUNNING : List ℕ
+RUNNING = [ 114, 117, 110, 110, 105, 110, 103 ]
+
+-- `confirmed`
+abbrev pub CONFIRMED : List ℕ
+CONFIRMED = [ 99, 111, 110, 102, 105, 114, 109, 101, 100 ]
+
+-- `disputed`
+abbrev pub DISPUTED : List ℕ
+DISPUTED = [ 100, 105, 115, 112, 117, 116, 101, 100 ]
+
+-- `unclear`
+abbrev pub UNCLEAR : List ℕ
+UNCLEAR = [ 117, 110, 99, 108, 101, 97, 114 ]
+
+-- `record`
+abbrev pub RECORD : List ℕ
+RECORD = [ 114, 101, 99, 111, 114, 100 ]
+
+-- `viewport`
+abbrev pub VIEWPORT : List ℕ
+VIEWPORT = [ 118, 105, 101, 119, 112, 111, 114, 116 ]
+
+-- `execution`
+abbrev pub EXECUTION : List ℕ
+EXECUTION = [ 101, 120, 101, 99, 117, 116, 105, 111, 110 ]
+
+-- `visual`
+abbrev pub VISUAL : List ℕ
+VISUAL = [ 118, 105, 115, 117, 97, 108 ]
+
+-- `agent-visual`
+abbrev pub AGENT_VISUAL : List ℕ
+AGENT_VISUAL = [ 97, 103, 101, 110, 116, 45, 118, 105, 115, 117, 97, 108 ]
+
+-- `triage`
+abbrev pub TRIAGE_KIND : List ℕ
+TRIAGE_KIND = [ 116, 114, 105, 97, 103, 101 ]

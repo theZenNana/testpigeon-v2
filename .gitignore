@@ -16,6 +16,6 @@ test-results/
 .DS_Store
 .claude/
 /proof/
-rattle/user.bazelrc
-rattle/bazel-*
+rattle/tools/user.bazelrc
+rattle/.bazel/
 rattle/bin/

@@ -1,0 +1,190 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Binary little-endian wire primitives: fixed-width scalars + length-prefixed cells.
+//! Proved once here; all domain crates compose these primitives without loops or invariants.
+
+pub const MAX_FRAME: usize = 8 * 1024 * 1024;
+
+pub fn put_u8(out: &mut Vec<u8>, v: u8)
+    ensures { out.new ≡ out.old ++ [ v ] }
+{
+    out.push(v);
+}
+
+pub fn get_u8(b: &[u8]) -> Option<(u8, &[u8])>
+    ensures { specs.val result ≡ specs.get_u8 b.now }
+{
+    let [x, rest @ ..] = b else { return None };
+    Some((*x, rest))
+}
+
+pub fn put_bool(out: &mut Vec<u8>, v: bool)
+    ensures { out.new ≡ out.old ++ specs.enc_bool v }
+{
+    out.push(if v { 1 } else { 0 });
+}
+
+pub fn get_bool(b: &[u8]) -> Option<(bool, &[u8])>
+    ensures { specs.val result ≡ specs.get_bool b.now }
+{
+    let (tag, rest) = get_u8(b)?;
+    if tag == 0 {
+        Some((false, rest))
+    } else if tag == 1 {
+        Some((true, rest))
+    } else {
+        None
+    }
+}
+
+pub fn put_u32(out: &mut Vec<u8>, v: u32)
+    ensures { out.new ≡ out.old ++ specs.enc_u32 v }
+{
+    out.extend_from_slice(&v.to_le_bytes());
+}
+
+pub fn get_u32(b: &[u8]) -> Option<(u32, &[u8])>
+    ensures { specs.val result ≡ specs.get_u32 b.now }
+{
+    let (chunk, rest) = b.split_first_chunk::<4>()?;
+    Some((u32::from_le_bytes(*chunk), rest))
+}
+
+pub fn put_u64(out: &mut Vec<u8>, v: u64)
+    ensures { out.new ≡ out.old ++ specs.enc_u64 v }
+{
+    out.extend_from_slice(&v.to_le_bytes());
+}
+
+pub fn get_u64(b: &[u8]) -> Option<(u64, &[u8])>
+    ensures { specs.val result ≡ specs.get_u64 b.now }
+{
+    let (chunk, rest) = b.split_first_chunk::<8>()?;
+    Some((u64::from_le_bytes(*chunk), rest))
+}
+
+pub fn put_i64(out: &mut Vec<u8>, v: i64)
+    ensures { out.new ≡ out.old ++ specs.enc_i64 v }
+{
+    out.extend_from_slice(&v.to_le_bytes());
+}
+
+pub fn get_i64(b: &[u8]) -> Option<(i64, &[u8])>
+    ensures { specs.val result ≡ specs.get_i64 b.now }
+{
+    let (chunk, rest) = b.split_first_chunk::<8>()?;
+    Some((i64::from_le_bytes(*chunk), rest))
+}
+
+pub fn put_cell(out: &mut Vec<u8>, bytes: &[u8]) -> bool
+    ensures {
+        elim result [
+          | true ↦ (length bytes.now < 4294967296) × (out.new ≡ out.old ++ specs.enc_cell bytes.now)
+          | false ↦ (4294967296 ≤ length bytes.now) × (out.new ≡ out.old)
+        ]
+    }
+{
+    if bytes.len() > u32::MAX as usize {
+        return false;
+    }
+    put_u32(out, bytes.len() as u32);
+    out.extend_from_slice(bytes);
+    true
+}
+
+pub fn get_cell(b: &[u8]) -> Option<(&[u8], &[u8])>
+    ensures { specs.val_pair result ≡ specs.get_cell b.now }
+{
+    let (len, rest) = get_u32(b)?;
+    rest.split_at_checked(len as usize)
+}
+
+pub fn unwrap_frame(b: &[u8]) -> Option<(u64, u8, &[u8])>
+    ensures { specs.val_frame result ≡ specs.unwrap_frame b.now }
+{
+    let (req_id, r1) = get_u64(b)?;
+    let (op, payload) = get_u8(r1)?;
+    Some((req_id, op, payload))
+}
+
+// ---- Câmpuri compuse: un text copiat, un câmp opțional cu 0 sau 1 în față, o listă cu numărul de elemente în față.
+
+pub fn word<'a>(b: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { specs.val result ≡ specs.word b.now }
+{
+    let (found, rest) = get_cell(b)?;
+    let mut word = Vec::new();
+    word.extend_from_slice(found);
+    Some((word, rest))
+}
+
+pub fn maybe_word<'a>(b: &'a [u8]) -> Option<(Option<Vec<u8>>, &'a [u8])>
+    ensures { specs.val result ≡ specs.maybe specs.word b.now }
+{
+    let (is_there, rest) = get_bool(b)?;
+    if !is_there {
+        return Some((None, rest));
+    }
+    let (it, rest) = word(rest)?;
+    Some((Some(it), rest))
+}
+
+pub fn maybe_i64<'a>(b: &'a [u8]) -> Option<(Option<i64>, &'a [u8])>
+    ensures { specs.val result ≡ specs.maybe specs.get_i64 b.now }
+{
+    let (is_there, rest) = get_bool(b)?;
+    if !is_there {
+        return Some((None, rest));
+    }
+    let (it, rest) = get_i64(rest)?;
+    Some((Some(it), rest))
+}
+
+pub fn maybe_bool<'a>(b: &'a [u8]) -> Option<(Option<bool>, &'a [u8])>
+    ensures { specs.val result ≡ specs.maybe specs.get_bool b.now }
+{
+    let (is_there, rest) = get_bool(b)?;
+    if !is_there {
+        return Some((None, rest));
+    }
+    let (it, rest) = get_bool(rest)?;
+    Some((Some(it), rest))
+}
+
+pub fn words<'a>(b: &'a [u8]) -> Option<(Vec<Vec<u8>>, &'a [u8])>
+    ensures { specs.val result ≡ specs.list specs.word b.now }
+{
+    let (count, start) = get_u32(b)?;
+    let mut left = count;
+    let mut rest = start;
+    let mut done = Vec::new();
+    'items: while left > 0 {
+        let (it, after) = word(rest)?;
+        done.push(it);
+        rest = after;
+        left -= 1;
+    }
+    Some((done, rest))
+}
+
+#[test]
+#[partial]
+fn roundtrip_scalars_and_cell() {
+    let mut buf = Vec::new();
+    put_u64(&mut buf, 42);
+    put_u8(&mut buf, 1);
+    put_i64(&mut buf, -9223372036854775808i64);
+    put_bool(&mut buf, true);
+    assert!(put_cell(&mut buf, b"hi"));
+    let (id, op, r) = unwrap_frame(&buf).unwrap();
+    assert_eq!(id, 42);
+    assert_eq!(op, 1);
+    let (n, r) = get_i64(r).unwrap();
+    assert_eq!(n, -9223372036854775808i64);
+    let (fl, r) = get_bool(r).unwrap();
+    assert!(fl);
+    let (cell, tail) = get_cell(r).unwrap();
+    assert_eq!(cell, b"hi");
+    assert_eq!(tail.len(), 0);
+}

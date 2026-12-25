@@ -1,0 +1,318 @@
+-- Reusable I/O transition lemmas for tp2_core's persistent binary framing engine.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from Rattle.core.specs.Traits.Clone use Appends, Equal, all_equal, same
+from Rattle.std.specs.Lemmas.Io use
+    append_assoc, append_nothing, count_is, is_a_read, is_a_write, length_joined, read_transfers,
+    take_front, write_transfers, writes_transfer
+from Rattle.std.specs.System.Io use
+    Exchange, GivesUp, Reads, Transfers, WritesOn, bytes_read, count_of, decode
+from Rattle.tp2_core.specs use
+    AllValid, BadFrame, BodyDone, CleanEof, HeaderDone, IoStopped, IsTail, MidBody, MidHeader,
+    Serving, Settled, WaitingWrite, framed, is_valid_req, max_frame, replies, respond, wire
+from Rattle.tp2_wire.specs use enc_u32
+from Rattle.tp2_wire.specs.Lemmas.Roundtrip use le_len, le_roundtrip
+from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Option, Result, Some, [], cond, false, length, ltb, take, true, ℤ, ◌&&◌, ◌++◌, ◌∷◌
+from RattleIntegers.Integer use negsuc, pos
+from RattleLanguage.Options use all
+from native.List use get_elem?
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+lt_or_ge : (a b : ℕ) → (a < b) ⊎ (b ≤ a)
+lt_or_ge zero zero = inr omega
+lt_or_ge zero (suc _) = inl omega
+lt_or_ge (suc _) zero = inr omega
+lt_or_ge (suc a) (suc b) = elim (lt_or_ge a b) [ inl h ↦ inl (omega only h) | inr h ↦ inr (omega only h) ]
+
+pub appends_eq : {old orig new : List ℕ} → Appends Equal old orig new → new ≡ old ++ orig
+appends_eq {old} {orig} (clones, are, is_new) =
+    is_new ∙ ap (old ++◌) (all_equal same orig clones are)
+
+is_valid_req_true : (r rep : List ℕ) → length r ≤ max_frame → respond r ≡ Some rep → is_valid_req r ≡ true
+is_valid_req_true r rep le_max is_rep =
+    let not_gt : ltb max_frame (length r) ≡ false = grind only le_max in
+    ap (λ b. cond b false (elim (respond r) [ None ↦ false | Some _ ↦ true ])) not_gt
+    ∙ ap (λ o. elim o [ None ↦ false | Some _ ↦ true ]) is_rep
+
+pub all_valid_snoc : (rs : List (List ℕ)) (r rep : List ℕ)
+    → AllValid rs
+    → length r ≤ max_frame
+    → respond r ≡ Some rep
+    → AllValid (rs ++ [ r ])
+all_valid_snoc [] r rep _ le_max is_rep =
+    ap (◌&& true) (is_valid_req_true r rep le_max is_rep)
+all_valid_snoc (x ∷ rs) r rep ok le_max is_rep =
+    let hx : is_valid_req x ≡ true = grind only ok in
+    let hrs : AllValid rs = grind only ok in
+    (λ i. hx i && all_valid_snoc rs r rep hrs le_max is_rep i)
+
+pub wire_snoc : (rs : List (List ℕ)) (r : List ℕ) → wire (rs ++ [ r ]) ≡ wire rs ++ framed r
+wire_snoc [] r = append_nothing (framed r)
+wire_snoc (x ∷ rs) r = ap (framed x ++◌) (wire_snoc rs r) ∙ sym (append_assoc (framed x) _ _)
+
+pub replies_snoc : (rs : List (List ℕ)) (r rep : List ℕ)
+    → respond r ≡ Some rep
+    → replies (rs ++ [ r ]) ≡ replies rs ++ framed rep
+replies_snoc [] r rep is_rep =
+    ap (λ o. elim o [ None ↦ [] | Some p ↦ framed p ] ++ []) is_rep ∙ append_nothing (framed rep)
+replies_snoc (x ∷ rs) r rep is_rep =
+    let head : List ℕ = elim (respond x) [ None ↦ [] | Some p ↦ framed p ] in
+    ap (head ++◌) (replies_snoc rs r rep is_rep)
+    ∙ sym (append_assoc head (replies rs) (framed rep))
+
+pub len_zero_nil : (xs : List ℕ) → length xs ≡ 0 → xs ≡ []
+len_zero_nil [] _ = refl
+len_zero_nil (_ ∷ _) h = absurd (omega only h)
+
+pub len_take_le : (n : ℕ) (xs : List ℕ) → length (take n xs) ≤ n
+len_take_le zero _ = omega
+len_take_le (suc _) [] = omega
+len_take_le (suc n) (_ ∷ xs) = omega only (len_take_le n xs)
+
+pub decode_ok_count : {E : Type 0} (mk_err : ℕ → E) {n : ℕ} (z : ℤ)
+    → decode Ok (λ e. Err (mk_err e)) z ≡ Ok n
+    → z ≡ pos n
+decode_ok_count _ (pos k) h = ap pos (grind only h)
+decode_ok_count _ (negsuc _) h = absurd (grind only h)
+
+pub decode_err_negsuc : {E : Type 0} (mk_err : ℕ → E) {e : E} (z : ℤ)
+    → decode Ok (λ k. Err (mk_err k)) z ≡ Err e
+    → (n : ℕ) × (z ≡ negsuc n)
+decode_err_negsuc _ (pos _) h = absurd (grind only h)
+decode_err_negsuc _ (negsuc k) _ = (k, refl)
+
+pub list4_eq : (xs : List ℕ) (a b c d : ℕ)
+    → length xs ≡ 4
+    → get_elem? xs 0 ≡ Some a
+    → get_elem? xs 1 ≡ Some b
+    → get_elem? xs 2 ≡ Some c
+    → get_elem? xs 3 ≡ Some d
+    → xs ≡ [ a, b, c, d ]
+list4_eq (x0 ∷ x1 ∷ x2 ∷ x3 ∷ []) a b c d _ h0 h1 h2 h3 =
+    let p0 : x0 ≡ a = grind only h0 in
+    let p1 : x1 ≡ b = grind only h1 in
+    let p2 : x2 ≡ c = grind only h2 in
+    let p3 : x3 ≡ d = grind only h3 in
+    λ i. p0 i ∷ p1 i ∷ p2 i ∷ p3 i ∷ []
+list4_eq [] _ _ _ _ len _ _ _ _ = absurd (omega only len)
+list4_eq (_ ∷ []) _ _ _ _ len _ _ _ _ = absurd (omega only len)
+list4_eq (_ ∷ _ ∷ []) _ _ _ _ len _ _ _ _ = absurd (omega only len)
+list4_eq (_ ∷ _ ∷ _ ∷ []) _ _ _ _ len _ _ _ _ = absurd (omega only len)
+list4_eq (_ ∷ _ ∷ _ ∷ _ ∷ _ ∷ _) _ _ _ _ len _ _ _ _ = absurd (omega only len)
+
+take4_eq : (t : List ℕ) → length t ≡ 4 → take 4 t ≡ t
+take4_eq (x0 ∷ x1 ∷ x2 ∷ x3 ∷ []) _ = refl
+take4_eq [] h = absurd (omega only h)
+take4_eq (_ ∷ []) h = absurd (omega only h)
+take4_eq (_ ∷ _ ∷ []) h = absurd (omega only h)
+take4_eq (_ ∷ _ ∷ _ ∷ []) h = absurd (omega only h)
+take4_eq (_ ∷ _ ∷ _ ∷ _ ∷ _ ∷ _) h = absurd (omega only h)
+
+is_tail_eq4 : (t : List ℕ) → length t ≡ 4 → IsTail t
+is_tail_eq4 t len4 =
+    elim (lt_or_ge max_frame (of_little_endian t)) [
+      | inl gt ↦ inr (inr (len4, gt))
+      | inr le_max ↦
+          let tk : take 4 t ≡ t = take4_eq t len4 in
+          inr (inl (omega only len4, subst (λ x. of_little_endian x ≤ max_frame) (sym tk) le_max,
+            omega only len4))
+    ]
+
+pub is_tail_le4 : (t : List ℕ) → length t ≤ 4 → IsTail t
+is_tail_le4 t le4 =
+    elim (lt_or_ge (length t) 4) [
+      | inl lt4 ↦ inl lt4
+      | inr ge4 ↦ is_tail_eq4 t (omega only (le4, ge4))
+    ]
+
+pub is_tail_body : (len : ℕ) (b : List ℕ) → len ≤ max_frame → length b ≤ len → IsTail (enc_u32 len ++ b)
+is_tail_body len b le_max le_len_b =
+    let hlen : length (enc_u32 len) ≡ 4 = le_len 4 len in
+    let tk : take 4 (enc_u32 len ++ b) ≡ enc_u32 len =
+      take_front 4 (enc_u32 len) b (omega only hlen) ∙ take4_eq (enc_u32 len) hlen in
+    let rt : of_little_endian (enc_u32 len) ≡ len = le_roundtrip 4 len (omega only le_max) in
+    let of_tk : of_little_endian (take 4 (enc_u32 len ++ b)) ≡ len = ap of_little_endian tk ∙ rt in
+    let tot : length (enc_u32 len ++ b) ≡ 4 + length b =
+      length_joined (enc_u32 len) b ∙ ap (◌+ length b) hlen in
+    inr (inl (omega only tot, omega only (of_tk, le_max), omega only (tot, of_tk, le_len_b)))
+
+pub bad_frame_too_large : {calls : List Exchange} {hdr : List ℕ}
+    → MidHeader calls hdr
+    → (length hdr ≡ 4)
+    → (max_frame < of_little_endian hdr)
+    → BadFrame calls
+bad_frame_too_large {hdr = hdr} (rs, valid, _, tr) len4 gt =
+    let srv : Serving _ = (rs, hdr, replies rs, [], valid, tr, inr (inr (len4, gt)), append_nothing _) in
+    (srv, rs, hdr, valid, tr, inl (len4, gt))
+
+pub bad_frame_respond_none : {calls : List Exchange} {body : List ℕ}
+    → BodyDone calls body
+    → respond body ≡ None
+    → BadFrame calls
+bad_frame_respond_none {body = body} (rs, valid, le_max, tr) is_none =
+    let srv : Serving _ =
+      (rs, framed body, replies rs, [], valid, tr, is_tail_body (length body) body le_max omega, append_nothing _) in
+    (srv, rs, framed body, valid, tr, inr (body, refl, inl is_none))
+
+pub bad_frame_reply_over : {calls : List Exchange} {body rep : List ℕ}
+    → BodyDone calls body
+    → respond body ≡ Some rep
+    → 4294967295 < length rep
+    → BadFrame calls
+bad_frame_reply_over {body = body} {rep = rep} (rs, valid, le_max, tr) is_some over =
+    let srv : Serving _ =
+      (rs, framed body, replies rs, [], valid, tr, is_tail_body (length body) body le_max omega, append_nothing _) in
+    (srv, rs, framed body, valid, tr, inr (body, refl, inr (rep, is_some, over)))
+
+pub read_header_serving : {before after : List Exchange} {hdr : List ℕ} {size : ℕ}
+    → MidHeader before hdr
+    → (length hdr + size ≤ 4)
+    → Reads 0 size before after
+    → Serving after
+read_header_serving {after = after} {hdr = hdr} (rs, valid, _, tr) fit it =
+    let tr' = subst (λ rd. Transfers 0 1 after rd (replies rs)) (append_assoc (wire rs) hdr (bytes_read it.call))
+      (read_transfers tr it) in
+    let new_len : length (hdr ++ bytes_read it.call) ≤ 4 =
+      omega only (length_joined hdr (bytes_read it.call), it.has_bytes, it.at_most, fit) in
+    (rs, hdr ++ bytes_read it.call, replies rs, [], valid, tr', is_tail_le4 _ new_len, append_nothing _)
+
+pub read_header_io_err : {before after : List Exchange} {hdr : List ℕ} {size : ℕ}
+    → MidHeader before hdr
+    → (length hdr + size ≤ 4)
+    → (it : Reads 0 size before after)
+    → (n : ℕ) × (it.call.result ≡ negsuc n)
+    → IoStopped after
+read_header_io_err {before = before} mid fit it err =
+    (read_header_serving mid fit it, inr (before, it.call, it.is_next, inr err))
+
+pub read_header_trunc_eof : {before after : List Exchange} {hdr : List ℕ} {size : ℕ}
+    → MidHeader before hdr
+    → (length hdr + size ≤ 4)
+    → (0 < length hdr)
+    → (it : Reads 0 size before after)
+    → it.call.result ≡ pos 0
+    → IoStopped after
+read_header_trunc_eof {before = before} {after = after} {hdr = hdr} mid fit pos_hdr it res0 =
+    let (rs, valid, _, tr) = mid in
+    let tr' = subst (λ rd. Transfers 0 1 after rd (replies rs))
+      (append_assoc (wire rs) hdr (bytes_read it.call)) (read_transfers tr it) in
+    let tail = hdr ++ bytes_read it.call in
+    let new_len : length tail ≤ 4 =
+      omega only (length_joined hdr (bytes_read it.call), it.has_bytes, it.at_most, fit) in
+    let pos_tail : 0 < length tail = omega only (length_joined hdr (bytes_read it.call), pos_hdr) in
+    let ist : IsTail tail = is_tail_le4 tail new_len in
+    let srv : Serving after = (rs, tail, replies rs, [], valid, tr', ist, append_nothing _) in
+    (srv, inl ((rs, tail, valid, pos_tail, ist, tr'), (before, it.call, it.is_next, (is_a_read it, res0))))
+
+pub read_header_clean_eof : {before after : List Exchange} {hdr : List ℕ} {size : ℕ}
+    → MidHeader before hdr
+    → (length hdr ≡ 0)
+    → (it : Reads 0 size before after)
+    → (it.call.result ≡ pos 0)
+    → CleanEof after
+read_header_clean_eof {before = before} {after = after} {hdr = hdr} (rs, valid, _, tr) h0 it res0 =
+    let hdr_nil : hdr ≡ [] = len_zero_nil hdr h0 in
+    let cnt0 : count_of it.call ≡ 0 = count_is it.call 0 res0 in
+    let got_nil : bytes_read it.call ≡ [] = len_zero_nil (bytes_read it.call) (it.has_bytes ∙ cnt0) in
+    let rd_eq : (wire rs ++ hdr) ++ bytes_read it.call ≡ wire rs =
+      (λ i. (wire rs ++ hdr_nil i) ++ got_nil i) ∙ append_nothing _ ∙ append_nothing _ in
+    let tr' = subst (λ rd. Transfers 0 1 after rd (replies rs)) rd_eq (read_transfers tr it) in
+    ((rs, valid, tr'), (before, it.call, it.is_next, (is_a_read it, res0)))
+
+pub read_body_serving : {before after : List Exchange} {len size : ℕ} {body : List ℕ}
+    → MidBody before len body
+    → (length body + size ≤ len)
+    → Reads 0 size before after
+    → Serving after
+read_body_serving {after = after} {len = len} {body = body} (rs, valid, le_max, _, tr) fit it =
+    let rd_eq : ((wire rs ++ enc_u32 len) ++ body) ++ bytes_read it.call
+        ≡ wire rs ++ (enc_u32 len ++ (body ++ bytes_read it.call)) =
+      append_assoc (wire rs ++ enc_u32 len) body (bytes_read it.call)
+      ∙ append_assoc (wire rs) (enc_u32 len) (body ++ bytes_read it.call) in
+    let tr' = subst (λ rd. Transfers 0 1 after rd (replies rs)) rd_eq (read_transfers tr it) in
+    let new_len : length (body ++ bytes_read it.call) ≤ len =
+      omega only (length_joined body (bytes_read it.call), it.has_bytes, it.at_most, fit) in
+    (rs, enc_u32 len ++ (body ++ bytes_read it.call), replies rs, [], valid, tr',
+      is_tail_body len _ le_max new_len, append_nothing _)
+
+pub read_body_io_err : {before after : List Exchange} {len size : ℕ} {body : List ℕ}
+    → MidBody before len body
+    → (length body + size ≤ len)
+    → (it : Reads 0 size before after)
+    → (n : ℕ) × (it.call.result ≡ negsuc n)
+    → IoStopped after
+read_body_io_err {before = before} mid fit it err =
+    (read_body_serving mid fit it, inr (before, it.call, it.is_next, inr err))
+
+pub read_body_trunc_eof : {before after : List Exchange} {len size : ℕ} {body : List ℕ}
+    → MidBody before len body
+    → (length body + size ≤ len)
+    → (it : Reads 0 size before after)
+    → it.call.result ≡ pos 0
+    → IoStopped after
+read_body_trunc_eof {before = before} {after = after} {len = len} {body = body} mid fit it res0 =
+    let (rs, valid, le_max, _, tr) = mid in
+    let tail = enc_u32 len ++ (body ++ bytes_read it.call) in
+    let rd_eq : ((wire rs ++ enc_u32 len) ++ body) ++ bytes_read it.call ≡ wire rs ++ tail =
+      append_assoc (wire rs ++ enc_u32 len) body (bytes_read it.call)
+      ∙ append_assoc (wire rs) (enc_u32 len) (body ++ bytes_read it.call) in
+    let tr' = subst (λ rd. Transfers 0 1 after rd (replies rs)) rd_eq (read_transfers tr it) in
+    let new_len : length (body ++ bytes_read it.call) ≤ len =
+      omega only (length_joined body (bytes_read it.call), it.has_bytes, it.at_most, fit) in
+    let pos_tail : 0 < length tail =
+      omega only (length_joined (enc_u32 len) (body ++ bytes_read it.call), le_len 4 len) in
+    let ist : IsTail tail = is_tail_body len _ le_max new_len in
+    let srv : Serving after = (rs, tail, replies rs, [], valid, tr', ist, append_nothing _) in
+    (srv, inl ((rs, tail, valid, pos_tail, ist, tr'), (before, it.call, it.is_next, (is_a_read it, res0))))
+
+pub write_reply_serving : {before after : List Exchange} {reply left : List ℕ}
+    → WaitingWrite before reply
+    → WritesOn 1 (framed reply) before after left
+    → Serving after
+write_reply_serving {after = after} {reply = reply} {left = left} (rs, req, valid, le_max, is_rep, tr) on =
+    let (sent, is_all, tr') = writes_transfer tr on in
+    let rd_eq : wire rs ++ framed req ≡ wire (rs ++ [ req ]) ++ [] =
+      sym (wire_snoc rs req) ∙ sym (append_nothing _) in
+    let tr'' = subst (λ rd. Transfers 0 1 after rd (replies rs ++ sent)) rd_eq tr' in
+    let wr_eq : (replies rs ++ sent) ++ left ≡ replies (rs ++ [ req ]) =
+      append_assoc (replies rs) sent left
+      ∙ ap (replies rs ++◌) is_all
+      ∙ sym (replies_snoc rs req reply is_rep) in
+    (rs ++ [ req ], [], replies rs ++ sent, left, all_valid_snoc rs req reply valid le_max is_rep, tr'', inl omega, wr_eq)
+
+pub write_reply_settled : {before after : List Exchange} {reply : List ℕ}
+    → WaitingWrite before reply
+    → WritesOn 1 (framed reply) before after []
+    → Settled after
+write_reply_settled {after = after} {reply = reply} (rs, req, valid, le_max, is_rep, tr) on =
+    let (sent, is_all, tr') = writes_transfer tr on in
+    let sent_eq : sent ≡ framed reply = sym (append_nothing sent) ∙ is_all in
+    let rd_eq : wire rs ++ framed req ≡ wire (rs ++ [ req ]) = sym (wire_snoc rs req) in
+    let wr_eq : replies rs ++ sent ≡ replies (rs ++ [ req ]) =
+      ap (replies rs ++◌) sent_eq ∙ sym (replies_snoc rs req reply is_rep) in
+    let tr1 = subst (λ rd. Transfers 0 1 after rd (replies rs ++ sent)) rd_eq tr' in
+    let tr2 = subst (Transfers 0 1 after (wire (rs ++ [ req ]))) wr_eq tr1 in
+    (rs ++ [ req ], all_valid_snoc rs req reply valid le_max is_rep, tr2)
+
+pub write_reply_gave_up : {before after : List Exchange} {reply : List ℕ} {err : ℕ}
+    → WaitingWrite before reply
+    → GivesUp 1 (framed reply) before after err
+    → IoStopped after
+write_reply_gave_up {after = after} {reply = reply} (rs, req, valid, le_max, is_rep, tr) (middle, left, on, it, cnt0, _) =
+    let (sent, is_all, tr') = writes_transfer tr on in
+    let tr'' = write_transfers tr' it in
+    let tk0 : take (count_of it.call) left ≡ [] = ap (λ n. take n left) cnt0 in
+    let wr0 : (replies rs ++ sent) ++ take (count_of it.call) left ≡ replies rs ++ sent =
+      ap ((replies rs ++ sent) ++◌) tk0 ∙ append_nothing _ in
+    let rd_eq : wire rs ++ framed req ≡ wire (rs ++ [ req ]) ++ [] =
+      sym (wire_snoc rs req) ∙ sym (append_nothing _) in
+    let tr1 = subst (λ rd. Transfers 0 1 after rd ((replies rs ++ sent) ++ take (count_of it.call) left)) rd_eq tr'' in
+    let tr2 = subst (Transfers 0 1 after (wire (rs ++ [ req ]) ++ [])) wr0 tr1 in
+    let wr_eq : (replies rs ++ sent) ++ left ≡ replies (rs ++ [ req ]) =
+      append_assoc (replies rs) sent left
+      ∙ ap (replies rs ++◌) is_all
+      ∙ sym (replies_snoc rs req reply is_rep) in
+    let srv : Serving after =
+      (rs ++ [ req ], [], replies rs ++ sent, left, all_valid_snoc rs req reply valid le_max is_rep, tr2, inl omega, wr_eq) in
+    (srv, inr (middle, it.call, it.is_next, inl (is_a_write it, cnt0)))

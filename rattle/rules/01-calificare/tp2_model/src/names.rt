@@ -1,7 +1,6 @@
 //! Forma identificatorilor, a căilor și a semnăturilor. Textele sunt octeți UTF-8.
 
 use crate::{CASES, E2E, EVAL, GEN, GLM_FLASH, GPT5, GPT54, GPT54_MINI, GPT6, SUB, YAML, YML};
-use tp2_wire::skip;
 
 /// Mulțimile de caractere din care se compun numele.
 #[derive(Clone, Copy)]
@@ -21,14 +20,31 @@ pub enum Class {
 }
 
 /// Două texte sunt la fel, octet cu octet.
-#[total]
 pub fn same(left: &[u8], right: &[u8]) -> bool
     ensures { result ≡ specs.same left.now right.now }
 {
     left == right
 }
 
-#[total]
+/// Trece peste începutul cerut.
+fn skip<'a>(expected: &[u8], text: &'a [u8]) -> Option<&'a [u8]>
+    ensures { specs.seen_rest result ≡ specs.skip expected.now text.now }
+{
+    let mut left = expected;
+    let mut rest = text;
+    while let [first, others @ ..] = left {
+        let [byte, after @ ..] = rest else {
+            return None;
+        };
+        if *first != *byte {
+            return None;
+        }
+        left = others;
+        rest = after;
+    }
+    Some(rest)
+}
+
 fn belongs(class: Class, byte: u8) -> bool
     ensures { result ≡ specs.belongs class byte }
 {
@@ -44,7 +60,6 @@ fn belongs(class: Class, byte: u8) -> bool
 }
 
 /// Toți octeții sunt din mulțimea cerută. Un text gol trece.
-#[total]
 fn all(class: Class, text: &[u8]) -> bool
     ensures { result ≡ specs.all class text.now }
 {
@@ -57,7 +72,6 @@ fn all(class: Class, text: &[u8]) -> bool
 }
 
 /// Textul are între 1 și `most` octeți, toți din mulțimea cerută.
-#[total]
 fn word(class: Class, most: usize, text: &[u8]) -> bool
     ensures { result ≡ specs.word class most text.now }
 {
@@ -65,7 +79,6 @@ fn word(class: Class, most: usize, text: &[u8]) -> bool
 }
 
 /// Înaintea terminației rămâne un nume de cel puțin un octet, din mulțimea cerută.
-#[total]
 fn named(class: Class, ending: &[u8], text: &[u8]) -> bool
     ensures { result ≡ specs.named class ending.now text.now }
 {
@@ -77,7 +90,6 @@ fn named(class: Class, ending: &[u8], text: &[u8]) -> bool
 }
 
 /// Un id de model ajunge în argv și în HTML: începe cu literă mică sau cifră și are cel mult 64 de octeți.
-#[total]
 pub fn safe_id(id: &[u8]) -> bool
     ensures { result ≡ specs.safe_id id.now }
 {
@@ -89,7 +101,6 @@ pub fn safe_id(id: &[u8]) -> bool
 
 /// Un model LiteLLM pe care Midscene îl conduce după captură: GLM 5.3 Flash și familiile GPT-5.x și GPT-6.
 /// GPT-5.4 și GPT-5.4 mini sunt refuzate, fiindcă gateway-ul le listează, dar răspunde cu 400.
-#[total]
 pub fn lite_model(id: &[u8]) -> bool
     ensures { result ≡ specs.lite_model id.now }
 {
@@ -99,7 +110,6 @@ pub fn lite_model(id: &[u8]) -> bool
     (same(name, &GLM_FLASH) || gpt5(name) || gpt6(name)) && !same(id, &GPT54) && !same(id, &GPT54_MINI)
 }
 
-#[total]
 fn gpt5(name: &[u8]) -> bool
     ensures { result ≡ specs.gpt5 name.now }
 {
@@ -109,7 +119,6 @@ fn gpt5(name: &[u8]) -> bool
     }
 }
 
-#[total]
 fn gpt6(name: &[u8]) -> bool
     ensures { result ≡ specs.gpt6 name.now }
 {
@@ -123,7 +132,6 @@ fn gpt6(name: &[u8]) -> bool
 }
 
 /// O evaluare stă în `cases/eval/`.
-#[total]
 pub fn is_eval(path: &[u8]) -> bool
     ensures { result ≡ specs.is_eval path.now }
 {
@@ -131,7 +139,6 @@ pub fn is_eval(path: &[u8]) -> bool
 }
 
 /// Un scenariu portat stă în `cases/e2e/`.
-#[total]
 pub fn is_e2e(path: &[u8]) -> bool
     ensures { result ≡ specs.is_e2e path.now }
 {
@@ -139,7 +146,6 @@ pub fn is_e2e(path: &[u8]) -> bool
 }
 
 /// Un caz direct sub `cases/`, cu nume de 1-100 de litere mici, cifre și `-`: ce scrie o înregistrare și ce rulează etapele.
-#[total]
 pub fn is_root_case(path: &[u8]) -> bool
     ensures { result ≡ specs.is_root_case path.now }
 {
@@ -153,7 +159,6 @@ pub fn is_root_case(path: &[u8]) -> bool
 }
 
 /// Cazurile native și modelul global, scris `cases/`, pot lua și Opus.
-#[total]
 pub fn takes_opus(path: &[u8]) -> bool
     ensures { result ≡ specs.takes_opus path.now }
 {
@@ -164,7 +169,6 @@ pub fn takes_opus(path: &[u8]) -> bool
 }
 
 /// O amprentă SHA-256: 64 de cifre hexazecimale mici.
-#[total]
 pub fn is_hash(text: &[u8]) -> bool
     ensures { result ≡ specs.is_hash text.now }
 {
@@ -172,7 +176,6 @@ pub fn is_hash(text: &[u8]) -> bool
 }
 
 /// Un id de răspuns OpenRouter: `gen-`, apoi 1-150 de caractere.
-#[total]
 pub fn is_generation(id: &[u8]) -> bool
     ensures { result ≡ specs.is_generation id.now }
 {
@@ -190,7 +193,6 @@ pub enum Uuid {
     Max,
 }
 
-#[total]
 fn uuid_byte(kind: Uuid, at: usize, byte: u8) -> bool
     ensures { result ≡ specs.uuid_byte kind at byte }
 {
@@ -207,7 +209,6 @@ fn uuid_byte(kind: Uuid, at: usize, byte: u8) -> bool
     }
 }
 
-#[total]
 fn uuid_of(kind: Uuid, text: &[u8]) -> bool
     ensures { result ≡ specs.uuid_of kind 0 text.now }
 {
@@ -224,7 +225,6 @@ fn uuid_of(kind: Uuid, text: &[u8]) -> bool
 }
 
 /// Un UUID de 36 de caractere.
-#[total]
 pub fn is_uuid(text: &[u8]) -> bool
     ensures { result ≡ specs.is_uuid text.now }
 {

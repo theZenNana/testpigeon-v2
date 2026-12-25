@@ -1,0 +1,310 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Guarantee
+mod Events
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from Rattle.std.specs.Lemmas.Claims use only_own
+from Rattle.std.specs.Lemmas.Io use
+    append_assoc, append_nothing, count_is, length_joined, read_transfers, take-drop
+from Rattle.std.specs.System.Io use GivesUp, Transfers, WritesOn, bytes_read
+from Rattle.tp2_core.crate.needs use
+    main-returns-else-read_body-goal, main-returns-else-respond-goal, main-returns-in-Eof-goal,
+    main-returns-in-IoErr-goal, main-returns-in-TooLarge-goal, main-returns-then-len-goal,
+    main-returns-then-not-write_reply-goal, read_body-body-preserved-goal,
+    read_body-read-n-always-goal, read_body-returns-else-read-goal,
+    read_body-returns-then-n-eq0-goal, read_header-hdr-preserved-goal,
+    read_header-read-n-always-goal, read_header-returns-else-read-goal, read_header-returns-goal,
+    read_header-returns-then-len-eq0-goal, read_header-returns-then-len-gt8388608-goal,
+    read_header-returns-then-n-eq0-goal, write_reply-returns-goal, write_reply-write_all-always-goal
+from Rattle.tp2_core.crate.proofs.Events use
+    appends_eq, bad_frame_reply_over, bad_frame_respond_none, bad_frame_too_large, decode_err_negsuc,
+    decode_ok_count, len_take_le, list4_eq, read_body_io_err, read_body_serving, read_body_trunc_eof,
+    read_header_clean_eof, read_header_io_err, read_header_serving, read_header_trunc_eof,
+    write_reply_gave_up, write_reply_serving, write_reply_settled
+from Rattle.tp2_core.specs use IoStopped, Settled, framed, max_frame, replies, respond, wire
+from Rattle.tp2_wire.specs use enc_u32
+from RattleGenerated.Prelude use Ok, [], false, true, ◌++◌
+from RattleStatements.Proofs.OwnCalls use own_steps
+from native.List use drop, get_elem?, length, take
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (auto, append_assoc, append_nothing)
+
+-- ---- read_header (7 goals)
+
+pub read_header-read-n-always {𝓁} : read_header-read-n-always-goal {𝓁}
+read_header-read-n-always known = own_steps λ _ it.
+    let fit : length known.hdr.hdr + length known.split_at_mut-slice.result.0.old ≤ 4 =
+      omega only (ap length known.split_at_mut-slice.ensures.front,
+        len_take_le known.need.result known.hdr.tmp, known.need.is,
+        known.len-2.ensures.value, known.hdr-test.is, known.len.ensures.value) in
+    read_header_serving known.hdr.invariant.0 fit it
+
+pub read_header-returns-else-read {𝓁} : read_header-returns-else-read-goal {𝓁}
+read_header-returns-else-read known =
+    let it = known.read-n.ensures.io.0 in
+    let fit : length known.hdr.hdr + length known.split_at_mut-slice.result.0.old ≤ 4 =
+      omega only (ap length known.split_at_mut-slice.ensures.front,
+        len_take_le known.need.result known.hdr.tmp, known.need.is,
+        known.len-2.ensures.value, known.hdr-test.is, known.len.ensures.value) in
+    let err = decode_err_negsuc (λ e. record { field-0 = e }) it.call.result
+      (sym known.read-n.ensures.io.2 ∙ known.in-Err.is) in
+    record { plain = tt; io = read_header_io_err known.hdr.invariant.0 fit it err }
+
+pub read_header-returns-then-len-eq0 {𝓁} : read_header-returns-then-len-eq0-goal {𝓁}
+read_header-returns-then-len-eq0 known =
+    let it = known.read-n.ensures.io.0 in
+    let res_ok = known.in-Ok.is ∙ ap Ok known.if-n-eq0.is in
+    let call0 = decode_ok_count (λ e. record { field-0 = e }) it.call.result
+      (sym known.read-n.ensures.io.2 ∙ res_ok) in
+    record {
+      plain = tt;
+      io = read_header_clean_eof known.hdr.invariant.0
+        (sym known.len-then-n-eq0.ensures.value ∙ known.if-len-eq0.is) it call0;
+    }
+
+pub read_header-returns-then-n-eq0 {𝓁} : read_header-returns-then-n-eq0-goal {𝓁}
+read_header-returns-then-n-eq0 known =
+    let it = known.read-n.ensures.io.0 in
+    let fit : length known.hdr.hdr + length known.split_at_mut-slice.result.0.old ≤ 4 =
+      omega only (ap length known.split_at_mut-slice.ensures.front,
+        len_take_le known.need.result known.hdr.tmp, known.need.is,
+        known.len-2.ensures.value, known.hdr-test.is, known.len.ensures.value) in
+    let res_ok = known.in-Ok.is ∙ ap Ok known.if-n-eq0.is in
+    let call0 = decode_ok_count (λ e. record { field-0 = e }) it.call.result
+      (sym known.read-n.ensures.io.2 ∙ res_ok) in
+    let pos_hdr : 0 < length known.hdr.hdr =
+      omega only (known.len-then-n-eq0.ensures.value, known.if-len-eq0.is) in
+    record { plain = tt; io = read_header_trunc_eof known.hdr.invariant.0 fit pos_hdr it call0 }
+
+pub read_header-hdr-preserved {𝓁} : read_header-hdr-preserved-goal {𝓁}
+read_header-hdr-preserved known =
+    let it = known.read-n.ensures.io.0 in
+    let (rs, valid, _, tr) = known.hdr.invariant.0 in
+    let call_n = decode_ok_count (λ e. record { field-0 = e }) it.call.result
+      (sym known.read-n.ensures.io.2 ∙ known.in-Ok.is) in
+    let cnt_n = count_is it.call known.in-Ok.field-0 call_n in
+    let got_eq : known.split_at.result.0.now ≡ bytes_read it.call =
+      known.split_at.ensures.front
+      ∙ ap (λ k. take k known.borrow-read.new) (sym cnt_n)
+      ∙ known.read-n.ensures.io.1 in
+    let hdr_eq = appends_eq known.extend_from_slice.ensures.value ∙ ap (known.hdr.hdr ++◌) got_eq in
+    let tr' = subst (λ rd. Transfers 0 1 known.read-n.io rd (replies rs))
+      (append_assoc (wire rs) known.hdr.hdr (bytes_read it.call) ∙ ap (wire rs ++◌) (sym hdr_eq))
+      (read_transfers tr it) in
+    let new_len : length known.borrow-extend_from_slice.new ≤ 4 =
+      omega only (ap length hdr_eq, length_joined known.hdr.hdr (bytes_read it.call),
+        it.has_bytes, it.at_most, ap length known.split_at_mut-slice.ensures.front,
+        len_take_le known.need.result known.hdr.tmp, known.need.is,
+        known.len-2.ensures.value, known.hdr-test.is, known.len.ensures.value) in
+    let tmp_len : length known.borrow-split_at_mut.new ≡ 4 =
+      omega only (ap length known.split_at_mut-slice.ensures.writes_back,
+        length_joined known.split_at_mut-slice.result.0.new known.split_at_mut-slice.result.1.new,
+        known.split_at_mut-slice.range-field-0-last_length,
+        known.split_at_mut-slice.range-field-1-last_length,
+        ap length known.split_at_mut-slice.ensures.front,
+        ap length known.split_at_mut-slice.ensures.rest,
+        length_joined (take known.need.result known.hdr.tmp) (drop known.need.result known.hdr.tmp),
+        ap length (take-drop known.need.result known.hdr.tmp),
+        known.hdr.invariant.1) in
+    ((rs, valid, new_len, tr'), tmp_len)
+
+pub read_header-returns-then-len-gt8388608 {𝓁} : read_header-returns-then-len-gt8388608-goal {𝓁}
+read_header-returns-then-len-gt8388608 known =
+    let le4 = known.hdr.invariant.0.2 in
+    let len4 : length known.hdr.hdr ≡ 4 = omega only (le4, known.hdr-test.is, known.len.ensures.value) in
+    let h4 = list4_eq known.hdr.hdr
+      known.element-value.value known.element-value-2.value
+      known.element-value-3.value known.element-value-4.value
+      len4
+      (ap (λ s. get_elem? s 0) (sym known.deref.ensures.value) ∙ known.element-value.is)
+      (ap (λ s. get_elem? s 1) (sym known.deref-2.ensures.value) ∙ known.element-value-2.is)
+      (ap (λ s. get_elem? s 2) (sym known.deref-3.ensures.value) ∙ known.element-value-3.is)
+      (ap (λ s. get_elem? s 3) (sym known.deref-4.ensures.value) ∙ known.element-value-4.is) in
+    let of_eq : known.len-2.result ≡ of_little_endian known.hdr.hdr =
+      known.len-2.is ∙ known.from_le_bytes.ensures.value.0 ∙ ap of_little_endian (sym h4) in
+    let gt : max_frame < of_little_endian known.hdr.hdr =
+      omega only (of_eq, known.if-len-gt8388608.is) in
+    record { plain = tt; io = bad_frame_too_large known.hdr.invariant.0 len4 gt }
+
+pub read_header-returns {𝓁} : read_header-returns-goal {𝓁}
+read_header-returns known =
+    let (rs, valid, le4, tr) = known.hdr.invariant.0 in
+    let len4 : length known.hdr.hdr ≡ 4 = omega only (le4, known.hdr-test.is, known.len.ensures.value) in
+    let h4 = list4_eq known.hdr.hdr
+      known.element-value.value known.element-value-2.value
+      known.element-value-3.value known.element-value-4.value
+      len4
+      (ap (λ s. get_elem? s 0) (sym known.deref.ensures.value) ∙ known.element-value.is)
+      (ap (λ s. get_elem? s 1) (sym known.deref-2.ensures.value) ∙ known.element-value-2.is)
+      (ap (λ s. get_elem? s 2) (sym known.deref-3.ensures.value) ∙ known.element-value-3.is)
+      (ap (λ s. get_elem? s 3) (sym known.deref-4.ensures.value) ∙ known.element-value-4.is) in
+    let enc_eq : enc_u32 known.len-2.result ≡ known.hdr.hdr =
+      ap enc_u32 known.len-2.is ∙ known.from_le_bytes.ensures.value.1 ∙ sym h4 in
+    record {
+      plain = tt;
+      io = (rs, valid, known.if-len-gt8388608.is,
+        subst (λ h. Transfers 0 1 known.hdr.io (wire rs ++ h) (replies rs)) (sym enc_eq) tr);
+    }
+
+-- ---- read_body (4 goals)
+
+pub read_body-read-n-always {𝓁} : read_body-read-n-always-goal {𝓁}
+read_body-read-n-always known = own_steps λ _ it.
+    let want_le : known.if-rem-lt4096.want ≤ known.rem.result =
+      elim known.if-rem-lt4096.branch [
+        | inl w ↦ omega only w.want-is
+        | inr w ↦ omega only (w.want-is, w.if-rem-lt4096.is)
+      ] in
+    let fit : length known.body.body + length known.split_at_mut-slice.result.0.old ≤ known.args.len =
+      omega only (ap length known.split_at_mut-slice.ensures.front,
+        len_take_le known.if-rem-lt4096.want known.body.buf, want_le, known.rem.is,
+        known.len-2.ensures.value, known.body-test.is, known.len.ensures.value) in
+    read_body_serving known.body.invariant.0 fit it
+
+pub read_body-returns-else-read {𝓁} : read_body-returns-else-read-goal {𝓁}
+read_body-returns-else-read known =
+    let it = known.read-n.ensures.io.0 in
+    let want_le : known.if-rem-lt4096.want ≤ known.rem.result =
+      elim known.if-rem-lt4096.branch [
+        | inl w ↦ omega only w.want-is
+        | inr w ↦ omega only (w.want-is, w.if-rem-lt4096.is)
+      ] in
+    let fit : length known.body.body + length known.split_at_mut-slice.result.0.old ≤ known.args.len =
+      omega only (ap length known.split_at_mut-slice.ensures.front,
+        len_take_le known.if-rem-lt4096.want known.body.buf, want_le, known.rem.is,
+        known.len-2.ensures.value, known.body-test.is, known.len.ensures.value) in
+    let err = decode_err_negsuc (λ e. record { field-0 = e }) it.call.result
+      (sym known.read-n.ensures.io.2 ∙ known.in-Err.is) in
+    record { plain = tt; io = read_body_io_err known.body.invariant.0 fit it err }
+
+pub read_body-returns-then-n-eq0 {𝓁} : read_body-returns-then-n-eq0-goal {𝓁}
+read_body-returns-then-n-eq0 known =
+    let it = known.read-n.ensures.io.0 in
+    let want_le : known.if-rem-lt4096.want ≤ known.rem.result =
+      elim known.if-rem-lt4096.branch [
+        | inl w ↦ omega only w.want-is
+        | inr w ↦ omega only (w.want-is, w.if-rem-lt4096.is)
+      ] in
+    let fit : length known.body.body + length known.split_at_mut-slice.result.0.old ≤ known.args.len =
+      omega only (ap length known.split_at_mut-slice.ensures.front,
+        len_take_le known.if-rem-lt4096.want known.body.buf, want_le, known.rem.is,
+        known.len-2.ensures.value, known.body-test.is, known.len.ensures.value) in
+    let res_ok = known.in-Ok.is ∙ ap Ok known.if-n-eq0.is in
+    let call0 = decode_ok_count (λ e. record { field-0 = e }) it.call.result
+      (sym known.read-n.ensures.io.2 ∙ res_ok) in
+    record { plain = tt; io = read_body_trunc_eof known.body.invariant.0 fit it call0 }
+
+pub read_body-body-preserved {𝓁} : read_body-body-preserved-goal {𝓁}
+read_body-body-preserved known =
+    let it = known.read-n.ensures.io.0 in
+    let (rs, valid, le_max, _, tr) = known.body.invariant.0 in
+    let call_n = decode_ok_count (λ e. record { field-0 = e }) it.call.result
+      (sym known.read-n.ensures.io.2 ∙ known.in-Ok.is) in
+    let cnt_n = count_is it.call known.in-Ok.field-0 call_n in
+    let got_eq : known.split_at.result.0.now ≡ bytes_read it.call =
+      known.split_at.ensures.front
+      ∙ ap (λ k. take k known.borrow-read.new) (sym cnt_n)
+      ∙ known.read-n.ensures.io.1 in
+    let body_eq = appends_eq known.extend_from_slice.ensures.value ∙ ap (known.body.body ++◌) got_eq in
+    let rd_eq =
+      append_assoc (wire rs ++ enc_u32 known.args.len) known.body.body (bytes_read it.call)
+      ∙ ap ((wire rs ++ enc_u32 known.args.len) ++◌) (sym body_eq) in
+    let tr' = subst (λ rd. Transfers 0 1 known.read-n.io rd (replies rs)) rd_eq (read_transfers tr it) in
+    let want_le : known.if-rem-lt4096.want ≤ known.rem.result =
+      elim known.if-rem-lt4096.branch [
+        | inl w ↦ omega only w.want-is
+        | inr w ↦ omega only (w.want-is, w.if-rem-lt4096.is)
+      ] in
+    let new_len : length known.borrow-extend_from_slice.new ≤ known.args.len =
+      omega only (ap length body_eq, length_joined known.body.body (bytes_read it.call),
+        it.has_bytes, it.at_most, ap length known.split_at_mut-slice.ensures.front,
+        len_take_le known.if-rem-lt4096.want known.body.buf, want_le, known.rem.is,
+        known.len-2.ensures.value, known.body-test.is, known.len.ensures.value) in
+    let buf_len : length known.borrow-split_at_mut.new ≡ 4096 =
+      omega only (ap length known.split_at_mut-slice.ensures.writes_back,
+        length_joined known.split_at_mut-slice.result.0.new known.split_at_mut-slice.result.1.new,
+        known.split_at_mut-slice.range-field-0-last_length,
+        known.split_at_mut-slice.range-field-1-last_length,
+        ap length known.split_at_mut-slice.ensures.front,
+        ap length known.split_at_mut-slice.ensures.rest,
+        length_joined (take known.if-rem-lt4096.want known.body.buf) (drop known.if-rem-lt4096.want known.body.buf),
+        ap length (take-drop known.if-rem-lt4096.want known.body.buf),
+        known.body.invariant.1) in
+    ((rs, valid, le_max, new_len, tr'), buf_len)
+
+-- ---- write_reply (2 goals)
+
+pub write_reply-write_all-always {𝓁} : write_reply-write_all-always-goal {𝓁}
+write_reply-write_all-always known = own_steps λ calls it.
+    let framed_eq : known.deref.result.now ≡ framed known.args.reply.now =
+      known.deref.ensures.value
+      ∙ appends_eq known.extend_from_slice.ensures.value
+      ∙ ap (◌++ known.args.reply.now)
+          (known.put_u32.ensures.value ∙ ap (◌++ enc_u32 known.len.result) known.new-framed.ensures.value
+            ∙ ap enc_u32 known.len.ensures.value) in
+    write_reply_serving known.requires.io (subst (λ bs. WritesOn 1 bs known.io.old calls it.0) framed_eq it.1)
+
+pub write_reply-returns {𝓁} : write_reply-returns-goal {𝓁}
+write_reply-returns known =
+    let framed_eq : known.deref.result.now ≡ framed known.args.reply.now =
+      known.deref.ensures.value
+      ∙ appends_eq known.extend_from_slice.ensures.value
+      ∙ ap (◌++ known.args.reply.now)
+          (known.put_u32.ensures.value ∙ ap (◌++ enc_u32 known.len.result) known.new-framed.ensures.value
+            ∙ ap enc_u32 known.len.ensures.value) in
+    record {
+      plain = tt;
+      io = elim known.match-write_all.branch [
+        | inl ok_way ↦
+            let on = rw ok_way.in-Ok.is at known.write_all.ensures.io in
+            subst (λ b. elim b [ true ↦ Settled known.write_all.io | false ↦ IoStopped known.write_all.io ]) (sym ok_way.value-is)
+              (write_reply_settled known.requires.io (subst (λ bs. WritesOn 1 bs known.io.old known.write_all.io []) framed_eq on))
+        | inr err_way ↦
+            let gave = rw err_way.in-Err.is at known.write_all.ensures.io in
+            subst (λ b. elim b [ true ↦ Settled known.write_all.io | false ↦ IoStopped known.write_all.io ]) (sym err_way.value-is)
+              (write_reply_gave_up known.requires.io (subst (λ bs. GivesUp 1 bs known.io.old known.write_all.io err_way.in-Err.field-0) framed_eq gave))
+      ];
+    }
+
+-- ---- main (7 exit-branch goals, each producing its exact disjoint witness)
+
+pub main-returns-in-Eof {𝓁} : main-returns-in-Eof-goal {𝓁}
+main-returns-in-Eof known _ ends =
+    rw (only_own ends) (record { plain = tt; io = inl (refl, rw known.in-Eof.is at known.read_header.ensures.io) })
+
+pub main-returns-in-TooLarge {𝓁} : main-returns-in-TooLarge-goal {𝓁}
+main-returns-in-TooLarge known _ ends =
+    rw (only_own ends) (record { plain = tt; io = inr (inr (refl, rw known.in-TooLarge.is at known.read_header.ensures.io)) })
+
+pub main-returns-in-IoErr {𝓁} : main-returns-in-IoErr-goal {𝓁}
+main-returns-in-IoErr known _ ends =
+    rw (only_own ends) (record { plain = tt; io = inr (inl (refl, rw known.in-IoErr.is at known.read_header.ensures.io)) })
+
+pub main-returns-else-read_body {𝓁} : main-returns-else-read_body-goal {𝓁}
+main-returns-else-read_body known _ ends =
+    rw (only_own ends) (record { plain = tt; io = inr (inl (refl, rw known.in-None.is at known.read_body-body.ensures.io)) })
+
+pub main-returns-else-respond {𝓁} : main-returns-else-respond-goal {𝓁}
+main-returns-else-respond known _ ends =
+    let bd = rw known.in-Some.is at known.read_body-body.ensures.io in
+    let resp_none = ap respond (sym known.deref.ensures.value) ∙ sym known.respond-reply.ensures.value ∙ known.in-None-respond.is in
+    rw (only_own ends) (record { plain = tt; io = inr (inr (refl, bad_frame_respond_none bd resp_none)) })
+
+pub main-returns-then-len {𝓁} : main-returns-then-len-goal {𝓁}
+main-returns-then-len known _ ends =
+    let bd = rw known.in-Some.is at known.read_body-body.ensures.io in
+    let resp_some = ap respond (sym known.deref.ensures.value) ∙ sym known.respond-reply.ensures.value ∙ known.in-Some-respond.is in
+    let over : 4294967295 < length known.in-Some-respond.field-0 =
+      omega only (known.if-len.is, known.len.ensures.value) in
+    rw (only_own ends) (record { plain = tt; io = inr (inr (refl, bad_frame_reply_over bd resp_some over)) })
+
+pub main-returns-then-not-write_reply {𝓁} : main-returns-then-not-write_reply-goal {𝓁}
+main-returns-then-not-write_reply known _ ends =
+    rw (only_own ends)
+      (record { plain = tt; io = inr (inl (refl, rw known.if-not-write_reply.is at known.write_reply.ensures.io)) })

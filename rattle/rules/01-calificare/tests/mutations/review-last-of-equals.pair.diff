@@ -1,0 +1,34 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: reviews
+# La id-uri egale rămâne prima cerere. Perechea o ia pe ultima și în specificație, și în cod.
+--- a/rules/01-calificare/tp2_model/specs/Review.antt
++++ b/rules/01-calificare/tp2_model/specs/Review.antt
+@@ -7,7 +7,7 @@
+     Attention, Confirmed, Failed, Open, Other, Pending, Unasked, Validated, review-Answer, review-Newest, review-Review,
+     review-State
+ from RattleGenerated.Prelude use
+-    Bool, List, None, Option, Some, [], cond, false, ltb, true, ℕ, ◌&&◌, ◌+◌, ◌∷◌, ◌||◌
++    Bool, List, None, Option, Some, [], cond, false, leb, true, ℕ, ◌&&◌, ◌+◌, ◌∷◌, ◌||◌
+ 
+ abbrev pub answer : List ℕ → review-Answer
+ answer status =
+@@ -16,7 +16,7 @@
+ 
+ abbrev pub newer : (best : Option review-Newest) → (id : ℕ) → Bool
+ newer None _ = true
+-newer (Some best) id = ltb best.id id
++newer (Some best) id = leb best.id id
+ 
+ abbrev pub newest_from : (model : List ℕ) → (at : ℕ) → (best : Option review-Newest) → List review-Review → Option review-Newest
+ newest_from _ _ best [] = best
+--- a/rules/01-calificare/tp2_model/src/review.rt
++++ b/rules/01-calificare/tp2_model/src/review.rt
+@@ -59,7 +59,7 @@
+     let mut at = 0;
+     for it in reviews {
+         let is_newer = match best {
+-            Some(best) => best.id < it.id,
++            Some(best) => best.id <= it.id,
+             None => true,
+         };
+         if is_newer && same(&it.model, model) {

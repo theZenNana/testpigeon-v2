@@ -2,9 +2,10 @@
 
 from Prim.Native.Nat use suc
 from Rattle.tp2_model.specs.Names use is_some, same
+from Rattle.tp2_model.specs.Words use CONFIRMED, DISPUTED, QUEUED, RUNNING, UNCLEAR
 from Rattle.tp2_model.types use
-    Attention, CONFIRMED, Confirmed, DISPUTED, Failed, Open, Other, Pending, QUEUED, RUNNING, UNCLEAR, Unasked, Validated,
-    review-Answer, review-Newest, review-Review, review-State
+    Attention, Confirmed, Failed, Open, Other, Pending, Unasked, Validated, review-Answer, review-Newest, review-Review,
+    review-State
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, false, ltb, true, ℕ, ◌&&◌, ◌+◌, ◌∷◌, ◌||◌
 

@@ -1,0 +1,14 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "tp2_core",
+    fallback = False,
+    o3 = True,
+    proved = True,
+    whole_program = True,
+    deps = [
+        "//rules/00-wire:tp2_wire",
+        "//rules/01-calificare/tp2_qualify",
+        "@rattle//library/std",
+    ],
+)

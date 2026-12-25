@@ -1,0 +1,174 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+pub from Rattle.std.specs.System.Io use Exchange, Own, Transfers, all_calls
+from Rattle.std.specs.System.Io use count_of, is_transfer
+from Rattle.tp2_qualify.specs use handle_batch, is_op
+from Rattle.tp2_wire.specs use enc_u32, enc_u64, unwrap_frame
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, take, true, ◌++◌, ◌∷◌
+from RattleIntegers.Integer use negsuc, pos
+from RattleLanguage.Options use all
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub max_frame : ℕ
+max_frame = 8388608
+
+-- Dispecerul: ping (0) repetă octeții primiți, iar o operație cunoscută răspunde la lotul ei. Orice altă operație e refuzată
+-- înainte de a citi lotul, deci și când lotul e gol.
+abbrev pub respond : List ℕ → Option (List ℕ)
+respond bs =
+    elim (unwrap_frame bs) [
+      | None ↦ None
+      | Some f ↦
+          let req_id = f.0 in
+          let op = f.1 in
+          let payload = f.2 in
+          cond (eqb op 0)
+            (Some (enc_u64 req_id ++ [ 0 ] ++ payload))
+            (cond (is_op op)
+              (elim (handle_batch op payload) [
+                | None ↦ None
+                | Some res ↦ Some (enc_u64 req_id ++ [ op ] ++ res)
+              ])
+              None)
+    ]
+
+-- A valid request MUST fit within the 8 MiB frame limit AND produce Some reply from respond.
+abbrev pub is_valid_req : List ℕ → Bool
+is_valid_req req =
+    cond (ltb max_frame (length req)) false
+      (elim (respond req) [ None ↦ false | Some _ ↦ true ])
+
+-- Every completed request in the history MUST satisfy is_valid_req (blocks >8 MiB & bad frames from exit 0).
+abbrev pub AllValid : List (List ℕ) → Type 0
+AllValid rs = all is_valid_req rs ≡ true
+
+abbrev pub framed : List ℕ → List ℕ
+framed body = enc_u32 (length body) ++ body
+
+abbrev pub wire : List (List ℕ) → List ℕ
+wire [] = []
+wire (body ∷ rest) = framed body ++ wire rest
+
+abbrev pub reply_of : Option (List ℕ) → List ℕ
+reply_of None = []
+reply_of (Some rep) = framed rep
+
+abbrev pub replies : List (List ℕ) → List ℕ
+replies [] = []
+replies (req ∷ rest) = reply_of (respond req) ++ replies rest
+
+-- Partial input tail:
+-- 1) 0..3 bytes of next 4-byte LE header
+-- 2) valid header (len <= max_frame) + 0..len body bytes
+-- 3) oversized header (len > max_frame), triggering immediate exit 2
+abbrev pub IsTail : List ℕ → Type 0
+IsTail tail =
+    (length tail < 4)
+    ⊎ ((4 ≤ length tail) × (of_little_endian (take 4 tail) ≤ max_frame)
+        × (length tail ≤ 4 + of_little_endian (take 4 tail)))
+    ⊎ ((length tail ≡ 4) × (max_frame < of_little_endian tail))
+
+-- Safety invariant held after EVERY completed syscall on FD 0 and FD 1.
+abbrev pub Serving : List Exchange → Type 0
+Serving calls =
+    (requests : List (List ℕ)) × (tail written owed : List ℕ)
+    × AllValid requests
+    × Transfers 0 1 calls (wire requests ++ tail) written
+    × IsTail tail
+    × (written ++ owed ≡ replies requests)
+
+-- Clean frame boundary: every complete frame read was valid (<= 8 MiB, respond = Some) and flushed.
+abbrev pub Settled : List Exchange → Type 0
+Settled calls =
+    (requests : List (List ℕ))
+    × AllValid requests
+    × Transfers 0 1 calls (wire requests) (replies requests)
+
+-- Mid-header: read 0..3 bytes of the 4-byte length prefix.
+abbrev pub MidHeader : List Exchange → List ℕ → Type 0
+MidHeader calls partial =
+    (requests : List (List ℕ))
+    × AllValid requests
+    × (length partial ≤ 4)
+    × Transfers 0 1 calls (wire requests ++ partial) (replies requests)
+
+-- Valid header completed: 4-byte LE length `len <= max_frame` read on stdin.
+abbrev pub HeaderDone : List Exchange → ℕ → Type 0
+HeaderDone calls len =
+    (requests : List (List ℕ))
+    × AllValid requests
+    × (len ≤ max_frame)
+    × Transfers 0 1 calls (wire requests ++ enc_u32 len) (replies requests)
+
+-- Mid-body: valid header `len` plus 0..len body bytes read on stdin.
+abbrev pub MidBody : List Exchange → ℕ → List ℕ → Type 0
+MidBody calls len partial =
+    (requests : List (List ℕ))
+    × AllValid requests
+    × (len ≤ max_frame)
+    × (length partial ≤ len)
+    × Transfers 0 1 calls (wire requests ++ enc_u32 len ++ partial) (replies requests)
+
+-- Complete body read on stdin, ready for pure dispatch.
+abbrev pub BodyDone : List Exchange → List ℕ → Type 0
+BodyDone calls body =
+    (requests : List (List ℕ))
+    × AllValid requests
+    × (length body ≤ max_frame)
+    × Transfers 0 1 calls (wire requests ++ framed body) (replies requests)
+
+-- Dispatch succeeded with `reply` for a frame <= max_frame, ready for write_all on stdout.
+abbrev pub WaitingWrite : List Exchange → List ℕ → Type 0
+WaitingWrite calls reply =
+    (requests : List (List ℕ))
+    × (req : List ℕ)
+    × AllValid requests
+    × (length req ≤ max_frame)
+    × (respond req ≡ Some reply)
+    × Transfers 0 1 calls (wire requests ++ framed req) (replies requests)
+
+abbrev pub EndsWith : List Exchange → (Exchange → Type 0) → Type 0
+EndsWith calls Holds =
+    (earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ calls) × Holds last
+
+-- Exit 0 witness: all prior frames valid (<= 8 MiB, respond=Some) & flushed, 0 partial tail bytes, clean EOF.
+abbrev pub CleanEof : List Exchange → Type 0
+CleanEof calls =
+    Settled calls
+    × EndsWith calls (λ last. (is_transfer "read" 0 last ≡ true) × (last.result ≡ pos 0))
+
+-- Exit 1 witness (strictly disjoint from CleanEof!):
+--   1) read(0) -> EOF with a NON-EMPTY partial tail (0 < length tail, truncated header/body), OR
+--   2) write(1) -> WriteZero (count_of = 0), OR
+--   3) syscall returned Errno (negsuc err).
+abbrev pub IoStopped : List Exchange → Type 0
+IoStopped calls =
+    Serving calls
+    × ((((requests : List (List ℕ)) × (tail : List ℕ)
+          × AllValid requests
+          × (0 < length tail) × IsTail tail
+          × Transfers 0 1 calls (wire requests ++ tail) (replies requests))
+        × EndsWith calls (λ last. (is_transfer "read" 0 last ≡ true) × (last.result ≡ pos 0)))
+      ⊎ EndsWith calls (λ last.
+          ((is_transfer "write" 1 last ≡ true) × (count_of last ≡ 0))
+          ⊎ ((err : ℕ) × (last.result ≡ negsuc err))))
+
+-- Exit 2 witness: Serving preserved AND pending tail is provably oversized (>8 MiB) or invalid.
+abbrev pub BadFrame : List Exchange → Type 0
+BadFrame calls =
+    Serving calls
+    × (requests : List (List ℕ)) × (tail : List ℕ)
+    × AllValid requests
+    × Transfers 0 1 calls (wire requests ++ tail) (replies requests)
+    × (((length tail ≡ 4) × (max_frame < of_little_endian tail))
+        ⊎ ((body : List ℕ) × (tail ≡ framed body)
+            × ((respond body ≡ None)
+                ⊎ ((rep : List ℕ) × (respond body ≡ Some rep) × (4294967295 < length rep)))))
+
+-- Exit contract: disjoint witnesses for exit 0 (clean EOF), 1 (I/O failure / truncation), 2 (protocol rejection).
+abbrev pub Exits : (status : ℕ) → List Exchange → Type 0
+Exits status calls =
+    ((status ≡ 0) × CleanEof calls)
+    ⊎ ((status ≡ 1) × IoStopped calls)
+    ⊎ ((status ≡ 2) × BadFrame calls)

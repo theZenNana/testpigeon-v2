@@ -1,0 +1,97 @@
+pub mod Lemmas
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+from Rattle.core.specs.Numbers.Int use signed, unsigned
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, ltb, take, true, ℤ, ◌++◌, ◌∷◌
+from RattleOwnership.References use RefValue
+
+abbrev pub val : {A : Type 0} → Option (A × RefValue (List ℕ)) → Option (A × List ℕ)
+val None = None
+val (Some p) = Some (p.0, p.1.now)
+
+abbrev pub val_pair : Option (RefValue (List ℕ) × RefValue (List ℕ)) → Option (List ℕ × List ℕ)
+val_pair None = None
+val_pair (Some p) = Some (p.0.now, p.1.now)
+
+abbrev pub val_frame : Option (ℕ × ℕ × RefValue (List ℕ)) → Option (ℕ × ℕ × List ℕ)
+val_frame None = None
+val_frame (Some p) = Some (p.0, p.1, p.2.now)
+
+abbrev pub enc_bool : Bool → List ℕ
+enc_bool b = [ cond b 1 0 ]
+
+abbrev pub enc_u32 : ℕ → List ℕ
+enc_u32 n = little_endian 4 n
+
+abbrev pub enc_u64 : ℕ → List ℕ
+enc_u64 n = little_endian 8 n
+
+abbrev pub enc_i64 : ℤ → List ℕ
+enc_i64 n = little_endian 8 (unsigned 64 n)
+
+abbrev pub enc_cell : List ℕ → List ℕ
+enc_cell bs = enc_u32 (length bs) ++ bs
+
+abbrev pub get_u8 : List ℕ → Option (ℕ × List ℕ)
+get_u8 [] = None
+get_u8 (x ∷ rest) = Some (x, rest)
+
+abbrev pub get_bool : List ℕ → Option (Bool × List ℕ)
+get_bool [] = None
+get_bool (x ∷ rest) = cond (eqb x 0) (Some (false, rest)) (cond (eqb x 1) (Some (true, rest)) None)
+
+abbrev pub get_u32 : List ℕ → Option (ℕ × List ℕ)
+get_u32 bs = cond (ltb (length bs) 4) None (Some (of_little_endian (take 4 bs), drop 4 bs))
+
+abbrev pub get_u64 : List ℕ → Option (ℕ × List ℕ)
+get_u64 bs = cond (ltb (length bs) 8) None (Some (of_little_endian (take 8 bs), drop 8 bs))
+
+abbrev pub get_i64 : List ℕ → Option (ℤ × List ℕ)
+get_i64 bs = cond (ltb (length bs) 8) None (Some (signed 64 (of_little_endian (take 8 bs)), drop 8 bs))
+
+abbrev pub get_cell : List ℕ → Option (List ℕ × List ℕ)
+get_cell bs =
+    elim (get_u32 bs) [
+      | None ↦ None
+      | Some p ↦ cond (ltb (length p.1) p.0) None (Some (take p.0 p.1, drop p.0 p.1))
+    ]
+
+abbrev pub unwrap_frame : List ℕ → Option (ℕ × ℕ × List ℕ)
+unwrap_frame bs =
+    elim (get_u64 bs) [
+      | None ↦ None
+      | Some p ↦
+          elim (get_u8 p.1) [
+            | None ↦ None
+            | Some q ↦ Some (p.0, q.0, q.1)
+          ]
+    ]
+
+-- ---- Câmpuri compuse. Regulile le combină fără să știe cum arată octeții.
+
+abbrev pub then : {A B : Type 0} → Option A → (A → Option B) → Option B
+then None _ = None
+then (Some it) next = next it
+
+abbrev pub word : List ℕ → Option (List ℕ × List ℕ)
+word bs = get_cell bs
+
+abbrev pub maybe_there : {A : Type 0} → (List ℕ → Option (A × List ℕ)) → Bool × List ℕ → Option (Option A × List ℕ)
+maybe_there read (false, rest) = Some (None, rest)
+maybe_there read (true, rest) = then (read rest) λ it. Some (Some it.0, it.1)
+
+abbrev pub maybe : {A : Type 0} → (List ℕ → Option (A × List ℕ)) → List ℕ → Option (Option A × List ℕ)
+maybe read bs = then (get_bool bs) (maybe_there read)
+
+-- După elementele deja citite, `done`.
+abbrev pub items : {A : Type 0} → (List ℕ → Option (A × List ℕ)) → (count : ℕ) → List ℕ → (done : List A) → Option (List A × List ℕ)
+items _ zero bs done = Some (done, bs)
+items read (suc count) bs done = then (read bs) λ it. items read count it.1 (done ++ [ it.0 ])
+
+abbrev pub list : {A : Type 0} → (List ℕ → Option (A × List ℕ)) → List ℕ → Option (List A × List ℕ)
+list read bs = then (get_u32 bs) λ it. items read it.0 it.1 []
+
+-- Un text scris ca celulă. Unul a cărui lungime nu încape în antet nu se poate scrie.
+abbrev pub sized : List ℕ → Option (List ℕ)
+sized bs = cond (ltb (length bs) 4294967296) (Some (enc_cell bs)) None

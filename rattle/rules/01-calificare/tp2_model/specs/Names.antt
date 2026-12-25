@@ -3,13 +3,12 @@
 from Prim.Native.Nat use suc
 from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, nat_eq_is_eqb, same_if_list_eq
 from Rattle.core.specs.Traits.Cmp use is_eq, list_eq, nat_cmp
-from Rattle.tp2_model.types use
-    CASES, E2E, EVAL, GEN, GLM_FLASH, GPT5, GPT54, GPT54_MINI, GPT6, Hex, Id, Max, Name, Nil, Plain, SUB, Slug, Versioned,
-    Word, YAML, YML, names-Class, names-Uuid
-from Rattle.tp2_wire.specs use skip
+from Rattle.tp2_model.specs.Words use CASES, E2E, EVAL, GEN, GLM_FLASH, GPT5, GPT54, GPT54_MINI, GPT6, SUB, YAML, YML
+from Rattle.tp2_model.types use Hex, Id, Max, Name, Nil, Plain, Slug, Versioned, Word, names-Class, names-Uuid
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ, ◌&&◌, ◌+◌, ◌-◌, ◌≡◌,
     ◌∷◌, ◌||◌
+from RattleOwnership.References use RefValue
 from std.Path use ap
 
 -- Închisă: în demonstrații contează doar faptele de sub ea.
@@ -27,6 +26,17 @@ same_itself text = list_eq_itself eqb text (λ _. grind)
 pub equal_if_same : (left right : List ℕ) → same left right ≡ true → left ≡ right
 unfolding same
 equal_if_same left right is = same_if_list_eq eqb left right is (λ x y is. grind only is)
+
+-- Ce rămâne după începutul cerut, sau nimic dacă textul începe altfel.
+abbrev pub skip : (expected text : List ℕ) → Option (List ℕ)
+skip [] text = Some text
+skip (_ ∷ _) [] = None
+skip (first ∷ others) (byte ∷ rest) = cond (eqb first byte) (skip others rest) None
+
+-- Cum arată în contracte ce întoarce `skip`.
+abbrev pub seen_rest : Option (RefValue (List ℕ)) → Option (List ℕ)
+seen_rest None = None
+seen_rest (Some rest) = Some rest.now
 
 abbrev pub is_some : {A : Type 0} → Option A → Bool
 is_some None = false

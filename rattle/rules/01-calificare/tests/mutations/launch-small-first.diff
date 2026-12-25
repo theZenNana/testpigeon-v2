@@ -1,0 +1,12 @@
+# expect: launch-check_model.*has goals
+# Etapa mică așteaptă marele. Mutația o lasă să pornească prima.
+--- a/rules/01-calificare/tp2_qualify/src/launch.rt
++++ b/rules/01-calificare/tp2_qualify/src/launch.rt
+@@ -136,7 +136,6 @@
+                 return Some(Refusal::Needs(Step::Small));
+             }
+         }
+-        (Step::Small, Step::Large) => return Some(Refusal::Needs(Step::Large)),
+         _ => {}
+     }
+     if breaks_saved(step, saved, &run.model) { Some(Refusal::NotSaved) } else { None }

@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: scenarioState
+# O etapă pornită exact când s-a terminat cea dinainte ține. Perechea o respinge și în specificație, și în cod.
+--- a/rules/01-calificare/tp2_qualify/specs/Stages.antt
++++ b/rules/01-calificare/tp2_qualify/specs/Stages.antt
+@@ -88,7 +88,7 @@
+ abbrev pub not_before : (started ended : Option ℤ) → Bool
+ not_before None _ = false
+ not_before (Some _) None = false
+-not_before (Some started) (Some ended) = leb_ℤ ended started
++not_before (Some started) (Some ended) = not (leb_ℤ started ended)
+ 
+ abbrev pub after : (run before : stages-Latest) → Bool
+ after run before = not_before run.started before.ended
+--- a/rules/01-calificare/tp2_qualify/src/stages.rt
++++ b/rules/01-calificare/tp2_qualify/src/stages.rt
+@@ -187,7 +187,7 @@
+     ensures { result ≡ specs.after run before }
+ {
+     match (run.started, before.ended) {
+-        (Some(started), Some(ended)) => started >= ended,
++        (Some(started), Some(ended)) => started > ended,
+         _ => false,
+     }
+ }

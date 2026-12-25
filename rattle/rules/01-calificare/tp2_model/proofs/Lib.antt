@@ -2,6 +2,9 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.tp2_model.specs.Lemmas.Laws use
+    after_minus_zero_is_kept, after_one_is_outside, before_half_is_below, below_half_needs_opus, gpt54_is_refused,
+    gpt54_mini_is_refused, half_is_not_below, minus_zero_is_zero
 from Rattle.tp2_model.specs.Names use same_is_eq
 
 pub ruleset default_tactic = (auto, same_is_eq)

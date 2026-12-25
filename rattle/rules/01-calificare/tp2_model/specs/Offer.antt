@@ -1,7 +1,8 @@
 -- Ce modele oferite poate rula un caz și cu care rulează.
 
 from Rattle.tp2_model.specs.Names use is_e2e, is_eval, is_some, lite_model, same, takes_opus
-from Rattle.tp2_model.types use HAIKU, LUNA, OPUS, TRIAGE, offer-Offered
+from Rattle.tp2_model.specs.Words use HAIKU, LUNA, OPUS, TRIAGE
+from Rattle.tp2_model.types use offer-Offered
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, not, ℕ, ◌&&◌, ◌∷◌, ◌||◌
 
 abbrev pub flow_model : List ℕ → (claude : Bool) → Bool

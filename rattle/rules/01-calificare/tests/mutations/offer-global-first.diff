@@ -1,0 +1,13 @@
+# expect: offer-execution_model.*has goals
+# Alegerea cazului câștigă. Mutația o pune după cea globală.
+--- a/rules/01-calificare/tp2_model/src/offer.rt
++++ b/rules/01-calificare/tp2_model/src/offer.rt
+@@ -71,7 +71,7 @@
+     if is_eval(path) {
+         return &HAIKU;
+     }
+-    let chosen = if own.is_some() { own } else { global };
++    let chosen = if global.is_some() { global } else { own };
+     if let Some(chosen) = chosen {
+         return if has(path, models, chosen) { chosen } else { b"" };
+     }

@@ -1,5 +1,5 @@
 // Offline. The answers of the TypeScript rules at commit 76a550a, asked again through the functions the console uses now.
-// Needs the binary that rattle/gate.sh installs, and bwrap, as rattle.test.ts does.
+// Needs the binary that rattle/run gate installs, and bwrap, as rattle.test.ts does.
 //   pnpm exec tsx --test console/rattle-vectors.test.ts
 import assert from 'node:assert/strict';
 import child, { execFileSync } from 'node:child_process';
@@ -11,19 +11,19 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { eligibleModels, executionModel, isFlowModel, isLiteModel, readRoutes, TRIAGE } from './models.ts';
-import { BINARY, ping } from './rattle.ts';
+import { askLaunches, BINARY, ping } from './rattle.ts';
 import { childEnv } from './runner.ts';
 import { card, stageBand, stagedModel } from './scenario-page.ts';
 import { acceptedDecision, agentVisualProof, readStageProof } from './stage-proof.ts';
 import { latestReviews, modelStage, nextStage, openStore, requiredAnswers, reviewState, scenarioState, stageModel, type Run, type ScenarioState } from './store.ts';
 import type { View } from './views.ts';
 
-const FILE = fileURLToPath(new URL('../rattle/tests/01-calificare/vectors.jsonl', import.meta.url));
+const FILE = fileURLToPath(new URL('../rattle/rules/01-calificare/tests/vectors.jsonl', import.meta.url));
 const COUNTS = {
   isLiteModel: 46, isFlowModel: 47, readRoutes: 1, eligibleModels: 24, executionModel: 312, acceptedDecision: 216, readStageProof: 350, agentVisualProof: 5,
   reviews: 200, modelStage: 46, nextStage: 4, stageModel: 300, scenarioState: 500, card: 250, enqueue: 350, continueFull: 60,
 };
-const skip = existsSync(BINARY) || process.env.TP2_REQUIRE_BINARY === '1' ? false : 'lipsește rattle/bin/tp2_core: rulează rattle/gate.sh';
+const skip = existsSync(BINARY) || process.env.TP2_REQUIRE_BINARY === '1' ? false : 'lipsește rattle/bin/tp2_core: rulează rattle/run gate';
 const root = mkdtempSync(join(tmpdir(), 'rattle-vectors-'));
 after(() => rmSync(root, { recursive: true, force: true }));
 
@@ -103,7 +103,10 @@ const RULES: Record<keyof typeof COUNTS, (...input: any[]) => unknown> = {
 };
 
 type Vector = { rule: keyof typeof COUNTS; input: unknown[]; expected: unknown };
-const vectors = readFileSync(FILE, 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line) as Vector);
+// generate.ts writes -0 as its IEEE-754 bits, since JSON would write 0.
+const number = (_: string, value: unknown) =>
+  typeof value === 'object' && value !== null && '$bits' in value ? Buffer.from((value.$bits as string).slice(2), 'hex').readDoubleBE() : value;
+const vectors = readFileSync(FILE, 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line, number) as Vector);
 
 for (const [rule, count] of Object.entries(COUNTS) as [Vector['rule'], number][]) {
   test(`${rule} answers as before on ${count} vectors`, { skip }, () => {
@@ -116,11 +119,12 @@ for (const [rule, count] of Object.entries(COUNTS) as [Vector['rule'], number][]
   });
 }
 
-test('the vectors have no other rule', () => {
+test('the vectors have no other rule, and carry -0', () => {
   assert.equal(vectors.length, Object.values(COUNTS).reduce((sum, count) => sum + count, 0));
+  assert.ok(vectors.some(({ rule, input }) => rule === 'acceptedDecision' && Object.is((input[0] as { score?: number } | null)?.score, -0)));
 });
 
-// JSON cannot carry these: they reach the rule only as JavaScript numbers.
+// JSON cannot carry NaN and the infinities: they reach the rule only as JavaScript numbers.
 test('a score of -0 counts as 0, and NaN or an infinity is refused', { skip }, () => {
   const decision = (score: number) => ({
     id: 'gen-1', model: 'google/gemini-decision-2-20261215', provider: 'Google AI Studio', score, mode: 'record',
@@ -161,20 +165,49 @@ test('two runs of one case in the same batch are each checked against its histor
   assert.throws(() => queue([passed(1, L)], [S, L]), /run 2: the case needs stage small/);
 });
 
+// ['large'] would read 'large' if anything turned it into text.
+test('a field of another type is refused, never converted', { skip }, () => {
+  const run: Run = { id: 'x', casePath: 'cases/a.yaml', title: 'Caz', status: 'queued', queuedAt: '2026-12-16T11:00:00.000Z', hash: 'a'.repeat(64),
+    target: 't', verifyDb: true, stage: 'large', model: 'claude-opus-5-5' };
+  const ask = (over: object, saved?: string, runs: Run[] = []) => askLaunches([{ run: { ...run, ...over }, saved, runs }]);
+  assert.deepEqual(ask({}), [{ refusal: undefined, step: undefined }]);
+  for (const bad of [['large'], null, {}, 7, true]) {
+    const why = JSON.stringify(bad);
+    for (const field of ['casePath', 'hash', 'engine', 'stage', 'model', 'mode']) assert.throws(() => ask({ [field]: bad }), /așteptam text/, `${field} ${why}`);
+    assert.throws(() => ask({}, bad as never), /așteptam text/, `saved ${why}`);
+    assert.throws(() => ask({}, undefined, [{ ...run, status: bad as never }]), /așteptam text/, `status ${why}`);
+    assert.throws(() => ask({ chain: { smallModel: bad, playwright: true } }), /așteptam text/, `chain ${why}`);
+    inStore([], (db) => {
+      assert.throws(() => db.enqueue([{ ...run, stage: bad as never }]), /așteptam text/, `enqueue ${why}`);
+      assert.equal(db.list().length, 0);
+    });
+    assert.equal(acceptedDecision(bad), false, `decision ${why}`);
+    assert.equal(isFlowModel(bad), false, `model ${why}`);
+  }
+  for (const bad of ['da', null, {}, 1]) assert.throws(() => ask({ chain: { smallModel: 'sub/gpt-5.6-luna', playwright: bad } }), /așteptam da sau nu/);
+  for (const bad of [null, 'x', true]) assert.throws(() => ask({ chain: bad }), /așteptam un lanț/);
+});
+
 test('a call stuck once is asked again within the same second, and only once', { skip }, (t) => {
   const real = child.spawnSync;
-  const limits: unknown[] = [];
+  const limits: number[] = [];
   let stuck = 1;
-  t.mock.method(child, 'spawnSync', (file: string, args: string[], options: { timeout?: number }) => {
+  t.mock.method(child, 'spawnSync', (file: string, args: string[], options: { timeout: number }) => {
     limits.push(options.timeout);
+    // A stuck program uses all its time.
+    if (stuck > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, options.timeout);
     return stuck-- > 0 ? { error: Object.assign(new Error('spawnSync ETIMEDOUT'), { code: 'ETIMEDOUT' }) } : real(file, args, options);
   });
   syncBuiltinESMExports();
   try {
-    assert.deepEqual(ping([]), []);
+    assert.equal(ping(Buffer.from('a')).toString(), 'a');
     stuck = 9;
-    assert.throws(() => ping([]), /ETIMEDOUT/);
-    assert.deepEqual(limits, [500, 500, 500, 500]);
+    const start = performance.now();
+    assert.throws(() => ping(Buffer.from('a')), /ETIMEDOUT/);
+    // One budget for both tries, not one each; the slack is for a loaded machine.
+    assert.ok(performance.now() - start < 1200);
+    assert.equal(limits.length, 4);
+    for (const at of [0, 2]) assert.ok(limits[at] <= 500 && limits[at] + limits[at + 1] <= 1000, limits.join(' '));
   } finally {
     t.mock.restoreAll();
     syncBuiltinESMExports();
@@ -183,7 +216,10 @@ test('a call stuck once is asked again within the same second, and only once', {
 
 test('a child process finds the program with only the environment runner.ts gives it', { skip }, () => {
   // An empty HOME: no settings of this machine, so the ids below come only from the rule.
-  const env = childEnv('sub/gpt-5.6-luna', root, root, {}, 'k', { PATH: process.env.PATH, HOME: root });
+  // The gate's candidate is not installed yet, so only its two variables come along.
+  const { TP2_RATTLE_BIN, TP2_RATTLE_SHA } = process.env;
+  const env = { ...childEnv('sub/gpt-5.6-luna', root, root, {}, 'k', { PATH: process.env.PATH, HOME: root }),
+    ...(TP2_RATTLE_BIN && { TP2_RATTLE_BIN, TP2_RATTLE_SHA }) };
   const code = `import('${new URL('./models.ts', import.meta.url).href}').then((it) => console.log(it.isLiteModel('sub/gpt-5.6-luna'), it.isLiteModel('x')))`;
   assert.equal(execFileSync(process.execPath, ['--import', 'tsx', '-e', code], { env, encoding: 'utf8' }).trim(), 'true false');
 });

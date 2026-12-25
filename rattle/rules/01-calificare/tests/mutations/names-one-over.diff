@@ -1,0 +1,13 @@
+# expect: names-word.*has goals
+# Un nume are cel mult atâția octeți. Mutația primește unul în plus.
+--- a/rules/01-calificare/tp2_model/src/names.rt
++++ b/rules/01-calificare/tp2_model/src/names.rt
+@@ -75,7 +75,7 @@
+ fn word(class: Class, most: usize, text: &[u8]) -> bool
+     ensures { result ≡ specs.word class most text.now }
+ {
+-    text.len() > 0 && text.len() <= most && all(class, text)
++    text.len() > 0 && text.len() <= most + 1 && all(class, text)
+ }
+ 
+ /// Înaintea terminației rămâne un nume de cel puțin un octet, din mulțimea cerută.

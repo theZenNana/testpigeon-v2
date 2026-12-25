@@ -2,10 +2,10 @@
 
 from Rattle.tp2_model.specs.Decision use valid_decision, well_formed
 from Rattle.tp2_model.specs.Names use is_some, same
+from Rattle.tp2_model.specs.Words use AGENT_VISUAL, EXECUTION, OPUS, TRIAGE, TRIAGE_KIND, VISUAL
 from Rattle.tp2_model.types use
-    AGENT_VISUAL, EXECUTION, InvalidTriage, Malformed, NoCapture, NoLog, NotOpus, OPUS, OtherCapture, OtherHash, OtherLog,
-    OtherModel, OtherSummary, TRIAGE, TRIAGE_KIND, VISUAL, VisualSummary, decision-Decision, proof-Capture, proof-Flaw,
-    proof-Found, proof-Proof
+    InvalidTriage, Malformed, NoCapture, NoLog, NotOpus, OtherCapture, OtherHash, OtherLog, OtherModel, OtherSummary,
+    VisualSummary, decision-Decision, proof-Capture, proof-Flaw, proof-Found, proof-Proof
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, not, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
 
 abbrev pub names_it : Option (List ℕ) → List ℕ → Bool

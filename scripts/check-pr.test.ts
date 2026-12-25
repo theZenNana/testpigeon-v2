@@ -1,59 +1,107 @@
-// Offline: rattle/check-pr.sh on small repositories in a temp dir.
+// Offline: rattle/tools/check-pr.sh on a small repository in a temp dir, with this checkout's rattle/ as its base.
 //   pnpm exec tsx --test scripts/check-pr.test.ts
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-const SCRIPT = join(dirname(dirname(fileURLToPath(import.meta.url))), 'rattle/check-pr.sh');
-const RULE = 'rattle/rules/01-x/tp2_x/src/lib.rt';
-const PROOF = 'rattle/rules/01-x/tp2_x/proofs/Lib.antt';
-const VECTORS = 'rattle/tests/01-x/vectors.jsonl';
-const root = mkdtempSync(join(tmpdir(), 'check-pr-'));
-after(() => rmSync(root, { recursive: true, force: true }));
+const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const SCRIPT = join(ROOT, 'rattle/tools/check-pr.sh');
+const DOMAIN = 'rattle/rules/01-calificare';
+const RULE = `${DOMAIN}/tp2_model/src/decision.rt`;
+const SPEC = `${DOMAIN}/tp2_model/specs/Decision.antt`;
+const PROOF = `${DOMAIN}/tp2_model/proofs/Lib.antt`;
+const VECTORS = `${DOMAIN}/tests/vectors.jsonl`;
+const MUTATION = `${DOMAIN}/tests/mutations/decision-at-half.diff`;
+const APP = 'console/a.ts';
 
-const git = (dir: string, ...args: string[]) =>
-  execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args]);
+const repo = mkdtempSync(join(tmpdir(), 'check-pr-'));
+after(() => rmSync(repo, { recursive: true, force: true }));
+const git = (...args: string[]) =>
+  execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { stdio: 'pipe' });
+const file = (path: string) => join(repo, path);
+const write = (path: string, text: string) => {
+  mkdirSync(dirname(file(path)), { recursive: true });
+  writeFileSync(file(path), text);
+};
+const append = (path: string, text = '\n') => appendFileSync(file(path), text);
+const replace = (path: string, from: string, to: string) => {
+  const text = readFileSync(file(path), 'utf8');
+  assert.ok(text.includes(from), `${path}: ${from}`);
+  writeFileSync(file(path), text.replace(from, to));
+};
 
-function write(dir: string, paths: string[], content: string) {
-  for (const path of paths) {
-    mkdirSync(dirname(join(dir, path)), { recursive: true });
-    writeFileSync(join(dir, path), content);
+const listed = execFileSync('git', ['-C', ROOT, 'ls-files', '-z', '--cached', '--others', '--exclude-standard', 'rattle', 'console/rattle.ts'], { encoding: 'utf8' });
+for (const path of new Set(listed.split('\0').filter(Boolean))) {
+  mkdirSync(dirname(file(path)), { recursive: true });
+  try {
+    copyFileSync(join(ROOT, path), file(path));
+  } catch (error) {
+    // Deleted here, but not in a commit yet.
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
 }
+write(APP, 'export const a = 1;\n');
+git('init', '-q', '-b', 'main');
+git('add', '-A');
+git('commit', '-qm', 'base');
 
-function status(change: (dir: string) => void) {
-  const dir = mkdtempSync(join(root, 'repo-'));
-  git(dir, 'init', '-q', '-b', 'main');
-  write(dir, [RULE, PROOF, VECTORS, 'console/a.ts'], 'old\n');
-  git(dir, 'add', '-A');
-  git(dir, 'commit', '-qm', 'base');
-  git(dir, 'switch', '-qc', 'pr');
-  change(dir);
-  git(dir, 'add', '-A');
-  git(dir, 'commit', '-qm', 'change');
-  return spawnSync('bash', [SCRIPT, 'main'], { cwd: dir }).status;
+/** The checker's verdict on one commit after main. */
+function check(change: () => void, ...options: string[]) {
+  git('checkout', '-q', '-f', '-B', 'pr', 'main');
+  change();
+  git('add', '-A');
+  git('commit', '-qm', 'change');
+  const { status, stdout, stderr } = spawnSync('bash', [SCRIPT, '--base=main', ...options], { cwd: repo, encoding: 'utf8' });
+  return `${status} ${stdout}${stderr}`;
 }
+const accepts = (mode: string, change: () => void, ...options: string[]) => assert.match(check(change, ...options), new RegExp(`^0 [^]*acceptat, mod ${mode}`));
+const refuses = (why: RegExp, change: () => void, ...options: string[]) => {
+  const verdict = check(change, ...options);
+  assert.match(verdict, /^1 /);
+  assert.match(verdict, why);
+};
 
-const edits = (...paths: string[]) => status(dir => write(dir, paths, 'new\n'));
+const newBody = () => replace(RULE, 'if bits == MINUS_ZERO { 0 } else { bits }', 'if bits != MINUS_ZERO { bits } else { 0 }');
+const newContract = () => replace(RULE, 'ensures { result ≡ specs.score bits }', 'ensures { result ≡ specs.score (specs.score bits) }');
 
-test('accepts integration, a rule with its tests, and a repaired proof', () => {
-  assert.equal(edits('console/a.ts', 'rattle/src/tp2_core/src/main.rt'), 0);
-  assert.equal(edits(RULE, VECTORS), 0);
-  assert.equal(edits(PROOF), 0);
+test('accepts the console, a new body under the same contract, and a repaired proof', () => {
+  accepts('impl', () => append(APP));
+  accepts('impl', () => { newBody(); append(APP); });
+  accepts('impl', () => append(PROOF));
 });
 
-test('refuses a mix, and a rule or its tests alone', () => {
-  assert.equal(edits(RULE, VECTORS, 'console/a.ts'), 1);
-  assert.equal(edits(PROOF, 'console/a.ts'), 1);
-  assert.equal(edits(RULE), 1);
-  assert.equal(edits(VECTORS), 1);
+test('refuses an implementation that touches what judges it', () => {
+  refuses(/L06 .*score s-a schimbat/, newContract);
+  for (const path of ['rattle/tools/lint.ts', 'rattle/core/src/main.rt', 'rattle/.bazelrc', 'rattle/MODULE.bazel', 'rattle/run', '.github/workflows/check.yml']) {
+    refuses(/implementare nu schimbă/, () => { mkdirSync(dirname(file(path)), { recursive: true }); append(path); });
+  }
+  for (const path of [SPEC, VECTORS, 'rattle/core/proofs/Guarantee.antt', 'rattle/core/BUILD.bazel']) refuses(/implementare nu schimbă/, () => append(path), '--mode=impl');
 });
 
-test('sees deletions and both ends of a rename', () => {
-  assert.equal(status(dir => rmSync(join(dir, VECTORS))), 1);
-  assert.equal(status(dir => git(dir, 'mv', RULE, 'console/moved.rt')), 1);
+test('accepts a changed rule together with tests in the same domain', () => {
+  accepts('promise', () => { append(SPEC); newContract(); append(VECTORS, '{}\n'); });
+});
+
+test('refuses a rule or its tests alone, tests of another domain, and a mix with the console', () => {
+  refuses(/fără teste în rules\/01-calificare/, () => append(SPEC));
+  refuses(/fără logică în rules\/01-calificare/, () => append(VECTORS, '{}\n'));
+  refuses(/logic/, () => { append('rattle/rules/00-wire/specs/Lib.antt'); append(VECTORS, '{}\n'); });
+  refuses(/logică nu schimbă console\/a\.ts/, () => { append(SPEC); append(VECTORS, '{}\n'); append(APP); });
+  refuses(/logică nu schimbă rattle\/core\/src\/main\.rt/, () => { append(SPEC); append(VECTORS, '{}\n'); append('rattle/core/src/main.rt'); });
+});
+
+test('refuses fewer reference tests: deleted, renamed or cut', () => {
+  refuses(/șters: .*vectors\.jsonl/, () => { append(SPEC); rmSync(file(VECTORS)); });
+  refuses(/șters: .*decision-at-half/, () => { append(SPEC); git('mv', MUTATION, MUTATION.replace('at-half', 'moved')); });
+  refuses(/a scăzut de la \d+ la 1 vectori/, () => { append(SPEC); write(VECTORS, '{}\n'); });
+});
+
+test('refuses what the linter refuses, and a branch it does not know', () => {
+  refuses(/L01 .*unsafe/, () => replace(RULE, 'if bits == MINUS_ZERO { 0 } else { bits }', 'unsafe { bits }'));
+  refuses(/referință necunoscută/, () => append(APP), '--base=none');
+  assert.equal(spawnSync('bash', [SCRIPT], { cwd: repo }).status, 2);
 });

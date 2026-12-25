@@ -21,8 +21,9 @@ import { automationResponse, automationToken, correctionToken } from './automati
 import { ARCHIVE, placement } from './categories.ts';
 import { eligibleModels, executionModel, isReviewModel, primeModels } from './models.ts';
 import { CASE_PATH, playwrightSpec } from './playwright-plan.ts';
+import { askLaunches } from './rattle.ts';
 import { openScreenshot, openVideo, runArtifacts, videos } from './screenshots.ts';
-import { isEval, nextStage, openStore, primeStageModels, scenarioState, scenarioStates, stageModel, type Placement, type Run, type Store } from './store.ts';
+import { isEval, nextStage, openStore, primeStageModels, runsByCase, scenarioState, scenarioStates, stageModel, type Placement, type Run, type Store } from './store.ts';
 import { css } from './style.ts';
 import { areas, releases } from './run-tags.ts';
 import { kindOf, render, renderRerun, script, tabHref, TEST_URL, type View } from './views.ts';
@@ -447,17 +448,15 @@ const submit = Effect.gen(function* () {
   if (local.length && (model !== 'auto' || verifyDb === 'false' || runMode || local.some(entry => inactive(entry, useless, groups)))) {
     return yield* list(request, 'Scenariile locale active rulează cu Playwright, fără model, cu baza izolată.', 409);
   }
-  const early = mode === 'small' ? cases.find((entry) => scenarioState(entry, history).next === 'large') : undefined;
   const refusal = (mode ? cases.filter(entry => !isInvitation(entry.path)).map((entry) => modeRefusal(entry, useless, groups)).find(Boolean) : undefined)
-    ?? (playwright ? cases.filter(entry => !isInvitation(entry.path)).map((entry) => playwrightRefusal(entry, history, useless, groups)).find(Boolean) : undefined)
-    ?? (early && `${early.path} trece întâi etapa mare pe versiunea curentă.`);
+    ?? (playwright ? cases.filter(entry => !isInvitation(entry.path)).map((entry) => playwrightRefusal(entry, history, useless, groups)).find(Boolean) : undefined);
   if (refusal) return yield* list(request, refusal, 409);
   const defaultModel = state.store.defaultModel();
   const caseModels = state.store.caseModels();
   const preferred = (entry: Case) => caseModels.get(entry.path) ?? defaultModel;
   // A case without a Midscene stage (playwright absent, or a Playwright run) keeps the model rules it had before stages.
   const stages = cases.map((entry) => playwright || entry.playwright === undefined ? undefined
-    : runMode === 'large' || runMode === 'full' ? 'large' : nextStage(scenarioState(entry, history)));
+    : runMode === undefined ? nextStage(scenarioState(entry, history)) : runMode === 'small' ? 'small' : 'large');
   const placed = (entry: Case) => ({ ...entry, placement: groups.get(entry.path) ?? entry.placement });
   primeStageModels(state.models, cases.flatMap((entry) => [{ preferred: preferred(entry), entry: placed(entry) }, { preferred: preferred(entry) }]));
   primeModels(cases.map(({ path }) => ({ path, own: caseModels.get(path) })), state.models, defaultModel);
@@ -509,6 +508,12 @@ const submit = Effect.gen(function* () {
       ...(chains ? { chain: chains[index] } : {}),
     }),
   );
+  // Whether the small stage may start is the launch rule's answer; enqueue asks it again under its lock.
+  if (runMode === 'small') {
+    const past = runsByCase(history);
+    const early = askLaunches(runs.map((run) => ({ run, runs: past.get(run.casePath) ?? [] }))).findIndex(({ refusal, step }) => refusal === 'needs' && step === 'large');
+    if (early >= 0) return yield* list(request, `${runs[early].casePath} trece întâi etapa mare pe versiunea curentă.`, 409);
+  }
   // The same requestId with other choices (model, verifyDb, target, parent, cases, engine, stage, mode, chain) is another
   // request under a used key: refuse it before queueing any of it. A run left on Auto gets its target when claimed, so Auto
   // matches any stored target. A browser run stored before verifyDb existed checked the database: it counts as true. A staged

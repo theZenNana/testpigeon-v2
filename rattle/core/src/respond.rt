@@ -1,0 +1,31 @@
+//! Dispecerul, fără intrări sau ieșiri: [req_id u64LE][op u8][date] -> [req_id u64LE][op u8][răspuns], sau nimic.
+
+use tp2_qualify::{handle_batch, is_op};
+use tp2_wire::{put_u8, put_u64, unwrap_frame};
+
+pub const MAX_FRAME: usize = 8 * 1024 * 1024;
+const PING: u8 = 0;
+
+/// `ping` repetă octeții primiți. O operație necunoscută e refuzată înainte de lot, deci și cu zero înregistrări.
+#[total]
+pub fn respond(body: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.respond body.now }
+{
+    let (req_id, op, payload) = unwrap_frame(body)?;
+    if op == PING {
+        let mut out = Vec::new();
+        put_u64(&mut out, req_id);
+        put_u8(&mut out, PING);
+        out.extend_from_slice(payload);
+        return Some(out);
+    }
+    if !is_op(op) {
+        return None;
+    }
+    let answers = handle_batch(op, payload)?;
+    let mut out = Vec::new();
+    put_u64(&mut out, req_id);
+    put_u8(&mut out, op);
+    out.extend_from_slice(&answers);
+    Some(out)
+}

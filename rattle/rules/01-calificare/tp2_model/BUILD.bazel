@@ -4,7 +4,6 @@ rattle_library(
     name = "tp2_model",
     proved = True,
     deps = [
-        "//src/tp2_wire",
         "@rattle//library/std",
     ],
 )

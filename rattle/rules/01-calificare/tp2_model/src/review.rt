@@ -37,7 +37,6 @@ pub enum State {
     Attention,
 }
 
-#[total]
 fn answer(status: &[u8]) -> Answer
     ensures { result ≡ specs.answer status.now }
 {
@@ -53,7 +52,6 @@ fn answer(status: &[u8]) -> Answer
 }
 
 /// Ultima cerere către model e cea cu id-ul cel mai mare. La id-uri egale rămâne prima din listă.
-#[total]
 pub fn newest(model: &[u8], reviews: &[Review]) -> Option<Newest>
     ensures { result ≡ specs.newest model.now reviews.now }
 {
@@ -73,7 +71,6 @@ pub fn newest(model: &[u8], reviews: &[Review]) -> Option<Newest>
 }
 
 /// Câte modele cerute au dat un răspuns: confirmat, contestat sau neclar.
-#[total]
 pub fn answers(required: &[Vec<u8>], reviews: &[Review]) -> usize
     ensures { result ≡ specs.answers reviews.now required.now }
 {
@@ -86,7 +83,6 @@ pub fn answers(required: &[Vec<u8>], reviews: &[Review]) -> usize
     count
 }
 
-#[total]
 fn any_open(reviews: &[Review], all: &[Review]) -> bool
     ensures { result ≡ specs.any_open all.now reviews.now }
 {
@@ -98,7 +94,6 @@ fn any_open(reviews: &[Review], all: &[Review]) -> bool
     false
 }
 
-#[total]
 fn all_confirmed(reviews: &[Review], all: &[Review]) -> bool
     ensures { result ≡ specs.all_confirmed all.now reviews.now }
 {
@@ -110,7 +105,6 @@ fn all_confirmed(reviews: &[Review], all: &[Review]) -> bool
     true
 }
 
-#[total]
 fn all_asked(required: &[Vec<u8>], reviews: &[Review]) -> bool
     ensures { result ≡ specs.all_asked reviews.now required.now }
 {
@@ -124,7 +118,6 @@ fn all_asked(required: &[Vec<u8>], reviews: &[Review]) -> bool
 
 /// Fără cereri nu există stare. O cerere neterminată ține rularea în așteptare. Validarea cere ca toate ultimele răspunsuri
 /// să confirme și fiecare model cerut să fi fost întrebat. Orice altceva cere atenție.
-#[total]
 pub fn state(reviews: &[Review], required: &[Vec<u8>]) -> State
     ensures { result ≡ specs.state reviews.now required.now }
 {

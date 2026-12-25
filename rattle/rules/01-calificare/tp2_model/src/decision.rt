@@ -6,13 +6,14 @@ use crate::{GEMINI, RECORD, STUDIO, VIEWPORT};
 /// Biții IEEE-754 ai lui 0,5 și 1. Numerele pozitive au aceeași ordine ca biții lor, iar cele negative și NaN sunt peste 1.
 const HALF: u64 = 0x3FE0000000000000;
 const ONE: u64 = 0x3FF0000000000000;
+const MINUS_ZERO: u64 = 0x8000000000000000;
 
 #[derive(Drop)]
 pub struct Decision {
     pub id: Vec<u8>,
     pub model: Vec<u8>,
     pub provider: Vec<u8>,
-    /// Scorul, ca biți IEEE-754. Apelantul scrie -0 ca 0.
+    /// Scorul, ca biți IEEE-754, trecut prin `score`.
     pub score: u64,
     pub mode: Vec<u8>,
     /// Amprenta capturii.
@@ -21,8 +22,14 @@ pub struct Decision {
     pub opus_accepted: Option<bool>,
 }
 
+/// Scorul așa cum vine, cu -0 scris ca 0.
+pub fn score(bits: u64) -> u64
+    ensures { result ≡ specs.score bits }
+{
+    if bits == MINUS_ZERO { 0 } else { bits }
+}
+
 /// Fiecare câmp are forma cerută: modelul și furnizorul știuți, scorul între 0 și 1, semnăturile întregi.
-#[total]
 pub fn well_formed(it: &Decision) -> bool
     ensures { result ≡ specs.well_formed it.now }
 {
@@ -39,7 +46,6 @@ pub fn well_formed(it: &Decision) -> bool
 }
 
 /// Câmpurile se potrivesc între ele: captura cere amprentă, iar un scor sub prag, și numai el, cere verdictul Opus.
-#[total]
 pub fn valid_decision(it: &Decision) -> bool
     ensures { result ≡ specs.valid_decision it.now }
 {
@@ -48,7 +54,6 @@ pub fn valid_decision(it: &Decision) -> bool
 }
 
 /// O decizie salvată mai ține dacă e validă și Opus nu a respins-o.
-#[total]
 pub fn accepted_decision(it: &Decision) -> bool
     ensures { result ≡ specs.accepted_decision it.now }
 {

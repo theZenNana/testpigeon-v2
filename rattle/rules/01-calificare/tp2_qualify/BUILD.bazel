@@ -4,6 +4,7 @@ rattle_library(
     name = "tp2_qualify",
     proved = True,
     deps = [
+        "//rules/00-wire:tp2_wire",
         "//rules/01-calificare/tp2_model",
         "@rattle//library/std",
     ],

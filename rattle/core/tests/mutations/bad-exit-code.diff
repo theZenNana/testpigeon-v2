@@ -1,0 +1,13 @@
+# expect: expected type.*0 2|CleanEof|BadFrame
+# Un cadru peste limită dă codul 2. Mutația iese cu 0.
+--- a/core/src/main.rt
++++ b/core/src/main.rt
+@@ -117,7 +117,7 @@
+         let len = match read_header() {
+             HeaderRead::Eof => return EXIT_EOF,
+             HeaderRead::Len(n) => n,
+-            HeaderRead::TooLarge => return EXIT_BAD_FRAME,
++            HeaderRead::TooLarge => return EXIT_EOF,
+             HeaderRead::IoErr => return EXIT_IO,
+         };
+         let Some(body) = read_body(len) else {

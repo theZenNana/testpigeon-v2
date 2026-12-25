@@ -1,0 +1,37 @@
+-- Ce garantează regulile modelelor, dincolo de fiecare funcție luată separat.
+
+from Rattle.tp2_model.specs.Decision use half, minus_zero, one, score, valid_decision
+from Rattle.tp2_model.specs.Names use lite_model, same_itself
+from Rattle.tp2_model.specs.Words use GPT54, GPT54_MINI
+from Rattle.tp2_model.types use decision-Decision
+from RattleGenerated.Prelude use None, false, leb, ltb, true, ◌≡◌
+from std.Path use refl
+
+-- -0 se citește ca 0, iar vecinii lui rămân neschimbați.
+pub minus_zero_is_zero : score minus_zero ≡ 0
+minus_zero_is_zero = refl
+
+pub after_minus_zero_is_kept : score 9223372036854775809 ≡ 9223372036854775809
+after_minus_zero_is_kept = refl
+
+-- Pragul e strict: 0,5 nu cere Opus, iar numărul dinaintea lui da.
+pub half_is_not_below : ltb 4602678819172646912 half ≡ false
+half_is_not_below = refl
+
+pub before_half_is_below : ltb 4602678819172646911 half ≡ true
+before_half_is_below = refl
+
+pub after_one_is_outside : leb 4607182418800017409 one ≡ false
+after_one_is_outside = refl
+
+-- Un scor sub prag fără urma Opus nu dă niciodată o decizie validă.
+pub below_half_needs_opus : (it : decision-Decision)
+    → ltb it.score half ≡ true → it.opus_trace ≡ None → valid_decision it ≡ false
+below_half_needs_opus it below missing = grind
+
+-- Cele două rute refuzate de gateway nu trec.
+pub gpt54_is_refused : lite_model GPT54 ≡ false
+gpt54_is_refused = grind (same_itself GPT54)
+
+pub gpt54_mini_is_refused : lite_model GPT54_MINI ≡ false
+gpt54_mini_is_refused = grind (same_itself GPT54_MINI)

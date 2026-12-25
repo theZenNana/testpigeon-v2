@@ -31,7 +31,6 @@ pub struct Modes {
     pub playwright: bool,
 }
 
-#[total]
 fn is_open(latest: Option<Latest>) -> bool
     ensures { result ≡ specs.is_open latest }
 {
@@ -42,7 +41,6 @@ fn is_open(latest: Option<Latest>) -> bool
 }
 
 /// Un caz e ocupat cât ultima rulare a oricărei etape e în coadă sau în lucru.
-#[total]
 pub fn is_busy(state: State) -> bool
     ensures { result ≡ specs.is_busy state }
 {
@@ -50,7 +48,6 @@ pub fn is_busy(state: State) -> bool
 }
 
 /// E2E se deschide după ambele etape cu model, la cazurile cu reluare Playwright, și rămâne deschis pentru repetare.
-#[total]
 pub fn e2e_ready(case: &Case, state: State) -> bool
     ensures { result ≡ specs.e2e_ready case.now state }
 {
@@ -61,7 +58,6 @@ pub fn e2e_ready(case: &Case, state: State) -> bool
 }
 
 /// Un caz cu calificare trece doar când ea e completă. Celelalte își păstrează ultimul verdict.
-#[total]
 pub fn is_qualified(case: &Case, state: State) -> bool
     ensures { result ≡ specs.is_qualified case.now state }
 {
@@ -70,7 +66,6 @@ pub fn is_qualified(case: &Case, state: State) -> bool
 
 /// O invitație validă pornește doar cu Playwright, pe ținta de test. Un caz stricat, fără calificare, de evaluare sau ocupat
 /// nu pornește. Restul cer modelele oferite: `small` și după ce marele a trecut, iar cap-coadă și E2E și ținta de test.
-#[total]
 pub fn modes(case: &Case, state: State, facts: Facts, large: bool, small: bool) -> Modes
     ensures { result ≡ specs.modes case.now state facts large small }
 {
@@ -93,7 +88,6 @@ pub fn modes(case: &Case, state: State, facts: Facts, large: bool, small: bool) 
 }
 
 /// Locul unei etape în bandă.
-#[total]
 fn place(step: Step) -> u8
     ensures { result ≡ specs.place step }
 {
@@ -105,7 +99,6 @@ fn place(step: Step) -> u8
 }
 
 /// O etapă de după cea curentă e blocată. Cea curentă nu apare trecută, fiindcă o reușită veche nu o confirmă.
-#[total]
 pub fn look(step: Step, state: State) -> Look
     ensures { result ≡ specs.look step state }
 {

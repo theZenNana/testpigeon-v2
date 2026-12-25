@@ -1,60 +1,122 @@
-// Offline. The calls need the binary that rattle/gate.sh installs, and bwrap; without the binary they are skipped,
-// except under TP2_REQUIRE_BINARY=1, which gate.sh sets.
+// Offline. The calls need the binary that rattle/run gate installs, and bwrap; without the binary they are skipped,
+// except under TP2_REQUIRE_BINARY=1, which rattle/run oracle sets.
 //   pnpm exec tsx --test console/rattle.test.ts
 import assert from 'node:assert/strict';
-import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs, { copyFileSync, existsSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { BINARY, ping, readPings } from './rattle.ts';
+import { BINARY, call, ping, readReplies, Request, sandbox, type Frame } from './rattle.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'rattle-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
 
-const skip = existsSync(BINARY) || process.env.TP2_REQUIRE_BINARY === '1' ? false : 'lipsește rattle/bin/tp2_core: rulează rattle/gate.sh';
-const record = (number: bigint, flag: boolean, text: string) => ({ number, flag, text: Buffer.from(text) });
+const skip = existsSync(BINARY) || process.env.TP2_REQUIRE_BINARY === '1' ? false : 'lipsește rattle/bin/tp2_core: rulează rattle/run gate';
+const LIMIT = 8 * 1024 * 1024;
+const hex = (text: string) => Buffer.from(text.replaceAll(' ', ''), 'hex');
+const sha256 = (file: string) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
-test('a record comes back as it was sent', { skip }, () => {
-  const sent = [record(-5n, true, 'ș\n1 0 0:\0')];
-  assert.deepEqual(ping(sent), sent);
+test('ping repeats the bytes, none and as many as one frame holds', { skip }, () => {
+  for (const sent of [Buffer.alloc(0), Buffer.from('ș\n1 0 0:\0'), Buffer.alloc(LIMIT - 9, 'x')]) assert.ok(ping(sent).equals(sent), `${sent.length}`);
 });
 
-test('one call carries a whole batch, also an empty one', { skip }, () => {
-  const sent = [record(-(2n ** 63n), false, ''), record(2n ** 63n - 1n, true, 'a'), ...Array.from({ length: 1000 }, (_, i) => record(BigInt(i), i % 2 === 0, 'x'.repeat(i)))];
-  assert.deepEqual(ping(sent), sent);
-  assert.deepEqual(ping([]), []);
+test('one process answers many frames, in order', { skip }, () => {
+  const frames = Array.from({ length: 300 }, (_, i): Frame => ({ op: i % 3 ? 0 : 11, payload: i % 3 ? Buffer.alloc(i, i) : hex('01000000 01') }));
+  assert.deepEqual(call(frames), frames.map(({ op, payload }) => (op ? hex('01000000 01') : payload)));
 });
 
-test('the program refuses a malformed request with exit code 2', { skip }, () => {
-  assert.throws(() => ping([record(2n ** 63n, false, '')]), /cod de ieșire 2/);
+test('the program refuses an unknown operation with exit code 2, also without records', { skip }, () => {
+  for (const op of [13, 99, 255]) {
+    for (const payload of [hex('00000000'), hex('01000000 01')]) assert.throws(() => call([{ op, payload }]), /cod de ieșire 2/, `${op} ${payload.length}`);
+  }
+  assert.deepEqual(call([{ op: 11, payload: hex('00000000') }]), [hex('00000000')], 'a known one answers no records');
+});
+
+test('the program itself tells a clean end, a cut request and a bad frame apart', { skip }, () => {
+  const run = (input: string) => {
+    const { status, stdout } = spawnSync('/usr/bin/bwrap', sandbox(BINARY), { input: hex(input) });
+    return [status, stdout.toString('hex')];
+  };
+  const ok = '0e000000 0500000000000000 0b 01000000 01';
+  const reply = ok.replaceAll(' ', '');
+  assert.deepEqual(run(''), [0, '']);
+  assert.deepEqual(run(ok), [0, reply]);
+  assert.deepEqual(run(`${ok} 0e0000`), [1, reply], 'cut in the length');
+  assert.deepEqual(run(`${ok} 0e000000 05`), [1, reply], 'cut in the body');
+  assert.deepEqual(run('00000000'), [2, ''], 'an empty body has no operation');
+  assert.deepEqual(run('01008000'), [2, ''], '8 MiB and one byte');
+  assert.deepEqual(run('0f000000 0500000000000000 0b 01000000 01 00'), [2, ''], 'a byte after the last record');
+  assert.deepEqual(run('0e000000 0500000000000000 0b 02000000 01'), [2, ''], 'fewer records than announced');
 });
 
 test('a call that takes too long throws', { skip }, () => {
-  assert.throws(() => ping([], { timeout: 1 }), /ETIMEDOUT/);
+  assert.throws(() => ping(Buffer.alloc(0), { timeout: 1 }), /ETIMEDOUT/);
 });
 
 test('a request over 8 MiB never starts the program', () => {
-  assert.throws(() => ping([{ number: 0n, flag: false, text: Buffer.alloc(8 * 1024 * 1024) }]), /peste 8 MiB/);
+  assert.throws(() => ping(Buffer.alloc(LIMIT - 8), { binary: join(dir, 'none') }), /peste 8 MiB/);
 });
 
-test('a missing binary, a missing manifest or another digest throws', () => {
-  const binary = join(dir, 'tp2_core');
-  assert.throws(() => ping([], { binary }), /ENOENT/);
-  writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ sha256: '0'.repeat(64) }));
-  assert.throws(() => ping([], { binary }), /ENOENT/);
+test('a missing binary or another digest throws', () => {
+  const binary = join(dir, 'missing');
+  assert.throws(() => ping(Buffer.alloc(0), { binary }), /ENOENT/);
   copyFileSync('/bin/true', binary);
-  assert.throws(() => ping([], { binary }), /digestul din manifest/);
-  writeFileSync(join(dir, 'manifest.json'), '{}');
-  assert.throws(() => ping([], { binary }), /digestul din manifest/);
+  for (const wanted of [undefined, '0'.repeat(64), '', 'x']) assert.throws(() => ping(Buffer.alloc(0), { binary, sha256: wanted }), /digestul din manifest/, wanted);
 });
 
-test('a reply that is short, long or for another count throws', () => {
-  const read = (reply: string, count: number) => () => readPings(Buffer.from(reply), count);
-  assert.deepEqual(read('TP2 1 0 1\n-5 1 1:a\n', 1)(), [record(-5n, true, 'a')]);
-  for (const reply of ['', 'TP2 1 0 1\n', 'TP2 1 0 1\n-5 1 1:a', 'TP2 1 0 1\n-5 1 9:a\n', 'TP2 1 0 1\n-5 2 1:a\n', 'TP2 1 0 1\nx 1 1:a\n']) {
-    assert.throws(read(reply, 1), /răspuns invalid/, reply);
+test('the digest is read once, and again as soon as the file changes', { skip }, (t) => {
+  const binary = join(dir, 'copy');
+  copyFileSync(BINARY, binary);
+  fs.chmodSync(binary, 0o755);
+  const options = { binary, sha256: sha256(binary) };
+  let reads = 0;
+  const real = fs.readFileSync;
+  t.mock.method(fs, 'readFileSync', (...args: Parameters<typeof real>) => {
+    if (args[0] === binary) reads++;
+    return real(...args);
+  });
+  syncBuiltinESMExports();
+  try {
+    for (let i = 0; i < 3; i++) ping(Buffer.alloc(0), options);
+    assert.equal(reads, 1);
+    // The same size and the same modification time: the change still shows.
+    const { size, atime, mtime } = statSync(binary);
+    writeFileSync(binary, Buffer.alloc(size));
+    utimesSync(binary, atime, mtime);
+    assert.throws(() => ping(Buffer.alloc(0), options), /digestul din manifest/);
+    assert.equal(reads, 2);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
   }
-  assert.throws(read('TP2 1 0 1\n-5 1 1:a\n\n', 1), /octeți în plus/);
-  assert.throws(read('TP2 1 0 1\n-5 1 1:a\n', 2), /alt antet/);
-  assert.throws(read('TP2 2 0 1\n-5 1 1:a\n', 1), /alt antet/);
+});
+
+test('a reply that is short, long or for another request throws', () => {
+  const frames: Frame[] = [{ op: 11, payload: Buffer.alloc(0) }];
+  const good = '0a000000 0000000000000000 0b 07';
+  assert.deepEqual(readReplies(hex(good), frames), [hex('07')]);
+  for (const reply of ['', '0a0000', good.slice(0, -3), '08000000 0000000000000000', 'ffffffff 0000000000000000 0b 07']) {
+    assert.throws(() => readReplies(hex(reply), frames), /răspuns invalid/, reply);
+  }
+  assert.throws(() => readReplies(hex(`${good} 00`), frames), /octeți în plus/);
+  assert.throws(() => readReplies(hex(good), []), /octeți în plus/);
+  assert.throws(() => readReplies(hex(good), [...frames, ...frames]), /răspuns invalid/);
+  assert.throws(() => readReplies(hex(good.replace(' 00', ' 01')), frames), /alt antet/, 'another number');
+  assert.throws(() => readReplies(hex(good.replace('0b', '0c')), frames), /alt antet/, 'another operation');
+});
+
+test('a number that does not fit its field is refused, never wrapped', () => {
+  const bytes = (write: (to: Request) => void) => {
+    const to = new Request();
+    write(to);
+    return to.done().toString('hex');
+  };
+  assert.equal(bytes((to) => to.i64(-9223372036854775808n)), '0000000000000080');
+  assert.equal(bytes((to) => to.i64(9223372036854775807n)), 'ffffffffffffff7f');
+  assert.equal(bytes((to) => to.score(-0)), '0000000000000080', '-0 leaves as it is');
+  for (const bad of [9223372036854775808n, -9223372036854775809n, 2 ** 63, 1.5, NaN, '1', null]) assert.throws(() => bytes((to) => to.i64(bad as never)), TypeError);
+  for (const bad of [-1, 1.5, 2 ** 53, NaN, '1', null]) assert.throws(() => bytes((to) => to.u64(bad as never)), TypeError);
 });
