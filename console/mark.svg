@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>TestPigeon</title>
+  <rect width="64" height="64" rx="15" fill="#17163e"/>
+  <path fill="#fff" d="M7 47l10-15c4-7 11-7 15-15a10 10 0 0 1 19 5l-5 4c-2 15-14 21-26 18L9 51Z"/>
+  <path fill="#aba1ff" d="M8 16c15 0 22 5 26 15-10 8-22 3-26-15Z"/>
+  <path fill="#7465e4" d="M12 26q9 7 22 5c-8 9-17 6-22-5Z"/>
+  <circle cx="44" cy="19" r="2.25" fill="#17163e"/>
+  <path fill="#ffbe67" d="M50 20l8 5-10 1Z"/>
+  <g transform="rotate(-9 46 39)" stroke="#17163e" stroke-width="2.6" stroke-linejoin="round">
+    <rect x="33" y="29" width="26" height="19" rx="3.5" fill="#64f8db"/>
+    <path d="m34 31 12 9 12-9" fill="none"/>
+  </g>
+</svg>

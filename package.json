@@ -1,0 +1,42 @@
+{
+  "name": "testpigeon2",
+  "version": "0.5.3",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "MIDSCENE_RUN_DIR=\"${MIDSCENE_RUN_DIR:-$PWD/midscene_run}\" sh -c 'cd \"${MSQA_PACK:-packs/app}\" && midscene-test \"$@\"' --",
+    "nodes": "midscene-test nodes --config \"${MSQA_PACK:-packs/app}/midscene.config.ts\"",
+    "typecheck": "tsc --noEmit",
+    "validate": "tsx scripts/validate-cases.ts",
+    "postinstall": "pnpm check && pnpm nodes",
+    "lint": "oxlint --deny-warnings console nodes scripts packs",
+    "test:offline": "tsx --test console/*.test.ts nodes/*.test.ts scripts/*.test.ts packs/*/*.test.ts packs/*/*.test.mjs packs/*/nodes/*.test.ts packs/*/nodes/*.test.mjs",
+    "check": "env -i MSQA_OFFLINE=1 HOME=\"$HOME\" PATH=\"$PATH\" sh -ec 'pnpm lint && pnpm typecheck && pnpm validate --quiet && pnpm test:offline'",
+    "console": "tsx console/main.ts",
+    "install:stable": "tsx scripts/install.ts",
+    "mcp": "tsx console/mcp.ts",
+    "test:console": "tsx --test console/*.test.ts"
+  },
+  "engines": {
+    "node": "^20.19.0 || ^22.12.0 || >=24.0.0"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "4.0.4",
+    "@midscene/test": "1.20.1",
+    "@midscene/web": "1.20.1",
+    "@types/node": "^24.0.0",
+    "dotenv": "^16.4.5",
+    "effect": "4.0.4",
+    "lucide-static": "1.94.0",
+    "oxlint": "1.85.0",
+    "playwright": "1.62.1",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "yaml": "2.9.1"
+  },
+  "pnpm": {
+    "overrides": {
+      "@effect/platform-node-shared": "4.0.4"
+    }
+  }
+}

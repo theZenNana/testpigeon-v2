@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420" font-family="DejaVu Sans, sans-serif">
+  <title>TestPigeon · De la primul clic la verdict</title>
+  <desc>Exemplu de analiză vizuală. Un cadru dintr-o rulare arată pasul Salvează și verificarea mesajului de confirmare.</desc>
+  <defs>
+    <linearGradient id="sky" x2="1" y2=".6"><stop stop-color="#0b1028"/><stop offset="1" stop-color="#221858"/></linearGradient>
+    <radialGradient id="halo"><stop stop-color="#7359ff" stop-opacity=".68"/><stop offset="1" stop-color="#7149ff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="ink"><stop stop-color="#78ffe1"/><stop offset="1" stop-color="#b6adff"/></linearGradient>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="#c6cdff" opacity=".22"/></pattern>
+    <pattern id="film" width="12" height="12" patternUnits="userSpaceOnUse"><path d="M3 0v12" stroke="#18173a" stroke-width="2"/></pattern>
+    <clipPath id="frame"><rect width="1200" height="420" rx="26"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1200" height="420" fill="url(#sky)"/>
+    <ellipse cx="898" cy="222" rx="500" ry="410" fill="url(#halo)"/>
+    <rect x="520" width="680" height="420" fill="url(#grid)"/>
+    <g fill="#f9faff" font-weight="700">
+      <text x="58" y="78" font-size="26" letter-spacing="-1">TestPigeon</text>
+      <text x="56" y="172" font-size="55" letter-spacing="-2.6">De la primul clic</text>
+      <text x="56" y="235" font-size="55" letter-spacing="-2.6" fill="url(#ink)">la verdict.</text>
+    </g>
+    <g fill="#d2d6ee" font-size="21">
+      <text x="60" y="298">Urmărește testul în browser.</text>
+      <text x="60" y="332">Vezi ce a observat AI-ul, cadru cu cadru.</text>
+    </g>
+    <g transform="translate(630 54)">
+      <rect x="-13" y="14" width="490" height="316" rx="19" fill="#080b1f" opacity=".45"/>
+      <rect width="504" height="316" rx="18" stroke="#837fd0" fill="#121633"/>
+      <g font-family="DejaVu Sans Mono,monospace" font-size="14" fill="#dee2ff">
+        <circle cx="28" cy="29" r="5" fill="#66fae0"/>
+        <text x="43" y="34" letter-spacing="2">REPLAY</text>
+        <text x="347" y="34">00:12 / 00:18</text>
+      </g>
+      <rect x="20" y="55" width="464" height="178" rx="9" fill="#272b52"/>
+      <path d="M45 84h165M45 106h110" stroke="#696f9a" stroke-width="9" stroke-linecap="round"/>
+      <rect x="43" y="142" width="160" height="48" rx="9" fill="#8372ff"/>
+      <text x="75" y="173" font-size="19" font-weight="bold" fill="white">Salvează</text>
+      <g fill="none" stroke="#65ffe1" stroke-width="3">
+        <path d="M33 150v-18h18m144 0h18v18m0 32v18h-18m-144 0H33v-18"/>
+        <path d="M214 158C275 158 250 98 296 98" stroke-dasharray="4 5"/>
+      </g>
+      <path d="M172 171l14 36 6-14 15-6Z" fill="white" stroke="#171939" stroke-width="2"/>
+      <rect x="290" y="77" width="179" height="42" rx="21" fill="#62f3d9"/>
+      <path d="m307 98 6 6 11-13" fill="none" stroke="#11233a" stroke-width="3"/>
+      <text x="334" y="104" fill="#11233a" font-size="16" font-weight="bold">Date salvate</text>
+      <path d="M25 268v18l15-9Z" fill="#fff"/>
+      <rect x="58" y="263" width="415" height="27" rx="5" fill="#393c66"/>
+      <rect x="58" y="263" width="270" height="27" rx="5" fill="url(#ink)"/>
+      <rect x="58" y="263" width="415" height="27" fill="url(#film)"/>
+      <path d="M328 254v44" stroke="#fff" stroke-width="3"/>
+      <circle cx="328" cy="254" r="5" fill="#fff"/>
+    </g>
+  </g>
+</svg>
