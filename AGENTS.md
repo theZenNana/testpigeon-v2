@@ -1,5 +1,15 @@
 # TestPigeon 2
 
+## Public repository hygiene
+
+This repository is **PUBLIC**. Every commit and file is visible to anyone.
+
+- Never commit personal names, personal emails, local user home paths (`/home/<user>`, `/Users/<user>`), private project or company names, private packs, real domains/IPs, credentials, API keys, or tokens.
+- Keep `testpigeon2` 100% standalone. Only the generic `packs/demo` pack belongs in this repository.
+- Write all documentation, code comments, and commit messages in English.
+- Use the project git identity (`TestPigeon 2 <maintainers@example.invalid>`) for commits.
+- Run `gitleaks git .` before pushing.
+
 ## Workflow
 
 - Work on a branch. Every change reaches `main` through a pull request.
