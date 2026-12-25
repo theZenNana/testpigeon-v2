@@ -1,7 +1,12 @@
 // Access gate of the Midscene console on midscene.example.test. On this computer, http://127.0.0.1:7418/connect
 // (local) issues a short-lived link. Each browser gets its own persistent cookie.
 // The servers that call these check Host, Origin, method and X-Forwarded-Proto first; a POST here makes a credential,
-// so it checks Origin again. The private state directory stores only hashes of credentials.
+// so it checks Origin again. The private state directory stores only hashes of credentials. Who gets what is Rattle's to say:
+// rattle/rules/05-http. Here are the pages, the words, the random bytes and the store.
+import {
+  askAuthorize, askIssue, askLocalAccess, askRedeem, bodyLimit, isSameOrigin, refusalStatus, sessionToken, type Flaw, type Kind,
+} from './rattle-http.ts';
+import { rethrowRattle } from './rattle-result.ts';
 import { site } from './site.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import { closeSync, constants, fchmodSync, openSync } from 'node:fs';
@@ -11,18 +16,18 @@ import { DatabaseSync } from 'node:sqlite';
 
 const LOCAL_ORIGIN = 'http://127.0.0.1:7418';
 const PUBLIC_ORIGIN = 'https://' + site.consoleHost;
-const CODE_TTL_MS = 5 * 60_000;
-const SESSION_TTL_S = 365 * 86_400;
-// Bound outstanding links without displacing sessions in other browsers.
-const MAX_CODES = 20;
-const MAX_SESSIONS = 100;
-// A code is 64 hex chars; anything longer is not a code.
-const MAX_BODY_CHARS = 256;
-const CODE = /^[0-9a-f]{64}$/;
-const SESSION_COOKIE = /(?:^|;\s*)__Host-msqa=([0-9a-f]{64})(?:;|$)/;
 
-const NO_SESSION = `Neautorizat. Pe calculatorul care rulează Midscene deschide ${LOCAL_ORIGIN}/connect și generează un link de conectare.`;
-const SPENT = `Linkul a expirat sau nu este valid. Generează altul pe calculator la ${LOCAL_ORIGIN}/connect.`;
+const WORDS: Partial<Record<Flaw, string>> = {
+  Foreign: 'Refuzat: Origin străin',
+  UnknownPath: 'Pagină inexistentă',
+  BadMethod: 'Metodă nepermisă',
+  NoSession: `Neautorizat. Pe calculatorul care rulează Midscene deschide ${LOCAL_ORIGIN}/connect și generează un link de conectare.`,
+  SpentCode: `Linkul a expirat sau nu este valid. Generează altul pe calculator la ${LOCAL_ORIGIN}/connect.`,
+  TooLarge: 'Cerere prea mare',
+  NoRoom: 'Limita de sesiuni a fost atinsă. Gestionează accesul pe calculatorul local.',
+  NotSaved: 'Nu am putut salva accesul.',
+};
+const REFUSAL_HEADERS: Partial<Record<Flaw, Record<string, string>>> = { BadMethod: { allow: 'GET, POST' }, TooLarge: { connection: 'close' } };
 
 const HEADERS = {
   'cache-control': 'no-store',
@@ -110,21 +115,21 @@ const text = (res: ServerResponse, status: number, message: string, headers: Rec
   res.end(message);
 };
 
+const refuse = (res: ServerResponse, flaw: Flaw) => text(res, refusalStatus(flaw), WORDS[flaw] ?? 'Refuzat', REFUSAL_HEADERS[flaw]);
+
 const html = (res: ServerResponse, { html, csp }: ReturnType<typeof page>) => {
   res.writeHead(200, { ...HEADERS, 'content-security-policy': csp, 'content-type': 'text/html; charset=utf-8' });
   res.end(html);
 };
 
-const pathOf = (req: IncomingMessage) => (req.url ?? '').split('?')[0];
-
-// The body as text, or undefined past MAX_BODY_CHARS or when the client goes away; it stops reading at the limit.
-const readSmall = (req: IncomingMessage) =>
+// The body as text, or undefined past the limit or when the client goes away; it stops reading at the limit.
+const readSmall = (req: IncomingMessage, limit: number) =>
   new Promise<string | undefined>((resolve) => {
     let body = '';
     req.setEncoding('utf8');
     req.on('data', (chunk: string) => {
       body += chunk;
-      if (body.length <= MAX_BODY_CHARS) return;
+      if (body.length <= limit) return;
       req.removeAllListeners('data');
       req.pause();
       resolve(undefined);
@@ -145,22 +150,22 @@ function openCredentials(dir: string) {
   db.exec(`create table if not exists credentials (
     hash text primary key, kind text not null, expires integer not null
   )`);
-  const find = db.prepare('select 1 from credentials where hash = ? and kind = ? and expires > ?');
-  const prune = db.prepare('delete from credentials where expires <= ?');
-  const trimCodes = db.prepare(`delete from credentials where rowid in (
-    select rowid from credentials where kind = 'code' order by rowid desc limit -1 offset ?
-  )`);
-  const count = db.prepare("select count(*) as n from credentials where kind = 'session'");
+  const find = db.prepare('select expires from credentials where hash = ? and kind = ?');
+  const stored = db.prepare('select rowid as id, kind, expires from credentials order by rowid');
+  const drop = db.prepare('delete from credentials where rowid = ?');
   const insert = db.prepare('insert into credentials (hash, kind, expires) values (?, ?, ?)');
   return {
-    live: (kind: 'session' | 'code', token: string, at: number) => !!find.get(digest(token), kind, at),
-    issue(kind: 'session' | 'code', at: number) {
-      prune.run(at);
-      if (kind === 'session' && Number(count.get()?.n) >= MAX_SESSIONS) return;
+    /** When a stored credential expires, past moments included. */
+    expiry: (kind: Kind, token: string | undefined) =>
+      token === undefined ? undefined : (find.get(digest(token), kind) as { expires: number } | undefined)?.expires,
+    issue(kind: Kind, at: number) {
+      const held = stored.all() as { id: number; kind: Kind; expires: number }[];
+      const issued = askIssue(kind, at, held);
+      if (!issued) return;
+      held.forEach(({ id }, place) => { if (!issued.kept[place]) drop.run(id); });
       const token = randomBytes(32).toString('hex');
-      insert.run(digest(token), kind, at + (kind === 'session' ? SESSION_TTL_S * 1000 : CODE_TTL_MS));
-      if (kind === 'code') trimCodes.run(MAX_CODES);
-      return token;
+      insert.run(digest(token), kind, issued.expires);
+      return { token, seconds: (issued.expires - at) / 1000 };
     },
     revoke: () => db.exec('delete from credentials'),
     close: () => db.close(),
@@ -169,51 +174,48 @@ function openCredentials(dir: string) {
 
 export function createAccess(dir: string, now: () => number = Date.now) {
   const credentials = openCredentials(dir);
-  const signedIn = (req: IncomingMessage) => {
-    const session = SESSION_COOKIE.exec(req.headers.cookie ?? '')?.[1];
-    return session !== undefined && credentials.live('session', session, now());
-  };
+  const sessionExpiry = (req: IncomingMessage) => credentials.expiry('session', sessionToken(req));
 
   const connect = async (req: IncomingMessage, res: ServerResponse) => {
-    if (req.headers.origin !== PUBLIC_ORIGIN) return text(res, 403, 'Refuzat: Origin străin');
-    const code = await readSmall(req);
-    if (code === undefined) return text(res, 413, 'Cerere prea mare', { connection: 'close' });
-    if (signedIn(req)) return text(res, 204, '');
-    if (!CODE.test(code) || !credentials.live('code', code, now())) return text(res, 403, SPENT);
-    const session = credentials.issue('session', now());
-    if (!session) return text(res, 429, 'Limita de sesiuni a fost atinsă. Gestionează accesul pe calculatorul local.');
-    text(res, 204, '', { 'set-cookie': `__Host-msqa=${session}; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_TTL_S}` });
+    if (!isSameOrigin(req, PUBLIC_ORIGIN, true)) return refuse(res, 'Foreign');
+    const code = await readSmall(req, bodyLimit('Code'));
+    const at = now();
+    const answer = askRedeem({ code, session: sessionExpiry(req), liveUntil: credentials.expiry('code', code), now: at });
+    if (answer.tag === 'Refused') return refuse(res, answer.value);
+    if (answer.tag === 'Already') return text(res, 204, '');
+    const session = credentials.issue('session', at);
+    if (!session) return refuse(res, 'NoRoom');
+    text(res, 204, '', { 'set-cookie': `__Host-msqa=${session.token}; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=${session.seconds}` });
   };
 
   return {
     close: credentials.close,
     local(req: IncomingMessage, res: ServerResponse): void {
-      if (pathOf(req) !== '/connect') return text(res, 404, 'Pagină inexistentă');
-      if (req.method === 'GET') return html(res, LOCAL_PAGE);
-      if (req.method !== 'POST') return text(res, 405, 'Metodă nepermisă', { allow: 'GET, POST' });
-      if (req.headers.origin !== LOCAL_ORIGIN) return text(res, 403, 'Refuzat: Origin străin');
+      const answer = askLocalAccess(req);
+      if (answer.tag === 'Refused') return refuse(res, answer.value);
+      if (answer.tag === 'Page') return html(res, LOCAL_PAGE);
+      let code: ReturnType<typeof credentials.issue>;
       try {
-        if (req.url === '/connect?revoke=all') {
+        if (answer.tag === 'Revoke') {
           credentials.revoke();
           return text(res, 204, '');
         }
-        const code = credentials.issue('code', now());
-        text(res, 200, `${PUBLIC_ORIGIN}/connect#${code}`);
-      } catch {
-        text(res, 503, 'Nu am putut salva accesul.');
+        code = credentials.issue('code', now());
+      } catch (error) {
+        rethrowRattle(error);
+        /* No link was saved, so none is given. */
       }
+      if (!code) return refuse(res, 'NotSaved');
+      text(res, 200, `${PUBLIC_ORIGIN}/connect#${code.token}`);
     },
 
     /** The public side: true only when the caller may serve the request; false when this has answered it. */
     async authorize(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
-      if (pathOf(req) === '/connect') {
-        if (req.method === 'GET') html(res, CONNECT_PAGE);
-        else if (req.method === 'POST') await connect(req, res);
-        else text(res, 405, 'Metodă nepermisă', { allow: 'GET, POST' });
-        return false;
-      }
-      if (signedIn(req)) return true;
-      text(res, 401, NO_SESSION);
+      const answer = askAuthorize(req, sessionExpiry(req), now());
+      if (answer.tag === 'Console') return true;
+      if (answer.tag === 'Page') html(res, CONNECT_PAGE);
+      else if (answer.tag === 'Connect') await connect(req, res);
+      else refuse(res, answer.value);
       return false;
     },
   };

@@ -10,9 +10,10 @@ import * as Schema from 'effect/Schema';
 import { checkExecution, executionRecord } from '../nodes/haiku.ts';
 import { triage } from '../nodes/triage.ts';
 import { OPUS } from '../nodes/opus-client.ts';
-import { isLiteModel, TRIAGE } from './models.ts';
+import type { ProofKind } from '../rattle/rules/07-result/result_wire/ts/codec.ts';
 import { PACK } from './pack.ts';
 import { playwrightPlan } from './playwright-plan.ts';
+import { askStage } from './rattle-result.ts';
 import { readResult } from './result.ts';
 import { checkCase, checkClaudeRuns, isNativeCase, stageMarker } from './runner.ts';
 import { agentVisualProof, type StageProof } from './stage-proof.ts';
@@ -35,41 +36,50 @@ const decodeMetrics = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Stru
   })),
 })));
 
-// Proof that the passed run was the queued file on MIDSCENE_MODEL_NAME: Midscene calls on that one model only, or, with no
-// model call counted, that model's check of the real steps against the deterministic plan, or, with no plan, a
-// claude-opus-5-5 run whose agent-run runs are in haiku.jsonl. Throws instead of writing otherwise.
+// Proof that the passed run was the queued file on MIDSCENE_MODEL_NAME. rattle/rules/07-result says which kind of proof the
+// facts allow, or why none; here the facts are read and the proof is made. Throws instead of writing otherwise.
 async function proveStage(root: string, dir: string, casePath: string) {
   const model = process.env.MIDSCENE_MODEL_NAME ?? '';
   const hash = process.env.MSQA_HASH ?? '';
   const results = join(dir, 'test-results');
-  const [name, ...extra] = existsSync(results) ? readdirSync(results) : [];
-  if (name === undefined || extra.length) throw new Error(extra.length ? 'several summaries' : 'no summary');
-  const summary = join(results, name, 'summary.json');
-  const run = readResult(summary, dir);
-  if (run.casePath !== casePath || run.status !== 'passed') throw new Error(`the summary is not a pass of ${casePath}`);
-  checkCase(root, casePath, hash);
-  const metrics = decodeMetrics(readFileSync(summary, 'utf8')).metrics;
+  const names = existsSync(results) ? readdirSync(results) : [];
+  // Only a single summary is read; without one the other facts stay empty.
+  const summary = names.length === 1 ? join(results, names[0], 'summary.json') : undefined;
+  const run = summary === undefined ? undefined : readResult(summary, dir);
+  if (run) checkCase(root, casePath, hash);
+  const metrics = summary === undefined ? undefined : decodeMetrics(readFileSync(summary, 'utf8')).metrics;
   const models = metrics?.models ?? [];
-  const count = Math.max(metrics?.modelCallCount ?? 0, ...models.map((entry) => entry.callCount ?? 0));
-  const calls = count > 0;
-  if (calls && (models.length !== 1 || models[0].modelName !== model)) throw new Error(`the Midscene calls were not all on ${model || 'the selected model'}`);
-  let proof: StageProof = { model, hash, kind: 'visual' };
-  if (model === TRIAGE) {
-    const plan = playwrightPlan(casePath, readFileSync(join(root, casePath), 'utf8'));
-    if (!plan || calls || models.length || process.env.MSQA_STAGE !== 'large') throw new Error('triage: no deterministic plan');
-    const record = executionRecord(plan, run.steps ?? []);
-    const decision = await triage(record, dir, new AbortController().signal);
-    proof = { model, hash, kind: 'triage', decision };
-  } else if (!calls) {
-    const plan = playwrightPlan(casePath, readFileSync(join(root, casePath), 'utf8'));
-    if (plan) proof = { model: await checkExecution(plan, run.steps ?? [], new AbortController().signal), hash, kind: 'execution' };
-    // opusClient answers Midscene without usage, so the summary counts none of its calls; checkClaudeRuns below proves them.
-    else if (model === OPUS) proof = agentVisualProof(dir, hash, models.map((entry) => entry.modelName));
-    else throw new Error(`no Midscene model call and ${casePath} has no deterministic plan`);
+  const plan = run && playwrightPlan(casePath, readFileSync(join(root, casePath), 'utf8'));
+  const proven = askStage({
+    summaries: names.length, path: run?.casePath ?? '', askedPath: casePath, status: run?.status ?? 'error', model, stage: process.env.MSQA_STAGE ?? '',
+    hasPlan: plan !== undefined, calls: metrics?.modelCallCount, models,
+  });
+  if (typeof proven === 'string') {
+    throw new Error({
+      NoSummary: 'no summary',
+      SeveralSummaries: 'several summaries',
+      NotPassed: `the summary is not a pass of ${casePath}`,
+      OtherCalls: `the Midscene calls were not all on ${model || 'the selected model'}`,
+      NoTriagePlan: 'triage: no deterministic plan',
+      OtherMetric: `the Midscene metrics name another model than ${OPUS}`,
+      NoPlan: `no Midscene model call and ${casePath} has no deterministic plan`,
+    }[proven]);
   }
-  // A model that is no LiteLLM route answered through agent-run: each call, or the one execution check, needs its own run of it.
-  if (model !== TRIAGE && !isLiteModel(model)) checkClaudeRuns(dir, model, count);
+  const proof = await proofOf(proven.kind);
+  // Each call, or the one execution check, needs an agent-run run of its own.
+  if (proven.needsAgentRuns) checkClaudeRuns(dir, model, proven.calls);
   await writeFile(join(dir, 'stage-proof.json'), JSON.stringify(proof), { flag: 'wx', mode: 0o600 });
+
+  async function proofOf(kind: ProofKind): Promise<StageProof> {
+    if (kind === 'Visual') return { model, hash, kind: 'visual' };
+    // opusClient answers Midscene without usage, so the summary counts none of its calls; checkClaudeRuns proves them.
+    if (kind === 'AgentVisual') return agentVisualProof(dir, hash, models.map((entry) => entry.modelName));
+    if (!plan) throw new Error(`a ${kind} proof without a plan`);
+    const steps = run?.steps ?? [];
+    const { signal } = new AbortController();
+    if (kind === 'Execution') return { model: await checkExecution(plan, steps, signal), hash, kind: 'execution' };
+    return { model, hash, kind: 'triage', decision: await triage(executionRecord(plan, steps), dir, signal) };
+  }
 }
 
 // Both paths are relative to the pack: Midscene takes the directory of its midscene.config.ts as the root of cases/.

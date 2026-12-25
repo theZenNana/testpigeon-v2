@@ -1,6 +1,8 @@
 // Join a workflow step to its Midscene tasks by report source. A dump path is
 // only a lookup key in the already verified records, never a path to open.
 import { basename } from 'node:path';
+import type { StepState } from '../rattle/rules/09-timeline/timeline_wire/ts/codec.ts';
+import { askOutcome, askSeats, askTaskPlaces, isTime } from './rattle-timeline.ts';
 import { redactFull, skippedDb } from './result.ts';
 import type { Run } from './store.ts';
 
@@ -13,34 +15,40 @@ export type Step = Action & { tasks?: Action[] };
 
 const object = (v: unknown): Fields => v && typeof v === 'object' && !Array.isArray(v) ? v as Fields : {};
 const rows = (v: unknown): Fields[] => Array.isArray(v) ? v.map(object) : [];
-const number = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+const number = (v: unknown) => isTime(v) ? v : undefined;
 const epoch = (v: unknown) => number(typeof v === 'string' ? Date.parse(v) : v);
 
 function display(value: unknown): string | undefined {
   if (value == null || value === '') return;
+  let text: string;
   try {
-    const text = typeof value === 'string' ? value : JSON.stringify(value, (key, v) => {
+    text = typeof value === 'string' ? value : JSON.stringify(value, (key, v) => {
       if (/^(?:screenshot|uiContext|recorder|base64|reasoning_content)$/i.test(key)) return;
       if (/token|password|passwd|secret|api[-_]?key|authorization|cookie|session/i.test(key)) return '[redacted]';
       return v;
     }, 2);
-    if (text !== '{}' && text !== '[]') return redactFull(text);
-  } catch { /* malformed or deeply nested payload */ }
+  } catch {
+    return; // Malformed or deeply nested payload.
+  }
+  // Outside the try: a text Rattle could not mask must fail the page, not vanish from it.
+  if (text !== '{}' && text !== '[]') return redactFull(text);
 }
 
-function action(raw: Fields, name: string): Action {
+const STATE = { Passed: 'passed', Failed: 'failed', Skipped: 'skipped', Unknown: 'unknown' };
+function readAction(raw: Fields, name: string, isSkipped = false): { action: Action; state: StepState } {
   const timing = object(raw.timing);
   const startedAt = epoch(raw.startedAt ?? timing.start);
   const endedAt = epoch(raw.endedAt ?? timing.end);
-  const durationMs = number(raw.durationMs ?? timing.cost ?? timing.duration) ??
-    (startedAt !== undefined && endedAt !== undefined ? endedAt - startedAt : undefined);
   const messages = [display(raw.errorMessage), display(object(raw.error).message ?? raw.error), display(object(raw.error).stack)];
   const error = [...new Set(messages.filter(Boolean))].join('\n') || undefined;
   const input = raw.param ?? raw.input ?? raw.prompt ?? raw.url;
   const { prompt, userInstruction, url, dataDemand, ...rest } = object(input);
   const instruction = display(prompt ?? userInstruction ?? url ?? dataDemand);
   const { thought, ...result } = object(raw.output);
-  const status = display(raw.status) ?? (error ? 'failed' : 'unknown');
+  const status = display(raw.status);
+  const { state, durationMs } = askOutcome({
+    status, hasError: error !== undefined, isSkipped, startedAt, endedAt, durationMs: number(raw.durationMs ?? timing.cost ?? timing.duration),
+  });
   const shots: Shot[] = [];
   for (const item of [object(raw.uiContext), ...rows(raw.recorder)]) {
     const ref = object(item.screenshot);
@@ -49,13 +57,13 @@ function action(raw: Fields, name: string): Action {
       shots.push({ file: ref.path.slice('./screenshots/'.length), ...(capturedAt === undefined ? {} : { capturedAt }) });
     }
   }
-  return {
+  return { state, action: {
     name, startedAt, endedAt, durationMs, error, files: [...new Set(shots.map(shot => shot.file))], shots,
-    status: ['success', 'finished'].includes(status) ? 'passed' : status,
+    status: state === 'AsWritten' ? status ?? STATE.Unknown : STATE[state],
     input: instruction ?? display(input),
     parameters: instruction ? display(rest) : undefined,
     thought: display(raw.thought ?? thought), output: display(thought == null ? raw.output : result),
-  };
+  } };
 }
 
 function readSteps(read: (file: unknown) => unknown) {
@@ -72,7 +80,7 @@ function readSteps(read: (file: unknown) => unknown) {
 function tasks(record: unknown) {
   return rows(object(record).executions).flatMap(exec => rows(exec.tasks).map(task => {
     const title = [display(exec.name), display(task.subType ?? task.type)].filter(Boolean).join(' · ');
-    return action(task, title || 'Acțiune');
+    return readAction(task, title || 'Acțiune').action;
   }));
 }
 
@@ -81,23 +89,25 @@ export function timeline(run: Run, read: (file: unknown) => unknown, records: Ma
   const stored = run.steps ?? [];
   const steps: Step[] = stored.map(step => ({ ...step, tasks: [] }));
   const linked = new Set<string>();
-  for (const [i, source] of raw.entries()) {
+  const details = raw.map(source => {
     const phase = source.phase && source.phase !== 'steps' ? display(source.phase) + ' ' : '';
-    const detail = action(source, phase + (display(source.node ?? source.name ?? source.action) || 'Pas'));
-    if (skippedDb(source)) detail.status = 'skipped';
-    const saved = raw.length === stored.length ? stored[i] :
-      stored.find(s => s.startedAt !== undefined && s.startedAt === detail.startedAt);
+    return readAction(source, phase + (display(source.node ?? source.name ?? source.action) || 'Pas'), skippedDb(source));
+  });
+  const seats = askSeats(details.map(({ action, state }) => ({ startedAt: action.startedAt, state })), stored);
+  for (const [i, source] of raw.entries()) {
+    const { place, isSaved, takesStatus } = seats[i];
     const actions: Action[] = [];
-    const step: Step = { ...detail, tasks: actions };
-    if (saved) {
+    const step: Step = { ...details[i].action, tasks: actions };
+    if (isSaved) {
+      const saved = stored[place];
       step.name = saved.name;
       step.error ??= saved.error;
       step.durationMs ??= saved.durationMs;
       step.startedAt ??= saved.startedAt;
       step.endedAt ??= saved.endedAt;
-      if (step.status === 'unknown' || (saved.status === 'skipped' && step.status === 'passed')) step.status = saved.status;
-      steps[stored.indexOf(saved)] = step;
-    } else steps.push(step);
+      if (takesStatus) step.status = saved.status;
+    }
+    steps[place] = step;
     for (const ref of rows(object(source.report).sources)) {
       if (typeof ref.dumpPath !== 'string') continue;
       const key = basename(ref.dumpPath);
@@ -106,13 +116,10 @@ export function timeline(run: Run, read: (file: unknown) => unknown, records: Ma
     }
   }
   // Old summaries may lack report sources. Keep unmatched tasks visible.
-  const unlinked = [...records].filter(([key]) => !linked.has(key)).flatMap(([, record]) => tasks(record))
-    .sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0));
-  for (const task of unlinked) {
-    const step = steps.find(s => s.tasks && s.startedAt !== undefined && task.startedAt !== undefined &&
-      task.startedAt >= s.startedAt && task.startedAt <= (s.endedAt ?? s.startedAt + (s.durationMs ?? 0)));
-    if (step) step.tasks!.push(task);
-    else steps.push(task);
+  const unlinked = [...records].filter(([key]) => !linked.has(key)).flatMap(([, record]) => tasks(record));
+  for (const { task, step } of askTaskPlaces(steps, unlinked)) {
+    if (step === undefined) steps.push(unlinked[task]);
+    else steps[step].tasks!.push(unlinked[task]);
   }
   return steps;
 }

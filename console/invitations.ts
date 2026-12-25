@@ -3,10 +3,11 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import type { CatalogEntry } from './catalog.ts';
-import type { ChildOutcome, runChild } from './runner.ts';
+import { UnsweptError, type ChildOutcome, type runChild } from './runner.ts';
 import type { Run } from './store.ts';
 import { localMedia } from './local-media.ts';
 import { askInvitations, type Invitation } from './rattle.ts';
+import { askInvitationEnd, askInvitationSteps } from './rattle-result.ts';
 
 export const LOCAL = 'portal-local';
 // The scenarios in the order of the page; rattle/rules/03-catalog/tp2_paths/src/invitations.rt says what each path is.
@@ -65,27 +66,26 @@ export function invitations(source?: Roots): CatalogEntry[] {
 const labels = ['O invitație și o singură trimitere din portal', 'Sesiunea inițială și identitatea contului',
   'Invitatul potrivit, rolul și chatul conectat', 'Firma vizibilă și redeschisă fără drepturi de administrare'];
 const exit = (mode?: string) => 'Ieșire din ' + (mode === 'cold' ? 'cub' : 'portal') + ' verificată în ambele taburi';
-function checkpoints(mode: string) {
-  if (mode === 'admin' || mode === 'reader') return { steps: ['dashboard', 'tenant', 'role', 'done'], names: ['Lista firmelor', 'Datele firmei suspendate',
-    mode === 'admin' ? 'Comenzi active pentru administrator' : 'Setări doar pentru citire', 'Suspendarea în jurnalul de audit'] };
-  if (mode === 'client') return { steps: ['login', 'validation', 'done'], names: ['Formularul firmei', 'Adresă invalidă refuzată', 'Portal dezactivat'] };
-  if (mode === 'refused') return { steps: ['denied', 'language', 'done'], names: ['Acces refuzat în engleză', 'Mesaj în română și alegerea altui cont', 'Înapoi la portal'] };
-  return { steps: ['mail', 'identity', 'chat', 'portal', 'done'], names: [...labels, exit(mode)] };
+// What the page calls the steps that askInvitationSteps names, in the same order.
+function stepNames(mode: string): string[] {
+  if (mode === 'admin' || mode === 'reader') return ['Lista firmelor', 'Datele firmei suspendate',
+    mode === 'admin' ? 'Comenzi active pentru administrator' : 'Setări doar pentru citire', 'Suspendarea în jurnalul de audit'];
+  if (mode === 'client') return ['Formularul firmei', 'Adresă invalidă refuzată', 'Portal dezactivat'];
+  if (mode === 'refused') return ['Acces refuzat în engleză', 'Mesaj în română și alegerea altui cont', 'Înapoi la portal'];
+  return [...labels, exit(mode)];
 }
 
 export function result(run: Run, outcome: ChildOutcome): Run {
   const mode = invitationOf(run.casePath)?.mode;
-  const proof = outcome.stderr.split(/\r?\n/).filter(line => line.startsWith('invitation:'));
-  if (!mode) throw new Error('Scenariu local necunoscut.');
-  const { names, steps } = checkpoints(mode);
-  const missed = steps.findIndex((key, index) => proof[index] !== 'invitation:' + mode + ':' + key);
-  const passed = missed === -1 && proof.length === steps.length && outcome.code === 0 && !outcome.stopped && outcome.clean;
+  const end = askInvitationEnd(run.casePath, outcome.stderr.split(/\r?\n/), outcome);
+  if (!mode || !end) throw new Error('Scenariu local necunoscut.');
+  const names = stepNames(mode);
   const endedAt = new Date().toISOString();
+  const error = end.flaw && { Stopped: outcome.stopped, LeftRunning: 'Proces local rămas activ',
+    Unproved: 'Probă neconfirmată: ' + (names[end.steps.indexOf(false)] ?? 'închiderea testului') }[end.flaw];
   return { ...run, endedAt, durationMs: Date.parse(endedAt) - Date.parse(run.startedAt ?? run.queuedAt),
-    status: passed ? 'passed' : outcome.stopped === 'aborted' ? 'interrupted' : outcome.code === 1 ? 'failed' : 'error',
-    steps: names.slice(0, missed < 0 ? names.length : missed + 1).map((name, i) => ({ name, status: i === missed ? 'failed' : 'passed' })),
-    ...(!passed && { error: outcome.stopped || (!outcome.clean ? 'Proces local rămas activ' : 'Probă neconfirmată: ' + (names[missed] ?? 'închiderea testului')) }),
-    ...(!outcome.clean && { blocked: true }) };
+    status: end.status, steps: end.steps.map((isPassed, i) => ({ name: names[i], status: isPassed ? 'passed' : 'failed' })),
+    ...(error && { error }), ...(end.isBlocked && { blocked: true }) };
 }
 
 export async function executeInvitation(run: Run, signal: AbortSignal, start: typeof runChild, dir: string, source = roots()): Promise<Run> {
@@ -94,15 +94,21 @@ export async function executeInvitation(run: Run, signal: AbortSignal, start: ty
   if (!scenario || !current?.hash || run.hash !== current.hash || run.target !== LOCAL || run.engine !== 'playwright' ||
       run.model !== undefined || run.verifyDb !== true) throw new Error('Scenariu local invalid sau schimbat. Reîncarcă lista.');
   const tmp = mkdtempSync('/tmp/msqa-invite-');
+  let outcome: ChildOutcome | undefined;
+  let isUnswept = false;
   try {
-    const outcome = await start([process.execPath, join(source.app, folder, scenario.standalone ? 'frontends.ts' : 'run.ts')], {
+    outcome = await start([process.execPath, join(source.app, folder, scenario.standalone ? 'frontends.ts' : 'run.ts')], {
       cwd: source.app, signal, timeoutMs: 120000,
       env: { HOME: homedir(), PATH: process.env.PATH ?? '/usr/bin', TMPDIR: tmp, TARGET_INFRA_ROOT: source.infra,
         TARGET_INVITATION_CASE: scenario.mode, TARGET_INVITATION_MEDIA_DIR: tmp },
     });
     if (invitations(source).find(entry => entry.path === run.casePath)?.hash !== run.hash) throw new Error('Sursele locale s-au schimbat.');
-    return localMedia(result(run, outcome), dir, tmp, checkpoints(scenario.mode).steps, outcome.clean);
+    return localMedia(result(run, outcome), dir, tmp, askInvitationSteps(run.casePath) ?? [], outcome.clean);
+  } catch (error) {
+    isUnswept = error instanceof UnsweptError;
+    throw error;
   } finally {
-    rmSync(tmp, { recursive: true, force: true });
+    // Keep TMPDIR whenever child processes may still be alive, matching runner.ts.
+    if (outcome?.clean !== false && !isUnswept) rmSync(tmp, { recursive: true, force: true });
   }
 }

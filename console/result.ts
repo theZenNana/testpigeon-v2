@@ -1,10 +1,12 @@
 // Midscene summary.json v3 on disk, read into the console's Run. Read-only: every file must sit under root
 // (MIDSCENE_RUN_DIR) and be reached without a symlink. No HTML, no raw output; text goes through redact.
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import * as Schema from 'effect/Schema';
 import { askPaths } from './rattle.ts';
-import type { Run, Status } from './store.ts';
+import { askRedact, askRedactFull, askShortPaths } from './rattle-redact.ts';
+import { askFailureSource, askFile, askRunEnd, askRunEvidence, askStepStatuses, askSummaryNames, rethrowRattle, type StepFacts } from './rattle-result.ts';
+import type { Run } from './store.ts';
 
 const Step = Schema.Struct({
   phase: Schema.String,
@@ -59,23 +61,23 @@ const Summary = Schema.Struct({
 
 /** A path a Midscene summary may name, in any folder of cases/. */
 export const isCasePath = (path: string) => askPaths([path])[0].relative;
-const RUN_ID = /^[\w-]+$/;
-// Retry reasons that are plain test outcomes; any other one is a diagnostic worth showing.
-const OUTCOMES = ['passed', 'attempt-failed', 'budget-exhausted'];
 
+const FILE_FLAW = { Outside: 'outside root', Missing: 'missing', Symlink: 'symlink', NotFile: 'not a file' };
 // The real path of a regular file under root, reached without any symlink; throws the reason otherwise.
 function safeFile(root: string, file: string): string {
   const rel = relative(resolve(root), resolve(file));
-  if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new Error('outside root');
-  const real = join(realpathSync(root), rel);
   let stat;
+  let real: string | undefined;
   try {
     stat = lstatSync(file);
+    real = realpathSync(file);
   } catch {
-    throw new Error('missing');
+    // Without a stat the file is missing; without a real path it is a broken link.
   }
-  if (stat.isSymbolicLink() || realpathSync(file) !== real) throw new Error('symlink');
-  if (!stat.isFile()) throw new Error('not a file');
+  const flaw = askFile({
+    relative: rel, is_there: !!stat, is_link: !!stat?.isSymbolicLink(), is_real: real !== undefined && real === join(realpathSync(root), rel), is_file: !!stat?.isFile(),
+  });
+  if (flaw || real === undefined) throw new Error(FILE_FLAW[flaw ?? 'Missing']);
   return real;
 }
 
@@ -87,16 +89,20 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 const field = (value: unknown, ...keys: string[]): unknown =>
   keys.reduce<unknown>((at, key) => (at && typeof at === 'object' ? (at as Record<string, unknown>)[key] : undefined), value);
 
-// With MSQA_VERIFY_DB=false these nodes succeed with data.skipped true; shown as skipped. Runs from before the flag
-// only have a summary starting with SKIPPED DB, read as skipped only when data.skipped is absent.
-const DB_NODES = new Set(['app.dbRowExists', 'app.dbRowAbsent', 'app.dbFieldEmpty', 'app.flowStep']);
-export const skippedDb = (step: { node?: unknown; status?: unknown; output?: unknown }): boolean => {
-  if (step.status !== 'success' || !DB_NODES.has(step.node as string)) return false;
-  const flag = field(step.output, 'data', 'skipped');
-  if (flag !== undefined) return flag === true;
-  const summary = field(step.output, 'summary');
-  return typeof summary === 'string' && summary.startsWith('SKIPPED DB');
+/** Only how a summary starts matters, and one a model wrote may be long. */
+const SUMMARY_START = 1024;
+type RawStep = { node?: unknown; status?: unknown; output?: unknown };
+/** A node or a status that is no text is the empty one, which no rule knows. */
+const stepFacts = ({ node, status, output }: RawStep): StepFacts => {
+  const flag = field(output, 'data', 'skipped');
+  const summary = field(output, 'summary');
+  return {
+    node: typeof node === 'string' ? node : '', status: typeof status === 'string' ? status : '',
+    flag: flag === undefined ? 'Absent' : flag === true ? 'Yes' : 'Other', summary: typeof summary === 'string' ? summary.slice(0, SUMMARY_START) : undefined,
+  };
 };
+/** A database check that MSQA_VERIFY_DB=false turned off: it succeeded without checking anything. */
+export const skippedDb = (step: RawStep): boolean => askStepStatuses([stepFacts(step)])[0] === 'Skipped';
 
 const defined = <T extends object>(value: T): T =>
   Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as T;
@@ -117,9 +123,9 @@ export function readResult(summaryPath: string, root: string): Run {
   try {
     summary = readJson(root, summaryPath, Summary);
   } catch (error) {
+    rethrowRattle(error);
     throw new Error(`summary.json ${message(error)}`);
   }
-  if (!RUN_ID.test(summary.runId)) throw new Error(`bad run id ${redact(summary.runId)}`);
   const base = resolve(dirname(summaryPath), summary.factsRoot ?? '.');
   const warnings: string[] = [];
   const optional = <S extends Schema.ConstraintDecoder<unknown>>(what: string, file: string | undefined, schema: S): S['Type'] | undefined => {
@@ -127,6 +133,7 @@ export function readResult(summaryPath: string, root: string): Run {
     try {
       return readJson(root, resolve(base, file), schema);
     } catch (error) {
+      rethrowRattle(error);
       warnings.push(`${what} ${message(error)}`);
     }
   };
@@ -135,9 +142,11 @@ export function readResult(summaryPath: string, root: string): Run {
   const documents = summary.projects.flatMap((project) => project.documents);
   const collectionErrors = summary.projects.flatMap((project) => project.collectionErrors ?? []);
   const paths = [...new Set([...cases, ...documents, ...collectionErrors].map((item) => item.sourcePath))];
-  for (const path of paths) if (!isCasePath(path)) throw new Error(`bad case path ${redact(path)}`);
+  const flaw = askSummaryNames(summary.runId, paths);
+  if (flaw?.tag === 'BadRunId') throw new Error(`bad run id ${redact(summary.runId)}`);
+  if (flaw?.tag === 'BadPath') throw new Error(`bad case path ${redact(paths[flaw.at])}`);
+  if (flaw) throw new Error('summary.json names no case file');
   const casePath = paths[0];
-  if (casePath === undefined) throw new Error('summary.json names no case file');
   if (paths.length > 1) warnings.push(`also ran ${paths.slice(1).join(', ')}`);
 
   // Steps of the last attempt per case, between the file's beforeAll and afterAll.
@@ -151,51 +160,53 @@ export function readResult(summaryPath: string, root: string): Run {
     }),
     ...lifecycle('afterAll'),
   ];
-  const steps = raw.map(([prefix, step]) => defined({
+  const shown = askStepStatuses(raw.map(([, step]) => stepFacts(step)));
+  const steps = raw.map(([prefix, step], i) => defined({
     name: redact(`${prefix}${step.phase === 'steps' ? '' : `${step.phase} `}${step.node}`),
-    status: skippedDb(step) ? 'skipped' : step.status === 'success' ? 'passed' : step.status,
+    status: { Skipped: 'skipped', Passed: 'passed', AsWritten: step.status }[shown[i]],
     durationMs: step.durationMs,
     startedAt: epoch(step.startedAt),
     endedAt: epoch(step.endedAt),
     error: step.error?.message === undefined ? undefined : redact(step.error.message),
   }));
 
-  const reasons = cases.map((item) => item.attempts.at(-1)?.retryDecision?.reason);
-  cases.forEach((item, i) => {
-    const reason = reasons[i];
-    if (reason !== undefined && !OUTCOMES.includes(reason)) warnings.push(`${item.name}: ${reason}`);
+  const ends = cases.map((item) => {
+    const last = item.attempts.at(-1);
+    return { status: last?.status, reason: last?.retryDecision?.reason };
   });
-  const status: Status = summary.status === 'success'
-    ? 'passed'
-    : reasons.includes('interrupted')
-      ? 'interrupted'
-      : reasons.some((reason) => reason === 'infrastructure-error' || reason === 'fatal-error') ||
-          !cases.some((item) => item.attempts.at(-1)?.status === 'failed')
-        ? 'error'
-        : 'failed';
+  const { status, diagnostics } = askRunEnd(summary.status === 'success', ends);
+  cases.forEach((item, i) => {
+    if (diagnostics[i]) warnings.push(`${item.name}: ${ends[i].reason}`);
+  });
 
   const models = [...new Set(summary.metrics?.models?.map((entry) => entry.modelName))];
   if (models.length > 1) warnings.push(`models ${models.join(', ')}`);
-  const commit = raw
-    .map(([, step]) => field(step.output, 'data', 'commit'))
-    .find((value): value is string => typeof value === 'string' && /^[0-9a-f]{7,40}$/.test(value));
-  const target = raw
+  const commits = raw.map(([, step]) => field(step.output, 'data', 'commit')).filter((value) => typeof value === 'string');
+  const urls = raw
     .map(([, step]) => field(step.input, 'url'))
-    .flatMap((value) => (typeof value === 'string' && URL.canParse(value) ? [new URL(value)] : []))
-    .find((url) => url.protocol === 'https:' || url.protocol === 'http:')?.origin;
+    .flatMap((value) => (typeof value === 'string' && URL.canParse(value) ? [new URL(value)] : []));
+  const found = askRunEvidence(commits, urls.map((url) => url.protocol));
+  const commit = found.commit === undefined ? undefined : commits[found.commit];
+  const target = found.target === undefined ? undefined : urls[found.target].origin;
 
   let report: string | undefined;
   try {
     if (summary.report === undefined) throw new Error('missing');
     report = safeFile(root, resolve(dirname(summaryPath), summary.report));
   } catch (error) {
+    rethrowRattle(error);
     warnings.push(`report ${message(error)}`);
   }
 
-  const failure = steps.find((step) => step.error)?.error ??
-    collectionErrors.map((entry) => entry.error.message).find(Boolean) ??
-    summary.projects.map((project) => project.lifecycle?.setupError?.message).find(Boolean) ??
-    cases.map((item) => ('notRunReason' in item ? item.notRunReason : undefined)).find((reason): reason is string => typeof reason === 'string' && reason !== '');
+  // The first message of each kind; the rule says which kind stands for the run.
+  const errors = {
+    Step: steps.find((step) => step.error)?.error,
+    Collection: collectionErrors.map((entry) => entry.error.message).find(Boolean),
+    Setup: summary.projects.map((project) => project.lifecycle?.setupError?.message).find(Boolean),
+    NotRun: cases.map((item) => ('notRunReason' in item ? item.notRunReason : undefined)).find((reason): reason is string => typeof reason === 'string' && reason !== ''),
+  };
+  const source = askFailureSource({ step: !!errors.Step, collection: !!errors.Collection, setup: !!errors.Setup, reason: !!errors.NotRun });
+  const failure = source ? errors[source] : undefined;
   const startedAt = iso(summary.startedAt);
   return defined<Run>({
     id: summary.runId,
@@ -229,43 +240,18 @@ export function scanResults(root: string): Run[] {
     .flatMap((name) => {
       try {
         return [readResult(join(dir, name, 'summary.json'), root)];
-      } catch {
+      } catch (error) {
+        rethrowRattle(error);
         return [];
       }
     });
 }
 
-const LIMIT = 2000;
-const SECRETS: [RegExp, string][] = [
-  // Playwright's browser log echoes every launch arg (proxy, profile dir); the FATAL lines after it stay.
-  [/^(<launching>) .*$/gm, '$1 [redacted]'],
-  [/\b(authorization|cookie|set-cookie)(\s*[=:]\s*)[^\n]+/gi, '$1$2[redacted]'],
-  [/\b(Bearer)\s+[\w.~+/=-]+/gi, '$1 [redacted]'],
-  [/\b([a-z][\w+.-]*:\/\/)[^\s/:@]+:[^\s/@]+@/gi, '$1[redacted]@'],
-  [/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[redacted]'],
-  [/\b(?:sk|pk|rk|ghp|gho|ghs|github_pat|xox[abpr])[-_][\w-]{10,}/g, '[redacted]'],
-  [/(?<![a-z\d])((?:access_|refresh_|id_)?token|api[-_]?key|secret|password|passwd|session)(["']?\s*[=:]\s*["']?)[^\s&#"',;]+/gi, '$1$2[redacted]'],
-];
-
-// Text safe to show and store: no ANSI or control/bidi chars, known secret shapes masked, at most LIMIT chars.
-export function redact(text: string): string {
-  const out = redactFull(text);
-  return out.length > LIMIT ? `${out.slice(0, LIMIT)}…` : out;
-}
+// Text safe to show and store: no ANSI or control/bidi chars, known secret shapes masked, cut when long.
+export const redact = askRedact;
 
 // Also used when rendering diagnostics stored before home paths were removed.
-export const shortPaths = (text: string) => text.replace(
-  /(?<![\w./-])(?:file:\/\/)?\/home\/[^/\s"'():,]+(\/[^\s"'():,]*)?/g,
-  (_, path = '') => basename(path) || '~',
-);
+export const shortPaths = askShortPaths;
 
 // Errors on the run detail page retain their full text, with the same secret masking.
-export function redactFull(text: string): string {
-  let out = text
-    // oxlint-disable-next-line no-control-regex -- Strip terminal escape sequences from diagnostics.
-    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
-    // oxlint-disable-next-line no-control-regex -- Remove control bytes while keeping tabs and newlines.
-    .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f​-‏‪-‮⁦-⁩]/g, '');
-  for (const [pattern, replacement] of SECRETS) out = out.replace(pattern, replacement);
-  return shortPaths(out);
-}
+export const redactFull = askRedactFull;

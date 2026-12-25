@@ -5,6 +5,9 @@ import { isInvitation, LOCAL } from './invitations.ts';
 import { site } from './site.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
+import type { BrowserVerb, DbNode, Title, Verb } from '../rattle/rules/10-record/record_wire/ts/codec.ts';
+import { askDbSummary, askErrorSummary, askFirstFailed, askHealth } from './rattle-result.ts';
+import { askAutoOff, askCaseModel, askRerun, askReviewable, askReviewList, askSetupFailed, askStepTitle, askTitleCut, type StepInput } from './rattle-views.ts';
 import { shortPaths } from './result.ts';
 import { isEval, isSlow, latestReviews, pageKind, primeReviews, primeSlow, primeZones, requiredAnswers, reviewState, snapshotHistory, zoneMatches, type Review, type Run, type Status, type RunMedia, type Store, type ActiveBatch } from './store.ts';
 import { REVIEW_MODELS, modelLabel, hasImages, executionModel, eligibleModels, primeModels, TRIAGE } from './models.ts';
@@ -88,6 +91,7 @@ const STEP = new Map([
 ]);
 const isStatus = (status: string): status is Status => Object.hasOwn(STATUS, status);
 const isFailed = (step: { status: string }) => step.status === 'failed' || step.status === 'error';
+const firstFailed = (steps: readonly { status: string }[] = []) => askFirstFailed(steps.map(step => step.status));
 const isActive = (run: Run) => run.status === 'queued' || run.status === 'running';
 // Target filter value for runs left on Auto (target ''), which no target name starts with.
 const AUTO = '@auto';
@@ -157,9 +161,10 @@ const shared = (view: View) => view.targets.length === 1 && view.targets[0] === 
 
 // A playwright-aware case launches its next stage's model; the others keep their saved or global model.
 const caseModel = (view: View, path: string) => {
-  if (isInvitation(path)) return 'auto';
   const entry = view.cases.find(c => c.path === path);
-  return entry?.playwright === undefined ? executionModel(path, view.models, view.defaultModel, view.caseModels?.get(path)) : stagedModel(view, entry);
+  const source = askCaseModel(path, entry?.playwright);
+  if (source === 'Auto') return 'auto';
+  return source === 'Stage' && entry ? stagedModel(view, entry) : executionModel(path, view.models, view.defaultModel, view.caseModels?.get(path));
 };
 // Asks for all of a page's cases and reviews in one call; the rows below then answer from memory.
 const primeCases = (view: View, paths: readonly string[]) =>
@@ -234,14 +239,18 @@ const triageButton = (path: string, restore: boolean) =>
   html`<button type="submit" class="small" form="triage" name="casePath" value="${path}">${restore ? 'Restaurează' : 'Inutil'}</button>`;
 
 const rerunActions = (view: View, run: Run, detail = false) => {
-  // A Playwright run has no model to rerun with: E2E starts again from its scenario.
-  if (!launches(view) || isActive(run) || run.engine === 'playwright') return '';
+  if (!launches(view)) return '';
+  const model = caseModel(view, run.casePath);
+  const offer = askRerun({
+    status: run.status, isPlaywright: run.engine === 'playwright', model, models: view.models,
+    hasValidCase: view.cases.some(c => c.path === run.casePath && !c.error), target: run.target, targets: view.targets, testTarget: TEST_URL,
+  });
+  if (offer.tag === 'Nothing') return '';
   const dialog = html`<button type="button" class="small" title="Deschide opțiunile reluării" aria-label="Reia cu opțiuni" aria-haspopup="dialog" ${detail
     ? html`data-open="rerun-${run.id.replace(/[^\w-]/g, '_')}"`
     : html`data-rerun="${runHref(run.id)}/rerun"`}>Reia…</button>`;
-  const model = caseModel(view, run.casePath);
-  if (!model || !view.models.includes(model) || !view.cases.some(c => c.path === run.casePath && !c.error)) return dialog;
-  const target = shared(view) ? TEST_URL : run.target && view.targets.includes(run.target) ? run.target : '';
+  if (offer.tag === 'Dialog') return dialog;
+  const target = { Test: TEST_URL, Same: run.target ?? '', Auto: '' }[offer.value];
   return html`<form method="post" action="${runHref(run.id)}/rerun" class="direct">
     ${formKeys(view)}${hidden('casePath', run.casePath)}${hidden('parentId', run.id)}
     ${hidden('model', model)}${hidden('target', target)}
@@ -250,9 +259,10 @@ const rerunActions = (view: View, run: Run, detail = false) => {
 };
 
 const failure = (run: Run) => {
-  const step = run.steps?.find(isFailed);
+  const at = firstFailed(run.steps);
+  const step = at === undefined ? undefined : run.steps?.[at];
   const error = shortPaths((step ? step.error : run.error) ?? '');
-  if (step) return html`<span class="clip" title="${error || step.name}"><span class="strong">${DB_NODES.get(nodeOf(step)) ?? step.name}</span>${error && html` · ${error}`}</span>`;
+  if (step) return html`<span class="clip" title="${error || step.name}"><span class="strong">${nodeTitle(step)}</span>${error && html` · ${error}`}</span>`;
   return error ? html`<span class="clip" title="${error}">${error}</span>` : html`<span class="muted">–</span>`;
 };
 
@@ -273,7 +283,7 @@ const REVIEW_NOTE = 'Validată de AI înseamnă că modelele confirmă verdictul
 const REVIEW_RESULT: Record<Review['status'], string> = {
   queued: 'În coadă', running: 'Rulează', confirmed: 'Confirmă verdictul', disputed: 'Contestă verdictul', unclear: 'Neclar', error: 'Eroare',
 };
-const reviewable = (run: Run) => !isEval(run.casePath) && !isActive(run);
+const reviewable = (run: Run) => askReviewable(run.casePath, run.status);
 const reviewBadge = (reviews: Review[], required?: readonly string[]) => {
   const state = reviewState(reviews, required);
   const models = new Set(reviews.map((review) => review.model)).size;
@@ -287,8 +297,9 @@ const REVIEW_SHORT: Record<Review['status'] | 'missing', string> = {
 };
 const reviewModels = (run: Run, reviews: Review[], required: readonly string[] = []) => {
   const latest = latestReviews(reviews);
-  const rows = [...[...latest.values()].map(r => [r.model, r.status] as const), ...required.filter(m => !latest.has(m)).map(m => [m, 'missing'] as const)];
-  return rows.length > 0 && html`<span class="review-models">${rows.map(([model, status]) =>
+  const { missing, isShown } = askReviewList([...latest.keys()], required);
+  const rows = [...[...latest.values()].map(r => [r.model, r.status] as const), ...missing.map(m => [m, 'missing'] as const)];
+  return isShown && html`<span class="review-models">${rows.map(([model, status]) =>
     html`<span class="m-${status}"><a href="${runHref(run.id)}#review-live">${modelLabel(model)}</a> · ${REVIEW_SHORT[status]}</span>`)}</span>`;
 };
 // The list's one form, which the rows' boxes join with form=, or a run page's own; never inside another form.
@@ -399,7 +410,7 @@ const runRow = (view: View, run: Run, pick: boolean, now: number) => {
   ${pick && html`<td class="check">${reviewable(run) && html`<label class="pick"><input type="checkbox" form="review-batch" name="runId" value="${run.id}" data-review><span class="sr-only">Verificare AI pentru ${run.title}</span></label>`}</td>`}
   <td data-label="Stare">${badge(run.status)}${slowBadge(run, now)}${run.blocked && html` <span class="tag">blocată</span>`}${reviewable(run) && html`<span class="review-live" id="review-${run.id.replace(/[^\w-]/g, '_')}" data-live="${digest([reviews, run.requiredReviewModels])}">${reviewBadge(reviews, required)}${reviewModels(run, reviews, required)}</span>`}</td>
   <td data-label="Caz"><a class="strong" href="${runHref(run.id)}">${run.title}</a><code class="path">${run.casePath}</code>${tagsOf(view, run)}
-  ${(run.error || run.steps?.some(isFailed)) && html`<div class="inline-error">${failure(run)}</div>`}</td>
+  ${(run.error || firstFailed(run.steps) !== undefined) && html`<div class="inline-error">${failure(run)}</div>`}</td>
   <td data-label="Media">${mediaPills(runHref(run.id), view.media?.get(run.id))}</td>
   <td data-label="Model / Țintă">${run.recording ? html`<span class="model-value">${glyph('video')}Creare live</span>` : engineValue(run, run.model ?? '')}${modeTag(run)}${stageTag(run)}${run.actualModel && run.actualModel !== run.model && html`<span class="used">folosit: ${modelLabel(run.actualModel)}</span>`}<div class="used">${targetCell(run.target)}</div>${dbMode(run) && html`<div class="used">${dbMode(run)}</div>`}</td>
   <td data-label="Pornită / Durată">${time(run.startedAt ?? run.queuedAt)}<div class="used">${runDuration(run)}</div></td>
@@ -584,14 +595,14 @@ const videoPanel = (run: Run, films: NonNullable<View['videos']>, poster?: strin
 
 // What a step was asked to do, read only from its already sanitized input and its name; the verdict stays in
 // step.status. Workflow steps carry pretty JSON such as {"index": 0, "raw": {"search": "Zorbix"}}.
-const ACTIONS: [key: string, say: (text: string) => string][] = [
-  ['open', (text) => `Deschide ${text}`], ['goto', (text) => `Deschide ${text}`], ['search', (text) => `Caută „${text}”`],
-  // see-chat before see: a plain-text step is matched by name.
-  ['see-chat', (text) => `Verifică în chat: ${text}`], ['see', (text) => `Verifică ecranul: ${text}`],
-  ['say', (text) => `Scrie în chat: „${text}”`], ['thread', (text) => `Scrie în chat: „${text}”`],
-  ['click', (text) => `Apasă „${text}”`], ['tap', (text) => `Apasă „${text}”`],
-  ['type', (text) => `Completează „${text}”`], ['fill', (text) => `Completează „${text}”`], ['assert', (text) => `Verifică: ${text}`],
-];
+// rattle/rules/10-record says which parts a title is made of; here are the words around them, and the field each verb reads.
+const ACTIONS: Record<Verb, [key: string, say: (text: string) => string]> = {
+  Open: ['open', (text) => `Deschide ${text}`], Goto: ['goto', (text) => `Deschide ${text}`], Search: ['search', (text) => `Caută „${text}”`],
+  SeeChat: ['see-chat', (text) => `Verifică în chat: ${text}`], See: ['see', (text) => `Verifică ecranul: ${text}`],
+  Say: ['say', (text) => `Scrie în chat: „${text}”`], Thread: ['thread', (text) => `Scrie în chat: „${text}”`],
+  Click: ['click', (text) => `Apasă „${text}”`], Tap: ['tap', (text) => `Apasă „${text}”`],
+  Type: ['type', (text) => `Completează „${text}”`], Fill: ['fill', (text) => `Completează „${text}”`], Assert: ['assert', (text) => `Verifică: ${text}`],
+};
 const words = (value: unknown): string =>
   typeof value === 'string' ? value.trim()
   : typeof value === 'number' || typeof value === 'boolean' ? String(value)
@@ -601,65 +612,68 @@ const words = (value: unknown): string =>
     return text && (key === 'cube' ? text : `${key}: ${text}`);
   }).filter(Boolean).join(' · ')
   : '';
-const TITLE_MAX = 80;
 // app.browser by action: the target's name, never the value typed or expected (fill, value).
-const BROWSER = new Map<string, (input: Record<string, unknown>) => string>([
-  ['open', ({ cube }) => `Deschide ${words(cube)}`], ['text', ({ text }) => `Verifică textul „${words(text)}”`],
-  ['click', ({ name }) => `Apasă „${words(name)}”`], ['fill', ({ name }) => `Completează „${words(name)}”`],
-  ['press', ({ name, key }) => `Apasă ${words(key)} în „${words(name)}”`], ['value', ({ name }) => `Verifică valoarea din „${words(name)}”`],
-  ['visible', ({ name }) => `Verifică că apare „${words(name)}”`], ['hidden', ({ name }) => `Verifică că lipsește „${words(name)}”`],
-  ['noText', ({ text }) => `Verifică că nu se vede „${words(text)}”`], ['openRow', ({ cell }) => `Deschide rândul „${words(cell)}”`], ['scroll', ({ name }) => `Derulează la „${words(name)}”`],
-]);
-// The database checks a run without verifyDb skips: these nodes, and an e2e flow step whose raw is only {check: …}.
-const DB_NODES = new Map([['app.dbRowExists', 'Verifică în DB că există'], ['app.dbRowAbsent', 'Verifică în DB că lipsește'], ['app.dbFieldEmpty', 'Verifică în DB câmpul gol']]);
+const BROWSER: Record<BrowserVerb, (input: Record<string, unknown>) => string> = {
+  Open: ({ cube }) => `Deschide ${words(cube)}`, Text: ({ text }) => `Verifică textul „${words(text)}”`,
+  Click: ({ name }) => `Apasă „${words(name)}”`, Fill: ({ name }) => `Completează „${words(name)}”`,
+  Press: ({ name, key }) => `Apasă ${words(key)} în „${words(name)}”`, Value: ({ name }) => `Verifică valoarea din „${words(name)}”`,
+  Visible: ({ name }) => `Verifică că apare „${words(name)}”`, Hidden: ({ name }) => `Verifică că lipsește „${words(name)}”`,
+  NoText: ({ text }) => `Verifică că nu se vede „${words(text)}”`, OpenRow: ({ cell }) => `Deschide rândul „${words(cell)}”`, Scroll: ({ name }) => `Derulează la „${words(name)}”`,
+};
+const DB_CHECK: Record<DbNode, string> = { Exists: 'Verifică în DB că există', Absent: 'Verifică în DB că lipsește', Empty: 'Verifică în DB câmpul gol' };
 // A stored name may start with the case or the phase: "beforeAll app.pairLogin".
 const nodeOf = (step: { name: string }) => step.name.split(' ').at(-1) ?? '';
+const askTitle = (step: { name: string }, input: StepInput) => askStepTitle(nodeOf(step), step.name.toLowerCase(), input);
+const recordOf = (value: unknown) => (value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined);
+const keysOf = (record: Record<string, unknown>) =>
+  Object.entries(record).map(([name, value]) => ({ name, hasWords: !!words(value), isText: typeof value === 'string' && !!value.trim() }));
+/** What a step is called without its input. */
+const nodeTitle = (step: { name: string }) => {
+  const { title } = askTitle(step, 'Nothing');
+  return title.tag === 'Node' ? DB_CHECK[title.value] : step.name;
+};
+function sentence(title: Title, step: Action, input: string, own: Record<string, unknown>, raw: Record<string, unknown>): string {
+  switch (title.tag) {
+    case 'Name': return step.name;
+    case 'Node': return DB_CHECK[title.value];
+    case 'Row': return `${DB_CHECK[title.value]}: ${[own.cube, own.field, own.match].map(words).filter(Boolean).join(' · ')}`;
+    case 'Check': return `Verifică în DB: ${words(raw.check)}`;
+    case 'Browser': return BROWSER[title.value](own);
+    case 'Words': return ACTIONS[title.value][1](input);
+    case 'Text': return words(Object.values(title.value.in_raw ? raw : own)[Number(title.value.at)]);
+    case 'Act': {
+      const [key, say] = ACTIONS[title.value.verb];
+      return say(words((title.value.in_raw ? raw : own)[key]));
+    }
+  }
+}
 // title fits the one-line bar; text is the whole sentence when the title had to be cut, else ''; db marks a database check.
 function describe(step: Action) {
   const input = step.input?.trim() ?? '';
-  const node = DB_NODES.get(nodeOf(step));
-  let db = !!node;
   let data: unknown;
   try { data = JSON.parse(input); } catch { /* plain text, or JSON cut short by the redaction */ }
-  let full = node ?? step.name;
-  if (data && typeof data === 'object' && !Array.isArray(data)) {
-    const said = data as Record<string, unknown>;
-    const { raw, cube, field, match, action } = said;
-    const fields = [raw, data]
-      .filter((field): field is Record<string, unknown> => !!field && typeof field === 'object' && !Array.isArray(field));
-    // A raw that also does something else is a UI step that checks too, not a step the DB switch skips whole.
-    const check = nodeOf(step) === 'app.flowStep' && fields.length > 1 && Object.keys(fields[0]).join() === 'check' ? fields[0].check : undefined;
-    db ||= check !== undefined;
-    const browser = nodeOf(step) === 'app.browser' && typeof action === 'string' ? BROWSER.get(action) : undefined;
-    const known = node ? `${node}: ${[cube, field, match].map(words).filter(Boolean).join(' · ')}`
-      : check !== undefined ? `Verifică în DB: ${words(check)}`
-      : browser ? browser(said)
-      : fields.flatMap((field) => ACTIONS.map(([key, say]) => words(field[key]) && say(words(field[key])))).find(Boolean);
-    const first = fields.flatMap((field) => Object.values(field)).find((value) => typeof value === 'string' && value.trim());
-    full = known || words(first) || step.name;
-  } else if (input) {
-    const name = step.name.toLowerCase();
-    full = ACTIONS.find(([key]) => name.includes(key))?.[1](input) ?? full;
-  }
-  full = full.replace(/\s+/g, ' ');
+  const own = recordOf(data);
+  const raw = recordOf(own?.raw);
+  const said = askTitle(step, own ? { raw: raw && keysOf(raw), own: keysOf(own), action: typeof own.action === 'string' ? own.action : undefined } : input ? 'Words' : 'Nothing');
+  const full = sentence(said.title, step, input, own ?? {}, raw ?? {}).replace(/\s+/g, ' ');
   const chars = [...full];
-  const title = chars.length > TITLE_MAX ? chars.slice(0, TITLE_MAX - 1).join('').trimEnd() + '…' : full;
-  return { title, text: title === full ? '' : full, db };
+  const cut = askTitleCut(chars.length);
+  return cut === undefined ? { title: full, text: '', db: said.is_db } : { title: chars.slice(0, cut).join('').trimEnd() + '…', text: full, db: said.is_db };
 }
-// Only verifyDb=false skips a check on purpose; a skip after an earlier failure stays a plain Sărit.
-const dbSkipped = (run: Run, step: Action, db: boolean) => db && step.status === 'skipped' && run.verifyDb === false;
-const DB_SKIPPED = 'Verificare DB nerulată: rularea a pornit fără verificări DB.';
-const NO_DB_STEP = 'Pornite · niciun pas DB în rulare';
-// What the run did with the database, from its own steps: never a check it did not make.
-const dbSummary = (run: Run, steps: Step[]) => {
-  const db = steps.filter(step => describe(step).db);
-  const skipped = db.filter(step => dbSkipped(run, step, true)).length;
-  if (run.verifyDb === false) return skipped ? `Oprite · ${count(skipped, 'pas DB sărit', 'pași DB săriți')}` : 'Oprite';
-  return db.length ? `Pornite · ${count(db.length, 'pas DB', 'pași DB')}` : isActive(run) ? 'Pornite' : NO_DB_STEP;
-};
 type Said = ReturnType<typeof describe>;
+const DB_SKIPPED = 'Verificare DB nerulată: rularea a pornit fără verificări DB.';
+// What the run did with the database, from its own steps: never a check it did not make. skipped: for each step, whether it is
+// a check the run was started without.
+const dbSummary = (run: Run, steps: Step[], said: Said[]) => {
+  const { mode, steps: n, states } = askDbSummary(run, steps.map(({ name, status }, i) => ({ name, status, isCheck: said[i].db })));
+  const text = {
+    Off: 'Oprite', OffSkipped: `Oprite · ${count(n, 'pas DB sărit', 'pași DB săriți')}`,
+    On: `Pornite · ${count(n, 'pas DB', 'pași DB')}`, OnSoFar: 'Pornite', OnWithoutSteps: 'Pornite · niciun pas DB în rulare',
+  }[mode];
+  return { text, hasNoStep: mode === 'OnWithoutSteps', skipped: states.map(state => state === 'Skipped') };
+};
 const SETUP_FAILED = 'Pregătirea a eșuat înainte de pașii scenariului.';
-const setupFailed = (step?: Step) => !!step && isFailed(step) && step.name.includes('app.flowOpen');
+const setupFailed = (step?: Step) => askSetupFailed(step);
 // Where an e2e preparation stopped; a scenario other than the run's own case (catalog/t864-… or T864) is a dependency.
 const flowNote = (run: Run, { scenario, operation }: FlowEvidence = {}) => {
   const own = run.casePath.replace(/^cases\/e2e\/|\.ya?ml$/g, '').toLowerCase();
@@ -738,12 +752,11 @@ const stepData = (action: Action) => html`
   </details>`}
   ${action.error && html`<pre class="step-error">${shortPaths(action.error)}</pre>`}`;
 // A capture already shown at an earlier step becomes a link that opens the carousel on it, not another thumbnail.
-const stepBody = (step: Step, index: number, run: Run, shots: Shots, uses: number[][]) => {
-  const { title, text, db } = describe(step);
+const stepBody = (step: Step, index: number, run: Run, shots: Shots, uses: number[][], { title, text }: Said, isDbSkipped: boolean) => {
   const frames = uses.flatMap((list, i) => (list.includes(index) ? [i] : []));
   return html`<div class="step-body">
   ${setupFailed(step) && html`<p class="strong">${SETUP_FAILED}</p>`}
-  ${dbSkipped(run, step, db) && html`<p class="muted">${DB_SKIPPED}</p>`}
+  ${isDbSkipped && html`<p class="muted">${DB_SKIPPED}</p>`}
   ${stepData(step)}
   ${step.tasks?.length ? html`<details class="tasks"${isFailed(step) && html` open`}>
     <summary>Acțiuni Midscene (${step.tasks.length})</summary>
@@ -755,18 +768,20 @@ const stepBody = (step: Step, index: number, run: Run, shots: Shots, uses: numbe
 </div>`;
 };
 
+/** How much of a line stays when the rule says to cut it. */
+const LINE = 180;
+// The first line, and the next one worth a place beside it; the whole text is folded when they are not all of it.
 const errorSummary = (stepError?: string, runError?: string) => {
-  const step = shortPaths(stepError ?? '').trim();
-  const run = shortPaths(runError ?? '').trim();
-  const text = step.startsWith(run.replace(/…$/, '')) ? step : [step, run].filter(Boolean).join('\n\n');
+  const step = shortPaths(stepError ?? '');
+  const run = shortPaths(runError ?? '');
+  const { whole, isFirstCut, next, hasMore } = askErrorSummary(step, run);
+  const text = { Nothing: '', Step: step.trim(), Run: run.trim(), Both: `${step.trim()}\n\n${run.trim()}` }[whole];
   if (!text) return '';
-  const [first, ...rest] = text.split('\n');
-  const next = rest.find((line) => line.trim() && !/^\s+at |^\s*\^\s*$/.test(line))?.trim();
-  // A got/expected error puts the values on the next line that is not a stack frame.
-  const brief = [first, ...(next && /\b(?:got|expected)\b/i.test(`${first} ${next}`) ? [next] : [])]
-    .map((line) => (line.length > 180 ? line.slice(0, 180) + '…' : line));
+  const lines = text.split('\n');
+  const shown = (line: string, isCut: boolean) => (isCut ? line.slice(0, LINE) + '…' : line);
+  const brief = [shown(lines[0], isFirstCut), ...(next ? [shown(lines[next.at].trim(), next.isCut)] : [])];
   return html`${brief.map((line) => html`<p>${line}</p>`)}
-    ${brief.join('\n') !== text && html`<details><summary>Eroare completă</summary><pre>${text}</pre></details>`}`;
+    ${hasMore && html`<details><summary>Eroare completă</summary><pre>${text}</pre></details>`}`;
 };
 
 // m:ss, the way a video player shows the time.
@@ -793,7 +808,8 @@ const runPage = (view: View, encodedId: string): [string, Html] => {
   if (!run) return ['Rulare negăsită', missing('Rularea nu există', 'Nu găsesc rularea în istoric. Verifică adresa.', html`<a href="/runs">Înapoi la rulări</a>`)];
   const kase = view.cases.find((entry) => entry.path === run.casePath);
   const steps: Step[] = view.steps ?? run.steps ?? [];
-  const failedAt = steps.findIndex(isFailed);
+  const said = steps.map(describe);
+  const failedAt = firstFailed(steps) ?? -1;
   const failed = steps[failedAt];
   const shots = view.screenshots ?? [];
   // With a timeline the gallery has one item per frame, so a return to an earlier image shows again at its own time.
@@ -802,18 +818,18 @@ const runPage = (view: View, encodedId: string): [string, Html] => {
   const uses = timeline ? timeline.map(frame => frame.stepIndices.filter(i => i < steps.length).sort((a, b) => a - b))
     : shots.map((): number[] => []);
   if (!timeline) steps.forEach((step, i) => framesFor(step, shots).forEach(index => uses[index].push(i)));
-  const labels = uses.map((list) => (list.length ? describe(steps[list[0]]) : undefined));
+  const labels = uses.map((list) => (list.length ? said[list[0]] : undefined));
   // The failed step's last item: on a timeline the later occurrence of an image, never its first one.
   const failedFrame = uses.reduce((last, list, i) => (list.includes(failedAt) ? i : last), -1);
   const frame = failedFrame >= 0 ? failedFrame : items.length - 1;
-  const failedTitle = failed && describe(failed).title;
+  const failedTitle = failed && said[failedAt].title;
   // flowOpen and flowSmoke capture the screen only after the engine cleaned up, so the image may be later than the error.
   const cleaned = failedFrame >= 0 && /app\.flow(?:Open|Smoke)/.test(failed.name);
   const flowFailed = flowNote(run, view.flowEvidence);
   const films = view.videos ?? [];
   const reruns = view.runs.filter((entry) => entry.parentId === run.id).sort(newest);
   const item = (label: string, value: Part) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`;
-  const dbChecks = dbSummary(run, steps);
+  const { text: dbChecks, hasNoStep: hasNoDbStep, skipped: dbSkipped } = dbSummary(run, steps, said);
   const max = steps.reduce((n, step) => Math.max(n, step.durationMs ?? 0), 1);
   const now = Date.now();
   return [run.title, html`
@@ -848,18 +864,18 @@ const runPage = (view: View, encodedId: string): [string, Html] => {
   <article class="panel" id="capturi">${isEval(run.casePath) && !shots.length
     ? html`<h2>Evaluare pe server, fără interacțiune în browser</h2>
       <dl class="meta">${item('Caz', run.casePath)}${item('ID rulare', run.id)}${run.midsceneId && item('ID Midscene', run.midsceneId)}
-      ${item('Verdict', html`${badge(run.status)}${(run.error || run.steps?.some(isFailed)) && html` ${failure(run)}`}`)}</dl>`
+      ${item('Verdict', html`${badge(run.status)}${(run.error || firstFailed(run.steps) !== undefined) && html` ${failure(run)}`}`)}</dl>`
     : gallery(run, items, uses, labels)}</article>
 </section>
 <div class="split lower" id="details-live" data-live="${digest([run, kase, reruns, steps, shots, view.frames, view.flowEvidence])}">
 <section id="pasi" class="panel"><h2>${glyph('list-checks')}Pași</h2>
   ${steps.length ? html`<ol class="steps">${steps.map((step, index) => {
-    const { title, db } = describe(step);
+    const { title } = said[index];
     return html`<li id="step-${index+1}"${index === failedAt && html` class="first-failed"`}>
     <span class="step-n">${index+1}</span>
     <span class="strong">${title}${title !== step.name && html`<code class="path">${step.name}</code>`}<progress max="${max}" value="${step.durationMs ?? 0}" aria-label="Durată"></progress></span>
-    <span class="step-side">${badge(step.status, dbSkipped(run, step, db) ? 'Sărit · fără DB' : STEP.get(step.status) ?? step.status)}<span class="num">${formatMs(step.durationMs)}</span></span>
-    ${stepBody(step, index, run, items, uses)}
+    <span class="step-side">${badge(step.status, dbSkipped[index] ? 'Sărit · fără DB' : STEP.get(step.status) ?? step.status)}<span class="num">${formatMs(step.durationMs)}</span></span>
+    ${stepBody(step, index, run, items, uses, said[index], dbSkipped[index])}
   </li>`;
   })}</ol>`
   : html`<p class="empty">${isActive(run) ? 'Pașii apar după ce rularea pornește.' : 'Rularea nu a înregistrat pași.'}</p>`}
@@ -876,7 +892,7 @@ const runPage = (view: View, encodedId: string): [string, Html] => {
     ${run.decision && item('Gemini Decision 2', `${run.decision.score.toFixed(3)} · ${run.decision.mode === 'viewport' ? 'pași și captură' : 'doar pași'} · ${run.decision.id}`)}
     ${run.decision?.opusTrace && item('Reverificat de Opus 5.5', `${run.decision.opusAccepted ? 'acceptat' : 'respins'} · ${run.decision.opusTrace}`)}
     ${item('Țintă', run.target || 'Auto')}
-    ${dbMode(run) && html`<div><dt>Verificări DB</dt><dd>${dbChecks}</dd>${dbChecks === NO_DB_STEP
+    ${dbMode(run) && html`<div><dt>Verificări DB</dt><dd>${dbChecks}</dd>${hasNoDbStep
       && html`<dd class="muted">Adică niciun pas DB separat în rulare. Flow-urile pot face verificări DB în pașii lor.</dd>`}</div>`}
     ${timeline && [item('Poze distincte', shots.length), item('Cadre în cronologie', timeline.length)]}
     ${item('Durată', runDuration(run))}
@@ -909,18 +925,9 @@ function byCase(view: View) {
 }
 
 // A playwright-aware case reads passed only once its qualification is complete; each run keeps its own verdict.
-const verdict = (view: View, entry: Case, last?: Run) => (last?.status === 'passed' && !card(view, entry).qualified ? 'other' : last?.status ?? 'never');
-
-function health(view: View, entries: Case[], history: Map<string, Run[]>) {
-  const counts = { passed: 0, failed: 0, error: 0, active: 0, other: 0 };
-  for (const entry of entries) {
-    const status = verdict(view, entry, history.get(entry.path)?.[0]);
-    if (status === 'running' || status === 'queued') counts.active++;
-    else if (status === 'passed' || status === 'failed' || status === 'error') counts[status]++;
-    else counts.other++;
-  }
-  return counts;
-}
+const healthFacts = (view: View, entry: Case, last?: Run) => ({ last: last?.status, isQualified: card(view, entry).qualified });
+const health = (view: View, entries: Case[], history: Map<string, Run[]>) =>
+  askHealth(entries.map((entry) => healthFacts(view, entry, history.get(entry.path)?.[0]))).counts;
 
 // SVG presentation attributes keep the proportional bars compatible with a hash-only style policy.
 const bar = (counts: Record<string, number>) => {
@@ -995,8 +1002,8 @@ const dashboard = (view: View) => {
     <div class="split recent">
       <section class="panel"><div class="panel-head"><h2>Ultimele rulări picate</h2><a href="/runs?status=failed">Toate</a></div>
         ${failed.slice(0, 6).map((run) => {
-          const index = run.steps?.findIndex(isFailed) ?? -1;
-          return html`<a class="recent-row" href="${runHref(run.id)}${index < 0 ? '' : '#step-' + (index + 1)}">
+          const at = firstFailed(run.steps);
+          return html`<a class="recent-row" href="${runHref(run.id)}${at === undefined ? '' : '#step-' + (at + 1)}">
             <span class="bad-text">✕</span><div><strong>${run.title}</strong><div class="inline-error">${failure(run)}</div><small>${time(run.queuedAt)}</small></div>
           </a>`;
         })}${!failed.length && html`<p class="muted">Nicio rulare picată.</p>`}
@@ -1038,12 +1045,14 @@ const casesPage = (view: View) => {
   const legacyMedia = status === 'media' || params.get('media') === '1';
   let films = 0, shots = 0;
   primeZones(evals, zoneFilter, catalog.map(entry => placement(entry).zone));
+  const { verdicts } = askHealth(catalog.map(entry => healthFacts(view, entry, histories.get(entry.path)?.[0])));
+  const verdictOf = new Map(catalog.map((entry, index) => [entry, verdicts[index]]));
   const shown = catalog.filter((entry) => {
     const last = histories.get(entry.path)?.[0];
     const media = last && view.media?.get(last.id);
     const { zone, group } = placement(entry);
     if (!zoneMatches(evals, zoneFilter, zone) || (groupFilter && group !== groupFilter)
-      || (status && status !== 'media' && status !== verdict(view, entry, last))
+      || (status && status !== 'media' && status !== verdictOf.get(entry))
       || (legacyMedia && !hasMedia(media)) || (video && !media?.hasVideo) || (photo && !media?.screenshotCount)) return false;
     if (media?.hasVideo) films++;
     if (media?.screenshotCount) shots++;
@@ -1052,10 +1061,9 @@ const casesPage = (view: View) => {
   const launch = launches(view);
   // Why LLM automat may not launch a staged case: its next stage would rerun Mic on a case past it, or a run is active.
   const autoOff = (entry: Case) => {
-    if (entry.playwright === undefined) return '';
     const { busy, e2eReady } = card(view, entry);
-    return busy ? 'Cazul are o rulare în coadă sau în curs'
-      : e2eReady ? 'Etapele LLM sunt trecute. Alege explicit un mod de rulare' : '';
+    const off = askAutoOff(entry.playwright, busy, e2eReady);
+    return off ? { Busy: 'Cazul are o rulare în coadă sau în curs', Passed: 'Etapele LLM sunt trecute. Alege explicit un mod de rulare' }[off] : '';
   };
   const quick = (entries: Case[], group = false) => {
     if (!launch) return '';
@@ -1077,7 +1085,7 @@ const casesPage = (view: View) => {
     const { zone, group } = placement(entry);
     const off = autoOff(entry);
     const local = isInvitation(entry.path);
-    return html`<tr data-search="${searchText(entry)}" data-zone="${zone}" data-group="${group}" data-status="${verdict(view, entry, last)}" data-path="${entry.path}" data-title="${entry.title}" data-run-model="${view.caseModels?.get(entry.path) ?? ''}" data-eligible="${JSON.stringify(eligibleModels(entry.path, view.models))}" data-review-mode="${mode}" data-review-models="${JSON.stringify(reviewers)}">
+    return html`<tr data-search="${searchText(entry)}" data-zone="${zone}" data-group="${group}" data-status="${verdictOf.get(entry)}" data-path="${entry.path}" data-title="${entry.title}" data-run-model="${view.caseModels?.get(entry.path) ?? ''}" data-eligible="${JSON.stringify(eligibleModels(entry.path, view.models))}" data-review-mode="${mode}" data-review-models="${JSON.stringify(reviewers)}">
   ${launch && html`<td class="check"><input type="checkbox" form="batch" name="casePath" value="${entry.path}" id="case-${index}" aria-label="Selectează ${entry.title}"${entry.error && html` disabled`} data-model="${model}" data-available="${String(!off && (local || view.models.includes(model)))}"${off && html` data-auto-off="${off}"`} data-modes="${card(view, entry).modes.join(' ')}"></td>`}
   <td data-label="Caz"><a class="strong" href="${scenarioHref(entry.path)}">${entry.title}</a>
     <code class="path" title="${entry.path}">${entry.path.replace(/^cases\//, '')}</code>

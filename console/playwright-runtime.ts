@@ -12,11 +12,9 @@ import { gotoUrlInputSchema } from '@midscene/web/playwright/test';
 import type { Page } from 'playwright';
 import { guardLoading } from '../nodes/load-policy.ts';
 import { loadPack, PACK } from './pack.ts';
+import { askFilledText, askPlaywrightEnd, askPlaywrightNodes, askPlaywrightStart, askStepEnd, askStepRuns } from './rattle-result.ts';
 import { redact } from './result.ts';
 import { checkCase } from './runner.ts';
-
-const DB = new Set(['app.dbRowExists', 'app.dbRowAbsent', 'app.dbFieldEmpty']);
-const COMMIT = /^[0-9a-f]{7,40}$/;
 
 type Step = { phase: string; node: string; status: 'success' | 'failed' | 'skipped'; startedAt?: string; endedAt?: string;
   durationMs?: number; error?: { message: string }; output?: { data: { commit: string } } };
@@ -50,10 +48,10 @@ const builtIns = (baseUrl: string) => [
 ];
 
 // ${qaId} and ${baseUrl} in values at any depth; any other ${...} or ${{ENV}} refuses the case, as Midscene does.
-function resolve(value: unknown, vars: Record<string, string>): unknown {
+function resolve(value: unknown, vars: { qaId: string; baseUrl: string }): unknown {
   if (typeof value === 'string') {
-    const out = value.replace(/\$\{(qaId|baseUrl)\}/g, (_, name: string) => vars[name]);
-    if (out.includes('${')) throw new Error('a step uses a variable other than ${qaId} and ${baseUrl}');
+    const out = askFilledText(value, vars);
+    if (out === undefined) throw new Error('a step uses a variable other than ${qaId} and ${baseUrl}');
     return out;
   }
   if (Array.isArray(value)) return value.map((item) => resolve(item, vars));
@@ -67,31 +65,40 @@ export async function runPlaywright(path: string, hash: string, pack = PACK): Pr
   checkCase(pack, path, hash);
   // The plan comes from these bytes, hashed again: the file may change after checkCase read it.
   const bytes = readFileSync(join(pack, path));
-  if (createHash('sha256').update(bytes).digest('hex') !== hash) throw new Error(`${path} changed since it was queued`);
-  if (process.env.MSQA_VERIFY_DB !== undefined && process.env.MSQA_VERIFY_DB !== 'true') throw new Error('a Playwright run needs the database checks on');
   const { playwrightPlan } = await import('./playwright-plan.ts');
   const plan = playwrightPlan(path, bytes.toString('utf8'));
-  // No steps would pass without testing anything.
-  if (!plan?.steps.length) throw new Error(`${path} is not a Playwright case with steps`);
+  const unfit = askPlaywrightStart({
+    hash: createHash('sha256').update(bytes).digest('hex'), queuedHash: hash, verifyDb: process.env.MSQA_VERIFY_DB, steps: plan?.steps.length ?? 0,
+  });
+  if (unfit || !plan) {
+    throw new Error({
+      Changed: `${path} changed since it was queued`,
+      DatabaseOff: 'a Playwright run needs the database checks on',
+      NoSteps: `${path} is not a Playwright case with steps`,
+    }[unfit ?? 'NoSteps']);
+  }
 
   const config = await loadPack();
   // The target is the pack's: ${baseUrl} of its project, as Midscene resolves it in the same case.
-  const baseUrl = config.default.projects?.[0]?.variables?.baseUrl;
-  if (typeof baseUrl !== 'string') throw new Error("the pack's project declares no baseUrl variable");
+  const declared: unknown = config.default.projects?.[0]?.variables?.baseUrl;
+  const baseUrl = typeof declared === 'string' ? declared : '';
   const nodes = new Map([...config.playwrightNodes, ...builtIns(baseUrl)].map(guardLoading).map((node) => [node.name, node]));
+  const flaw = askPlaywrightNodes(typeof declared === 'string', plan.steps.map(({ node }) => nodes.get(node)?.inputSchema !== undefined));
+  if (flaw?.tag === 'NoBaseUrl') throw new Error("the pack's project declares no baseUrl variable");
+  if (flaw) throw new Error(`step ${flaw.at + 1}: ${plan.steps[flaw.at].node} is not a Playwright Node`);
   const vars = { qaId: randomUUID().slice(0, 8), baseUrl };
   // Every input checked before the browser starts: a bad step never runs after the ones that wrote data.
-  const steps = plan.steps.map(({ phase, node, input }, index) => {
-    const definition = nodes.get(node);
-    if (!definition?.inputSchema) throw new Error(`step ${index + 1}: ${node} is not a Playwright Node`);
-    return { phase, node, definition, input: definition.inputSchema.parse(resolve(input, vars)) };
+  const steps = plan.steps.map(({ phase, node, input }) => {
+    const definition = nodes.get(node)!;
+    return { phase, node, definition, input: definition.inputSchema!.parse(resolve(input, vars)) };
   });
 
   // A case step's phase is `steps` in Midscene's results, as result.ts reads them.
   const results: Step[] = steps.map(({ phase, node }) => ({ phase: phase === 'case' ? 'steps' : phase, node, status: 'skipped' }));
   const errors: string[] = [];
-  // A setup or teardown error, as opposed to a failed step.
+  // The first setup or teardown error, as opposed to a failed step.
   let infrastructure: string | undefined;
+  const broken: unknown[] = [];
   const stop = new AbortController();
   const onSignal = (name: NodeJS.Signals) => stop.abort(new Error(name));
   process.once('SIGINT', onSignal);
@@ -108,23 +115,26 @@ export async function runPlaywright(path: string, hash: string, pack = PACK): Pr
     });
     const failed = new Set<string>();
     for (const [index, { phase, node, definition, input }] of steps.entries()) {
-      // After a failure only afterAll still runs, until its own first failure, as Midscene runs its after hooks.
-      if (failed.size && (phase !== 'afterAll' || failed.has(phase))) continue;
+      if (!askStepRuns(phase, failed)) continue;
       const start = new Date();
-      let output: Step['output'];
-      let error: string | undefined;
+      let data: { skipped?: unknown; commit?: unknown } | undefined;
+      let thrown: { cause: unknown } | undefined;
       try {
         signal.throwIfAborted();
         const result = await definition.execute({ input, context, signal } as never);
-        const data = (result as { data?: { skipped?: unknown; commit?: unknown } } | undefined)?.data;
-        if (DB.has(node) && data?.skipped) throw new Error(`${node} skipped the database`);
-        if (typeof data?.commit === 'string' && COMMIT.test(data.commit)) output = { data: { commit: data.commit } };
-      } catch (caught) {
-        error = message(caught);
+        data = (result as { data?: typeof data } | undefined)?.data;
+      } catch (cause) {
+        thrown = { cause };
+      }
+      const end = new Date();
+      const commit = typeof data?.commit === 'string' ? data.commit : undefined;
+      const how = askStepEnd({ node, hasThrown: thrown !== undefined, isSkipped: !!data?.skipped, commit });
+      const error = how === 'Threw' ? message(thrown?.cause) : how === 'SkippedDatabase' ? `${node} skipped the database` : undefined;
+      const output: Step['output'] = how === 'PassedOnCommit' && commit !== undefined ? { data: { commit } } : undefined;
+      if (error !== undefined) {
         failed.add(phase);
         errors.push(error);
       }
-      const end = new Date();
       results[index] = { ...results[index], status: error === undefined ? 'success' : 'failed', startedAt: start.toISOString(),
         endedAt: end.toISOString(), durationMs: end.getTime() - start.getTime(), ...(error === undefined ? { output } : { error: { message: error } }) };
     }
@@ -137,19 +147,26 @@ export async function runPlaywright(path: string, hash: string, pack = PACK): Pr
       try {
         await teardown();
       } catch (caught) {
-        infrastructure ??= message(caught);
-        errors.push(message(caught));
+        broken.push(caught);
       }
     }
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);
   }
+  const hasSetupError = infrastructure !== undefined;
+  // Worded only now: a call to Rattle that fails must not keep a teardown from running.
+  for (const caught of broken) {
+    const error = message(caught);
+    infrastructure ??= error;
+    errors.push(error);
+  }
+  const ended = askPlaywrightEnd(results.map((step) => step.status), hasSetupError, broken.length);
 
   const runDir = process.env.MIDSCENE_RUN_DIR;
   if (runDir) {
     try {
       const endedAt = new Date();
-      const status = errors.length ? 'failed' : 'success';
+      const status = ended.isSuccess ? 'success' : 'failed';
       const runId = 'playwright-' + randomUUID();
       const dir = join(runDir, 'test-results', runId);
       mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -164,15 +181,15 @@ export async function runPlaywright(path: string, hash: string, pack = PACK): Pr
         projects: [{
           documents: [{ sourcePath: path, resultFile: 'steps.json' }],
           cases: [{ name: plan.title, sourcePath: path, attempts: [{
-            status, resultFile: 'steps.json', ...(infrastructure ? { retryDecision: { reason: 'infrastructure-error' } } : {}),
+            status, resultFile: 'steps.json', ...(ended.isInfrastructure ? { retryDecision: { reason: 'infrastructure-error' } } : {}),
           }] }],
           // result.ts reads only setupError, so a teardown error goes there too.
-          ...(infrastructure ? { lifecycle: { setupError: { message: infrastructure } } } : {}),
+          ...(ended.isInfrastructure ? { lifecycle: { setupError: { message: infrastructure } } } : {}),
         }],
       });
     } catch (caught) {
       errors.push(`the result was not written: ${message(caught)}`);
     }
   }
-  if (errors.length) throw new Error(errors.join('; '));
+  if (!ended.isSuccess || errors.length) throw new Error(errors.join('; '));
 }

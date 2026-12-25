@@ -4,7 +4,7 @@ import { isInvitation, LOCAL } from './invitations.ts';
 // Every request must name the listening host (no DNS rebinding); a POST also needs the console's Origin and csrf token.
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { chmodSync, closeSync, constants, createReadStream, fstatSync, lstatSync, mkdirSync, openSync, realpathSync } from 'node:fs';
-import { basename, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import * as NodeStream from '@effect/platform-node/NodeStream';
 import * as ByteSize from 'effect/ByteSize';
@@ -25,6 +25,10 @@ import {
   askArchiveKey, askBatch, askCancelled, askCaseRule, askEntries, askExport, askFormCorrection, askLaunchForm, askLot, askMark, askMove, askRerun,
   askReviewForm, askSender, askSettings, askUnblockForm, type CaseFlaw, type LaunchEntry, type SavedFlaw,
 } from './rattle.ts';
+import {
+  askFormBody, askFormHead, askGuard, askPage, askRange, bodyLimit, isReport, isValidLink, linkExpiry, pageKind, refusalStatus, specName,
+  takesAdapterToken, type Flaw,
+} from './rattle-http.ts';
 import { openScreenshot, openVideo, runArtifacts, videos } from './screenshots.ts';
 import { isEval, openStore, runsByCase, type Run, type Store } from './store.ts';
 import { css } from './style.ts';
@@ -80,17 +84,25 @@ export function openState(dir: string) {
   }
 }
 
-// The report's open file, when it is an .html regular file Midscene wrote to a report dir under a root and nothing below
-// the root is a symlink: directly in a root named report (`pnpm test`) or in <root>/<run>/report (console). HTML a test
-// left elsewhere in its run dir is page content, not a report.
+// Why the HTTP boundary refuses a request, and with which status, is Rattle's to say: rattle/rules/05-http. Here are the words.
+const WORDS: Partial<Record<Flaw, string>> = {
+  Foreign: 'Refuzat: Host sau Origin străin',
+  NotForm: 'Cererea nu e un formular',
+  TooLarge: 'Formularul e prea mare',
+  Unreadable: 'Formularul nu se poate citi',
+  ExpiredForm: 'Formularul a expirat. Trimite-l din nou.',
+  ExpiredLink: 'Linkul a expirat. Deschide raportul din nou din consolă.',
+  UnknownCase: 'Scenariul nu e în catalog și nu are rulări.',
+};
+const refusal = (flaw: Flaw, headers?: Record<string, string>) =>
+  HttpServerResponse.text(WORDS[flaw] ?? 'Refuzat', { status: refusalStatus(flaw), headers });
+
+// The report's open file, when Rattle takes its path under a root and it is a regular file with nothing below the root a
+// symlink. HTML a test left elsewhere in its run dir is page content, not a report.
 // O_NOFOLLOW keeps the last part from turning into one after the check; O_NONBLOCK keeps a FIFO from hanging the open.
 export function openReport(roots: string[], report: string | undefined): number | undefined {
-  if (!report || !isAbsolute(report) || !/\.html?$/i.test(report)) return undefined;
-  const root = roots.find((root) => {
-    const parts = relative(root, report).split(sep);
-    if (parts.includes('..')) return false;
-    return basename(root) === 'report' ? parts.length === 1 : parts.length === 3 && parts[1] === 'report';
-  });
+  if (report === undefined) return undefined;
+  const root = roots.find((root) => isReport(report, basename(root), relative(root, report)));
   if (!root) return undefined;
   try {
     if (realpathSync(report) !== join(realpathSync(root), relative(root, report))) return undefined;
@@ -103,11 +115,10 @@ export function openReport(roots: string[], report: string | undefined): number 
   return undefined;
 }
 
-const LINK_TTL_MS = 60_000;
 const signature = (key: Buffer, id: string, expires: number) => createHmac('sha256', key).update(`${id}\n${expires}`).digest();
 
 export function reportLink(state: ConsoleState['Service'], id: string, now = Date.now()): string {
-  const expires = now + LINK_TTL_MS;
+  const expires = linkExpiry(now);
   const sig = signature(state.key, id, expires).toString('hex');
   return `http://127.0.0.2:${state.port}/report/${encodeURIComponent(id)}?expires=${expires}&sig=${sig}`;
 }
@@ -116,7 +127,7 @@ const validLink = (key: Buffer, id: string, url: URL) => {
   const expires = Number(url.searchParams.get('expires'));
   const sig = Buffer.from(url.searchParams.get('sig') ?? '', 'hex');
   const expected = signature(key, id, expires);
-  return Number.isSafeInteger(expires) && Date.now() <= expires && sig.length === expected.length && timingSafeEqual(sig, expected);
+  return isValidLink(expires, Date.now(), sig.length === expected.length && timingSafeEqual(sig, expected));
 };
 
 // One run per case of the form, under an id derived from the form's requestId and the case: a resent form (double
@@ -158,10 +169,8 @@ const guard = (hostOf: (port: number) => string, headers: Record<string, string>
       );
       return (httpEffect) =>
         Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
-          const { host: requestHost, origin } = request.headers;
-          return requestHost === host && (origin === `http://${host}` || (origin === undefined && request.method !== 'POST'))
-            ? Effect.andThen(append, httpEffect)
-            : Effect.succeed(HttpServerResponse.text('Refuzat: Host sau Origin străin', { status: 403, headers }));
+          const flaw = askGuard(request, host);
+          return flaw ? Effect.succeed(refusal(flaw, headers)) : Effect.andThen(append, httpEffect);
         });
     }),
     { global: true },
@@ -178,7 +187,8 @@ const policies = (store: Store) => ({
 
 const { releaseOf } = releases();
 
-const page = Effect.fnUntraced(function* (url: URL, message?: string, status = 200, run?: Run) {
+/** run is the run the page is about: null for one that does not exist, undefined for a page about none. */
+const page = Effect.fnUntraced(function* (url: URL, message?: string, status = 200, run?: Run | null) {
   const state = yield* ConsoleState;
   const groups = state.store.groups();
   // Copies: the catalog's entries stay as the catalog gave them.
@@ -188,20 +198,25 @@ const page = Effect.fnUntraced(function* (url: URL, message?: string, status = 2
   });
   primeCases(cases);
   const { store } = state;
-  const path = url.pathname.replace(/\/+$/, '') || '/';
+  const opened = pageKind(url.pathname);
   const filters = Object.fromEntries(url.searchParams);
-  const history = path === '/runs' ? store.listRuns(filters, cases, groups) : undefined;
-  const archive = run ? store.isArchived(run.id) : !!history && filters.archive === '1';
   // /cases?case= is one case's whole history, archived runs included: a catalog case, or a path that only has runs left.
-  const named = path === '/cases' ? url.searchParams.get('case') ?? undefined : undefined;
-  const found = named === undefined ? undefined : store.scenario(named);
-  const scenario = found && (found.runs.length || cases.some((entry) => entry.path === named)) ? found : undefined;
-  if (named !== undefined && !scenario) {
-    status = 404;
-    message ??= 'Scenariul nu e în catalog și nu are rulări.';
+  const named = opened === 'Cases' ? url.searchParams.get('case') : null;
+  const found = named === null ? undefined : store.scenario(named);
+  const { flaw, source, is_archive: archive } = askPage({
+    page: opened, isCaseNamed: named !== null, hasRuns: !!found?.runs.length, isInCatalog: cases.some((entry) => entry.path === named),
+    run: run === undefined ? 'NotAsked' : run === null ? 'Missing' : store.isArchived(run.id) ? 'Archived' : 'Current', archive: filters.archive,
+  });
+  if (flaw) {
+    status = refusalStatus(flaw);
+    // views.ts renders its own page for a missing run.
+    message ??= WORDS[flaw];
   }
-  const overview = ['/', '/dashboard', '/cases'].includes(path);
-  const runs = scenario?.runs ?? history?.runs ?? (overview || path === '/guide' ? store.listCurrent() : run ? [run, ...store.reruns(run.id)] : []);
+  const scenario = source === 'Scenario' ? found : undefined;
+  const history = source === 'History' ? store.listRuns(filters, cases, groups) : undefined;
+  const overview = opened === 'Overview' || opened === 'Cases';
+  const runs = scenario?.runs ?? history?.runs ??
+    (source === 'Current' ? store.listCurrent() : source === 'Run' && run ? [run, ...store.reruns(run.id)] : []);
   const kind = kindOf({ url, runs });
   const view: View = {
     version: state.version, useless: store.useless(),
@@ -209,14 +224,14 @@ const page = Effect.fnUntraced(function* (url: URL, message?: string, status = 2
     totals: store.totals(kind), archivedTotals: archive ? store.totals(kind, true) : undefined,
     media: history?.media ?? (overview ? store.mediaMap(runs.map(entry => entry.id)) : undefined),
     reviews: history || run || scenario ? store.reviews(runs.map(entry => entry.id)) : undefined,
-    scenario, scenarioSummaries: path === '/cases' && named === undefined ? store.scenarioSummaries() : undefined,
+    scenario, scenarioSummaries: opened === 'Cases' && named === null ? store.scenarioSummaries() : undefined,
     archive, ...(history && !archive ? { ...store.archiveBatch(), activeBatches: store.activeBatches() } : {}),
     ...policies(store), releaseOf, areas: areas(),
     // Archived and off-page runs too: the stage a launch or rerun proposes is the one POST /runs computes.
     qualificationRuns: overview || history || run ? store.qualificationRuns() : undefined,
   };
   if (message !== undefined) view.message = message;
-  if (path === '/guide') {
+  if (opened === 'Guide') {
     const recent = store.listRuns({ video: '1' }, cases, groups);
     for (const candidate of recent.runs) {
       const films = videos(state.roots, candidate);
@@ -242,9 +257,7 @@ const show = Effect.gen(function* () {
 const showRun = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const { id = '' } = yield* HttpRouter.params;
-  const run = (yield* ConsoleState).store.get(id);
-  // views.ts renders its own page for a missing run.
-  return yield* page(urlOf(request), undefined, run ? 200 : 404, run);
+  return yield* page(urlOf(request), undefined, 200, (yield* ConsoleState).store.get(id) ?? null);
 });
 
 const reportRedirect = Effect.gen(function* () {
@@ -252,7 +265,7 @@ const reportRedirect = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const { id = '' } = yield* HttpRouter.params;
   const fd = openReport(state.roots, state.store.get(id)?.report);
-  if (fd === undefined) return yield* list(request, 'Rularea nu are raport de deschis', 404);
+  if (fd === undefined) return yield* list(request, 'Rularea nu are raport de deschis', refusalStatus('NoReport'));
   closeSync(fd);
   return HttpServerResponse.redirect(reportLink(state, id), { status: 303 });
 });
@@ -268,9 +281,9 @@ const serveReport = Effect.gen(function* () {
   const state = yield* ConsoleState;
   const request = yield* HttpServerRequest.HttpServerRequest;
   const { id = '' } = yield* HttpRouter.params;
-  if (!validLink(state.key, id, urlOf(request))) return HttpServerResponse.text('Linkul a expirat. Deschide raportul din nou din consolă.', { status: 403 });
+  if (!validLink(state.key, id, urlOf(request))) return refusal('ExpiredLink');
   const fd = openReport(state.roots, state.store.get(id)?.report);
-  if (fd === undefined) return HttpServerResponse.text('Raport inexistent', { status: 404 });
+  if (fd === undefined) return HttpServerResponse.text('Raport inexistent', { status: refusalStatus('NoReport') });
   return streamFile(fd, 'text/html; charset=utf-8');
 });
 
@@ -284,16 +297,6 @@ const serveScreenshot = Effect.gen(function* () {
   return streamFile(shot.fd, shot.contentType);
 });
 
-// Ignore unsupported units and multipart requests. A bad single byte range gets a 416.
-function byteRange(header: string | undefined, size: number) {
-  if (!header || !/^bytes=/i.test(header) || header.includes(',')) return undefined;
-  const match = /^bytes=(\d*)-(\d*)$/i.exec(header);
-  if (!match || (!match[1] && !match[2])) return false;
-  const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
-  const end = match[1] && match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
-  return start <= end ? { start, end } : false;
-}
-
 const serveVideo = Effect.gen(function* () {
   const state = yield* ConsoleState;
   const request = yield* HttpServerRequest.HttpServerRequest;
@@ -302,17 +305,24 @@ const serveVideo = Effect.gen(function* () {
   const video = run && openVideo(state.roots, run, file);
   if (!video) return HttpServerResponse.text('Film inexistent', { status: 404 });
   const { fd, size, contentType } = video;
-  const range = byteRange(request.headers.range, size);
   const headers: Record<string, string> = { 'accept-ranges': 'bytes' };
-  if (range === false) {
+  let range: ReturnType<typeof askRange>;
+  try {
+    range = askRange(request, size);
+  } catch (error) {
+    closeSync(fd);
+    throw error;
+  }
+  if (range.tag === 'Unsatisfiable') {
     closeSync(fd);
     headers['content-range'] = `bytes */${size}`;
-    return HttpServerResponse.empty({ status: 416, headers });
+    return HttpServerResponse.empty({ status: refusalStatus('BadRange'), headers });
   }
-  const { start, end } = range ?? { start: 0, end: size - 1 };
-  if (range) headers['content-range'] = `bytes ${start}-${end}/${size}`;
+  const part = range.tag === 'Part' ? range.value : undefined;
+  const [start, end] = part ? [Number(part.start), Number(part.end)] : [0, size - 1];
+  if (part) headers['content-range'] = `bytes ${start}-${end}/${size}`;
   return HttpServerResponse.stream(NodeStream.fromReadable({ evaluate: () => createReadStream('', { fd, start, end }) }), {
-    status: range ? 206 : 200, headers, contentType, contentLength: end - start + 1,
+    status: part ? 206 : 200, headers, contentType, contentLength: end - start + 1,
   });
 });
 
@@ -320,7 +330,7 @@ const showRerun = Effect.gen(function* () {
   const state = yield* ConsoleState;
   const { id = '' } = yield* HttpRouter.params;
   const run = state.store.get(id);
-  if (!run) return HttpServerResponse.text('Rulare inexistentă', { status: 404 });
+  if (!run) return HttpServerResponse.text('Rulare inexistentă', { status: refusalStatus('NoRun') });
   if (!askRerun(state.targets.length, run.status)) {
     return HttpServerResponse.text('Reluarea nu este disponibilă', { status: 409 });
   }
@@ -332,28 +342,27 @@ const showRerun = Effect.gen(function* () {
   return HttpServerResponse.text(fragment, { contentType: 'text/html; charset=utf-8' });
 });
 
-// A form is under a hundred bytes per case; 256 KiB fits a selection of ~1000 cases and keeps a client from making the
-// console buffer an unbounded body.
-const MAX_BODY_BYTES = 256 * 1024;
 type Case = View['cases'][number];
 
 // The checks of every console form after the guard's Host and Origin: urlencoded, size, csrf (or the token passed). A
 // refusal comes back as the page at path to send; otherwise the readers of the form's fields.
 const readForm = Effect.fnUntraced(function* (request: HttpServerRequest.HttpServerRequest, path: string, token?: string) {
   const state = yield* ConsoleState;
-  if (!/^application\/x-www-form-urlencoded\s*(;|$)/i.test(request.headers['content-type'] ?? '')) return yield* list(request, 'Cererea nu e un formular', 415, path);
-  if (Number(request.headers['content-length']) > MAX_BODY_BYTES) return yield* list(request, 'Formularul e prea mare', 413, path);
-  const form = yield* request.urlParamsBody.pipe(
-    Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(MAX_BODY_BYTES)),
+  const refuse = (flaw: Flaw) => list(request, WORDS[flaw] ?? 'Refuzat', refusalStatus(flaw), path);
+  const head = askFormHead(request);
+  if (head) return yield* refuse(head);
+  const read = yield* request.urlParamsBody.pipe(
+    Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(bodyLimit('Form'))),
     Effect.catch(() => Effect.succeed(undefined)),
   );
-  if (!form) return yield* list(request, 'Formularul nu se poate citi', 400, path);
+  const form = read ?? UrlParams.empty;
   const all = (name: string) => UrlParams.getAll(form, name);
   const one = (name: string) => (all(name).length === 1 ? all(name)[0] : undefined);
 
-  const csrf = Buffer.from(one('csrf') ?? '');
+  const csrf = Buffer.from(all('csrf')[0] ?? '');
   const expected = Buffer.from(token ?? state.csrf);
-  if (csrf.length !== expected.length || !timingSafeEqual(csrf, expected)) return yield* list(request, 'Formularul a expirat. Trimite-l din nou.', 403, path);
+  const flaw = askFormBody(read !== undefined, all('csrf').length, csrf.length === expected.length && timingSafeEqual(csrf, expected));
+  if (flaw) return yield* refuse(flaw);
   return { all, one, names: form.params.map(([name]) => name) };
 });
 
@@ -438,7 +447,7 @@ const submit = Effect.gen(function* () {
   const state = yield* ConsoleState;
   const request = yield* HttpServerRequest.HttpServerRequest;
   const { id: rerunOf } = yield* HttpRouter.params;
-  const mcp = rerunOf === undefined && request.headers['x-midscene-client'] === 'stdio';
+  const mcp = takesAdapterToken(request, rerunOf !== undefined);
   const form = yield* readForm(request, '/runs', mcp ? automationToken(state) : undefined);
   if (HttpServerResponse.isHttpServerResponse(form)) return form;
   const { all, one, names } = form;
@@ -716,10 +725,9 @@ const exportPlaywright = Effect.gen(function* () {
   const flaw = askExport(entry, runsByCase(state.store.qualificationRuns()).get(path) ?? []);
   if (flaw === 'unknown') return yield* list(request, UNKNOWN_CASE[0], 404, '/cases');
   if (flaw) return yield* list(request, ...caseRefusal(flaw, path), '/cases');
-  const file = basename(path).replace(/\.ya?ml$/, '').replace(/[^\w.-]/g, '_') + '.spec.ts';
   return HttpServerResponse.text(playwrightSpec(path, entry.hash), {
     contentType: 'text/plain; charset=utf-8',
-    headers: { 'content-disposition': `attachment; filename="${file}"` },
+    headers: { 'content-disposition': `attachment; filename="${specName(path)}"` },
   });
 });
 

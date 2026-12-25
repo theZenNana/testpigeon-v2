@@ -3,13 +3,12 @@
 // <sha256>.<image ext> regular file and nothing below the root is a symlink, the same checks as openReport in http.ts.
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
+import { askBudget, askFileNames, askFrames, askRecordPath, askScreenshots, isTime } from './rattle-timeline.ts';
 import { timeline, type Shot, type Step } from './steps.ts';
 import type { Run } from './store.ts';
 
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
-const FILE = /^[0-9a-f]{64}\.(jpe?g|png|webp)$/;
-const TYPES: Record<string, string> = { jpeg: 'image/jpeg', jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
-const REF_PREFIX = './screenshots/';
+const TYPES = { Jpeg: 'image/jpeg', Png: 'image/png', Webp: 'image/webp' };
 
 // roots as main.ts builds them: [<state>/runs, <project>/midscene_run/report].
 function runDir(roots: string[], run: Run, ...parts: string[]): string | undefined {
@@ -41,81 +40,83 @@ function openFile(path: string): number | undefined {
   return undefined;
 }
 
-// Earliest capturedAt per file from the .screenshot refs in records/*.json (storage 'file', path ./screenshots/<file>).
-// A record that is not a regular file or not JSON orders nothing; its content is never logged.
-function captureTimes(records: Map<string, unknown>): Map<string, number> {
-  const times = new Map<string, number>();
+/** The regular files of a directory, by name; none when it is missing or unreadable. */
+function filesIn(dir: string | undefined): string[] {
+  if (!dir) return [];
+  try {
+    return readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name);
+  } catch {
+    return [];
+  }
+}
+
+/** The JSON of a record; undefined when it is broken. Its content is never logged. */
+function parsed(fd: number): unknown {
+  try {
+    return JSON.parse(readFileSync(fd, 'utf8'));
+  } catch {
+    return undefined;
+  }
+}
+
+// Every .screenshot ref to a file in records/*.json, with its time.
+function captures(records: Map<string, unknown>): { path: string; at: number }[] {
+  const found: { path: string; at: number }[] = [];
   const visit = (value: unknown): void => {
     if (!value || typeof value !== 'object') return;
     for (const [key, child] of Object.entries(value)) {
       const ref = child as { storage?: unknown; path?: unknown; capturedAt?: unknown } | null;
-      if (key === 'screenshot' && ref && ref.storage === 'file' && typeof ref.path === 'string' && Number.isFinite(ref.capturedAt) && ref.path.startsWith(REF_PREFIX)) {
-        const file = ref.path.slice(REF_PREFIX.length);
-        if (FILE.test(file)) times.set(file, Math.min(times.get(file) ?? Infinity, ref.capturedAt as number));
-      }
+      if (key === 'screenshot' && ref?.storage === 'file' && typeof ref.path === 'string' && isTime(ref.capturedAt)) found.push({ path: ref.path, at: ref.capturedAt });
       visit(child);
     }
   };
   for (const record of records.values()) {
     try { visit(record); } catch { /* excessively nested record */ }
   }
-  return times;
+  return found;
 }
 
-// Names only, in capture order; a file no record names sorts by its mtime. Image bytes are never read here.
-function images(dir: string | undefined, times: Map<string, number>) {
-  if (!dir) return [];
+function modified(path: string): number | undefined {
   try {
-    return readdirSync(dir, { withFileTypes: true })
-      .filter((entry) => entry.isFile() && FILE.test(entry.name))
-      .flatMap(({ name }) => {
-        const at = times.get(name);
-        try {
-          return [{ file: name, ...(at === undefined ? {} : { capturedAt: at }), order: at ?? lstatSync(join(dir, name)).mtimeMs }];
-        } catch {
-          return [];
-        }
-      })
-      .sort((a, b) => a.order - b.order || (a.file < b.file ? -1 : 1))
-      .map(({ file, capturedAt }) => ({ file, ...(capturedAt === undefined ? {} : { capturedAt }) }));
+    return lstatSync(path).mtimeMs;
   } catch {
-    return [];
+    return undefined;
   }
 }
+
+// Names only, in capture order. Image bytes are never read here.
+const images = (dir: string | undefined, taken: ReturnType<typeof captures>): Shot[] =>
+  dir === undefined ? [] : askScreenshots(filesIn(dir).map((name) => ({ name, modified: modified(join(dir, name)) })), taken);
 
 // Read only JSON under this run. Summary references never supply an absolute path.
 export function runArtifacts(roots: string[], run: Run) {
   const root = runDir(roots, run);
   const records = new Map<string, unknown>();
-  let remaining = 32 * 1024 * 1024;
+  let used = 0;
   const read = (file: unknown): unknown => {
-    if (!root || typeof file !== 'string' || !file.endsWith('.json') || !/^[\w./-]+$/.test(file)
-        || file.startsWith('/') || file.split('/').includes('..')) return;
+    if (!root || typeof file !== 'string' || !askRecordPath(file)) return;
     const path = join(root, file);
     let fd;
     try {
       if (realpathSync(path) !== join(realpathSync(root), file)) return;
       fd = openFile(path);
-      if (fd === undefined) return;
-      const size = fstatSync(fd).size;
-      if (size > remaining) return;
-      remaining -= size;
-      return JSON.parse(readFileSync(fd, 'utf8'));
     } catch {
       return;
+    }
+    if (fd === undefined) return;
+    try {
+      const total = askBudget(used, fstatSync(fd).size);
+      if (total === undefined) return;
+      used = total;
+      return parsed(fd);
     } finally {
-      if (fd !== undefined) closeSync(fd);
+      closeSync(fd);
     }
   };
-  const dir = runDir(roots, run, 'records');
-  if (dir) {
-    try {
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        if (entry.isFile() && entry.name.endsWith('.json')) records.set(entry.name, read('records/' + entry.name));
-      }
-    } catch { /* incomplete run */ }
+  for (const name of filesIn(runDir(roots, run, 'records'))) {
+    if (name.endsWith('.json')) records.set(name, read('records/' + name));
   }
-  const screenshots = images(screenshotDir(roots, run), captureTimes(records));
+  const screenshots = images(screenshotDir(roots, run), captures(records));
   const steps = timeline(run, read, records);
   const evidence = flowEvidence(roots, run);
   return { screenshots, steps, frames: frames(screenshots, steps), ...(evidence ? { flowEvidence: evidence } : {}) };
@@ -124,31 +125,9 @@ export function runArtifacts(roots: string[], run: Run) {
 // stepIndices point into the steps runArtifacts returns.
 export type Frame = Shot & { stepIndices: number[] };
 
-// Every capture a step or its tasks name, in time order; only consecutive repeats of one image merge, so A B A stays three
-// frames. A listed image no step names stays a frame without steps; with no step captures the frames are the screenshots.
-function frames(screenshots: Shot[], steps: Step[]): Frame[] {
-  const listed = new Set(screenshots.map(shot => shot.file));
-  const linked = steps.flatMap((step, index) => [step, ...step.tasks ?? []].flatMap(action => action.shots ?? [])
-    .filter(shot => listed.has(shot.file)).map(shot => ({ ...shot, index })));
-  const named = new Set(linked.map(shot => shot.file));
-  // A capture without a time sorts right after the one before it in its own list.
-  const keyed = (list: (Shot & { index?: number })[]) => {
-    let key = -Infinity;
-    return list.map(shot => ({ shot, key: key = shot.capturedAt ?? key }));
-  };
-  const events = [...keyed(linked), ...keyed(screenshots.filter(shot => !named.has(shot.file)))].sort((a, b) => a.key - b.key);
-  const result: Frame[] = [];
-  for (const { shot: { file, capturedAt, index } } of events) {
-    const last = result.at(-1);
-    if (last?.file !== file) {
-      result.push({ file, ...(capturedAt === undefined ? {} : { capturedAt }), stepIndices: index === undefined ? [] : [index] });
-      continue;
-    }
-    if (capturedAt !== undefined) last.capturedAt ??= capturedAt;
-    if (index !== undefined && !last.stepIndices.includes(index)) last.stepIndices.push(index);
-  }
-  return result;
-}
+// The captures of each step and then of its tasks, in the order of the steps.
+const frames = (screenshots: Shot[], steps: Step[]): Frame[] => askFrames(screenshots, steps.flatMap((step, index) =>
+  [step, ...step.tasks ?? []].flatMap(action => action.shots ?? []).map(shot => ({ ...shot, step: index }))));
 
 const LOG_LIMIT = 64 * 1024;
 export type FlowEvidence = { scenario?: string; operation?: string; model?: string };
@@ -207,25 +186,19 @@ export const screenshots = (roots: string[], run: Run) => runArtifacts(roots, ru
 
 // `file` is a bare name from screenshots(), never a path. The caller closes fd.
 export function openScreenshot(roots: string[], run: Run, file: string): { fd: number; contentType: string } | undefined {
-  const ext = FILE.exec(file)?.[1];
+  const [kind] = askFileNames([file]);
   const dir = screenshotDir(roots, run);
-  if (!ext || !dir) return undefined;
+  if (!kind || !dir) return undefined;
   const fd = openFile(join(dir, file));
-  return fd === undefined ? undefined : { fd, contentType: TYPES[ext] };
+  return fd === undefined ? undefined : { fd, contentType: TYPES[kind] };
 }
 
 // The index needs a representative image only. Never open records or image data on this path.
 export function screenshotMeta(roots: string[], run: Run): { count: number; firstFile?: string } {
-  const dir = screenshotDir(roots, run);
-  if (dir) {
-    try {
-      const files = readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isFile() && FILE.test(entry.name));
-      if (files.length) return { count: files.length, firstFile: files[0].name };
-    } catch {
-      // A missing or unreadable directory has no visible images.
-    }
-  }
-  return { count: 0 };
+  const names = filesIn(screenshotDir(roots, run));
+  const kinds = askFileNames(names);
+  const files = names.filter((_, at) => kinds[at]);
+  return files.length ? { count: files.length, firstFile: files[0] } : { count: 0 };
 }
 
 export const screenshotCount = (roots: string[], run: Run) => screenshotMeta(roots, run).count;

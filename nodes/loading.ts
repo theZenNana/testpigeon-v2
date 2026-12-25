@@ -1,15 +1,16 @@
-// Reports an app page still loading after limitMs, once per continuous load. Only the shared loading PageState counts:
+// Reports an app page that loads for too long, once per continuous load. When that is, and what of the route a report may name,
+// is Rattle's to say: rattle/rules/10-record/record_watch. Only the shared loading PageState counts:
 // an EmptyTitle (data-slot="empty-title") whose whole text is the loading title, as in the app's
 // apps/bombadil/specs/pageState.ts. Chat and other spinners never carry that slot with that text; the chat panel is left out.
 // Nothing is written anywhere: the caller gets the route, never the URL.
+import { createHash } from 'node:crypto';
 import type { Page } from 'playwright';
+import { routeParts, slowEvent, type Load } from '../console/rattle-record.ts';
 
 export type SlowLoad = { path: string; startedAt: number; elapsedMs: number };
 
 // pageState.loading.title in the app's en.json and ro.json, plus the three-dot spelling.
 const TITLES = ['Loading…', 'Se încarcă…', 'Loading...', 'Se încarcă...'];
-// Letters and hyphens only: row ids are UUIDs and keys carry digits, so neither passes.
-const NAME = /^[a-z][a-z-]{0,31}$/;
 
 // Runs in the page. No named inner functions: tsx would wrap them in a __name helper the page does not have.
 const read = async (titles: string[]) => {
@@ -39,41 +40,49 @@ const decode = (part: string) => {
   }
 };
 
-// The decoded route without query, hash, ids or keys: /cubes/<pack>/<cube> at most, otherwise its first part, cut at the
-// first part that is no plain name. null on /pair, which is never watched.
+// The decoded route as far as a report may name it, without query, hash, ids or keys. null for a page that is never watched.
 const pathOf = (href: string): string | null => {
   const parts = new URL(href).pathname.split('/').flatMap((part) => decode(part).split('/')).filter(Boolean);
-  if (parts[0] === 'pair') return null;
-  const kept: string[] = [];
-  for (const part of parts.slice(0, parts[0] === 'cubes' ? 3 : 1)) {
-    if (!NAME.test(part)) break;
-    kept.push(part);
-  }
-  return `/${kept.join('/')}`;
+  const count = routeParts(parts);
+  return count === null ? null : `/${parts.slice(0, count).join('/')}`;
 };
 
-/** Polls the page every intervalMs; returns stop, synchronous and idempotent, after which onSlow is never called. */
-export function watchLoading(page: Page, onSlow: (event: SlowLoad) => void, limitMs = 5000, intervalMs = 200): () => void {
+const unanswered = (error: unknown): void => { throw error; };
+
+/** Polls the page every intervalMs; returns stop, synchronous and idempotent, after which onSlow is never called. Without
+ * limitMs Rattle takes its own limit. A look without an answer from Rattle ends the watch and goes to onError; without one it
+ * is an unhandled rejection, never a page that counts as loaded. */
+export function watchLoading(
+  page: Page, onSlow: (event: SlowLoad) => void, limitMs?: number, intervalMs = 200, onError: (error: unknown) => void = unanswered,
+): () => void {
   let stopped = false;
-  // The load being timed: its document and URL, when it was first seen, whether it was reported.
-  let load: { key: string; startedAt: number; reported: boolean } | undefined;
+  // The load being timed, as Rattle left it after the last look.
+  let load: Load | null = null;
+  const look = (seen: { href: string; origin: number; shown: boolean } | undefined): SlowLoad | undefined => {
+    const path = seen ? pathOf(seen.href) : null;
+    // The address never leaves this process: the key is a digest of the document and its URL.
+    const key = seen && createHash('sha256').update(`${seen.origin} ${seen.href}`).digest('hex');
+    const next = slowEvent(load, seen && key ? { key, isShown: seen.shown, isWatched: path !== null } : null, Date.now(), limitMs);
+    load = next.load;
+    if (next.slow === null || !next.load || path === null) return undefined;
+    return { path, startedAt: Number(next.load.started_at), elapsedMs: Number(next.slow) };
+  };
   const tick = async () => {
     const seen = await page.evaluate(read, TITLES).catch(() => undefined);
     if (stopped) return;
     if (!seen && page.isClosed()) return stop();
-    const path = seen?.shown ? pathOf(seen.href) : null;
-    if (!seen || path === null) load = undefined;
-    else {
-      const key = `${seen.origin} ${seen.href}`;
-      if (load?.key !== key) load = { key, startedAt: Date.now(), reported: false };
-      const elapsedMs = Date.now() - load.startedAt;
-      if (!load.reported && elapsedMs >= limitMs) {
-        load.reported = true;
-        // The caller's error stays out of the polling loop, which runs on a timer with nobody to catch it.
-        try {
-          onSlow({ path, startedAt: load.startedAt, elapsedMs });
-        } catch {}
-      }
+    let slow: SlowLoad | undefined;
+    try {
+      slow = look(seen);
+    } catch (error) {
+      stop();
+      return onError(error);
+    }
+    if (slow) {
+      // The caller's error stays out of the polling loop, which runs on a timer with nobody to catch it.
+      try {
+        onSlow(slow);
+      } catch {}
     }
     timer = setTimeout(tick, intervalMs).unref();
   };

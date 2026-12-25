@@ -1,7 +1,11 @@
 // LAN gateway for the console (MSQA_LAN=1). 192.0.2.1:7418 takes only what the HTTPS reverse proxy sends for
 // midscene (console, behind a session) and midscene-report (signed report links, no session) and forwards it to
 // 127.0.0.1 / 127.0.0.2 on the console port; 127.0.0.1:7418 takes only /connect, for access.ts. Anything else is refused
-// before access or the console sees it. Nothing is logged: URLs carry report signatures and connect codes.
+// before access or the console sees it. No request is logged: URLs carry report signatures and connect codes.
+// What passes, and what crosses in each direction, is Rattle's to say: rattle/rules/05-http.
+import {
+  askAfterAccess, askCrossing, askLanGate, askLocalGate, askLocation, isPassedBack, refusalStatus, type Flaw,
+} from './rattle-http.ts';
 import { site } from './site.ts';
 import { once } from 'node:events';
 import { createServer, request, type IncomingMessage, type OutgoingHttpHeaders, type Server, type ServerResponse } from 'node:http';
@@ -19,94 +23,87 @@ export const LOCAL_HOST = '127.0.0.1:7418';
 export const CONSOLE_HOST = site.consoleHost;
 export const REPORT_HOST = site.reportHost;
 
-const refuse = (res: ServerResponse, status: number, message: string) => {
-  res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
-  res.end(message);
+const WORDS: Partial<Record<Flaw, string>> = {
+  Foreign: 'Refuzat: Host sau Origin străin',
+  ForeignHost: 'Refuzat: Host străin',
+  ForeignOrigin: 'Refuzat: Origin străin',
+  BadPath: 'Cale refuzată',
+  UnknownPath: 'Inexistent',
+  BadMethod: 'Metodă refuzată',
+  ForeignRedirect: 'Refuzat: redirect străin',
+  NoConsole: 'Consola nu răspunde',
+  NoAccess: 'Accesul nu se poate verifica',
+};
+const refuse = (res: ServerResponse, flaw: Flaw) => {
+  res.writeHead(refusalStatus(flaw), { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+  res.end(WORDS[flaw] ?? 'Refuzat');
 };
 
-// A path the console resolves, never a URL: absolute-form, // (protocol-relative) and \ (read as / by browsers) are out.
-const localPath = (url: string | undefined) => url !== undefined && url.startsWith('/') && !url.includes('//') && !url.includes('\\');
-
-// Origin, when sent, must be the host's own; required marks POST on the LAN, where a browser always sends one.
-const sameOrigin = (req: IncomingMessage, origin: string, required: boolean) =>
-  req.headers.origin === undefined ? !required : req.headers.origin === origin;
-
-const RESPONSE_HEADERS = [
-  'content-type',
-  'content-length',
-  'accept-ranges',
-  'content-range',
-  'content-security-policy',
-  'x-content-type-options',
-  'referrer-policy',
-  'cross-origin-opener-policy',
-  'cross-origin-resource-policy',
-];
-
-// Relative redirects stay; the report link moves to the report host, signature untouched. Any other target is refused.
-const publicLocation = (location: string, port: number) => {
-  if (location.startsWith('/') && !location.startsWith('//') && !location.includes('\\')) return location;
-  const report = new RegExp(`^http://127\\.0\\.0\\.2:${port}(/report/[^/?#\\\\]+\\?[^#\\\\]*)$`).exec(location);
-  return report ? `https://${REPORT_HOST}${report[1]}` : undefined;
+// Without an answer from Rattle there is nothing to send, not even a status: the connection closes and nothing goes on. A throw
+// in one of these event handlers would end the whole console.
+const decided = (res: ServerResponse, work: () => void) => {
+  try {
+    work();
+  } catch (error) {
+    console.error(`Gateway: request closed without a decision (${error instanceof Error ? error.name : 'unknown error'})`);
+    res.destroy();
+  }
 };
 
 // Streams the request to the console on a fixed address. Only the body and its type cross: no cookie, credential or
 // forwarded header; Host (and Origin for POST) are the console's own, so its guard sees a local request.
-const forward = (req: IncomingMessage, res: ServerResponse, ip: string, port: number) => {
-  const post = req.method === 'POST';
+const forward = (req: IncomingMessage, res: ServerResponse, isReport: boolean, port: number) => {
+  const ip = isReport ? '127.0.0.2' : '127.0.0.1';
+  const crossing = askCrossing(req, isReport);
   const headers: OutgoingHttpHeaders = { host: `${ip}:${port}` };
-  if (ip === '127.0.0.1' && req.method === 'GET' && /^\/runs\/[^/?]+\/videos\/[^/?]+(?:\?|$)/.test(req.url ?? '') && req.headers.range) {
-    headers.range = req.headers.range;
-  }
-  if (post) {
+  if (crossing.has_range) headers.range = req.headers.range;
+  if (crossing.is_post) {
     headers.origin = `http://${ip}:${port}`;
     if (req.headers['content-type'] !== undefined) headers['content-type'] = req.headers['content-type'];
-    if (/^\d+$/.test(req.headers['content-length'] ?? '')) headers['content-length'] = req.headers['content-length'];
+    if (crossing.has_length) headers['content-length'] = req.headers['content-length'];
   }
   const upstream = request({ host: ip, port, method: req.method, path: req.url, headers }, (answer) => {
-    const location = answer.headers.location === undefined ? undefined : publicLocation(answer.headers.location, port);
-    if (answer.headers.location !== undefined && location === undefined) {
-      answer.resume();
-      return refuse(res, 502, 'Refuzat: redirect străin');
-    }
-    const out: OutgoingHttpHeaders = { 'cache-control': 'no-store' };
-    for (const name of RESPONSE_HEADERS) if (answer.headers[name] !== undefined) out[name] = answer.headers[name];
-    if (location !== undefined) out.location = location;
-    res.writeHead(answer.statusCode ?? 502, out);
-    pipeline(answer, res, () => {});
+    decided(res, () => {
+      const out: OutgoingHttpHeaders = { 'cache-control': 'no-store' };
+      if (answer.headers.location !== undefined) {
+        const location = askLocation(answer.headers.location, `http://127.0.0.2:${port}`, REPORT_HOST);
+        if (location === undefined) {
+          answer.resume();
+          return refuse(res, 'ForeignRedirect');
+        }
+        out.location = location;
+      }
+      for (const [name, value] of Object.entries(answer.headers)) if (isPassedBack(name)) out[name] = value;
+      res.writeHead(answer.statusCode ?? refusalStatus('NoConsole'), out);
+      pipeline(answer, res, () => {});
+    });
+    if (res.destroyed) answer.destroy();
   });
-  upstream.on('error', () => (res.headersSent ? res.destroy() : refuse(res, 502, 'Consola nu răspunde')));
-  if (post) pipeline(req, upstream, () => {});
+  upstream.on('error', () => decided(res, () => (res.headersSent ? res.destroy() : refuse(res, 'NoConsole'))));
+  if (crossing.is_post) pipeline(req, upstream, () => {});
   else upstream.end();
 };
 
-export const localGateway = (access: Access) => (req: IncomingMessage, res: ServerResponse) => {
-  if (req.headers.host !== LOCAL_HOST || !sameOrigin(req, `http://${LOCAL_HOST}`, false)) return refuse(res, 403, 'Refuzat: Host sau Origin străin');
-  if (!/^\/connect(\?|$)/.test(req.url ?? '')) return refuse(res, 404, 'Inexistent');
-  if (req.method !== 'GET' && req.method !== 'POST') return refuse(res, 405, 'Metodă refuzată');
+export const localGateway = (access: Access) => (req: IncomingMessage, res: ServerResponse) => decided(res, () => {
+  const flaw = askLocalGate(req);
+  if (flaw) return refuse(res, flaw);
   access.local(req, res);
-};
+});
 
-export const lanGateway = (access: Access, port: number) => (req: IncomingMessage, res: ServerResponse) => {
-  const host = req.headers.host;
-  if (req.headers['x-forwarded-proto'] !== 'https' || (host !== CONSOLE_HOST && host !== REPORT_HOST)) return refuse(res, 403, 'Refuzat: Host străin');
-  if (!localPath(req.url)) return refuse(res, 400, 'Cale refuzată');
-  if (!sameOrigin(req, `https://${host}`, req.method === 'POST')) return refuse(res, 403, 'Refuzat: Origin străin');
-  if (host === REPORT_HOST) {
-    if (req.method !== 'GET') return refuse(res, 405, 'Metodă refuzată');
-    // The console checks the signature; the gateway only lets report links through.
-    if (!/^\/report\/[^/?]+(\?|$)/.test(req.url ?? '')) return refuse(res, 404, 'Inexistent');
-    return forward(req, res, '127.0.0.2', port);
-  }
-  if (req.method !== 'GET' && req.method !== 'POST') return refuse(res, 405, 'Metodă refuzată');
+export const lanGateway = (access: Access, port: number) => (req: IncomingMessage, res: ServerResponse) => decided(res, () => {
+  const route = askLanGate(req, CONSOLE_HOST, REPORT_HOST);
+  if (route.tag === 'Refused') return refuse(res, route.value);
+  // The console checks the signature; the gateway only lets report links through.
+  if (route.tag === 'Report') return forward(req, res, true, port);
   access.authorize(req, res).then(
-    (ok) => {
-      if (ok && !res.headersSent) forward(req, res, '127.0.0.1', port);
-      else if (!res.headersSent) refuse(res, 403, 'Refuzat');
-    },
-    () => (res.headersSent ? res.destroy() : refuse(res, 500, 'Accesul nu se poate verifica')),
+    (ok) => decided(res, () => {
+      const next = askAfterAccess(ok, res.headersSent);
+      if (next === 'Forward') forward(req, res, false, port);
+      else if (next === 'Refuse') refuse(res, 'NoAnswer');
+    }),
+    () => decided(res, () => (res.headersSent ? res.destroy() : refuse(res, 'NoAccess'))),
   );
-};
+});
 
 /** Listens until the scope closes; a bind that fails (address missing, port taken) fails the scope. */
 export const listen = (server: Server, host: string, port: number) =>

@@ -15,8 +15,26 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from '@midscene/test';
 import type { Page } from 'playwright';
-import { isLiteModel, reviewerRunner } from '../console/models.ts';
+import { hostVars, keptVars, limits, maybeText, noCache, routeOf, text, textOf, units, unitsOf } from '../console/rattle-supervise.ts';
+import { callOp } from '../console/rattle-transport.ts';
 import { site } from '../console/site.ts';
+import { operations as redaction } from '../rattle/rules/06-redact/redact_wire/ts/codec.ts';
+import {
+  operations, type AgentAnswer, type Args, type Asker, type Image, type LiteAnswer, type RunFlaw, type ToolList, type VerdictText,
+} from '../rattle/rules/08-supervise/supervise_wire/ts/codec.ts';
+import { operations as timeline } from '../rattle/rules/09-timeline/timeline_wire/ts/codec.ts';
+
+const OPS = {
+  prepare_request: noCache(operations.prepare_request),
+  reply_body: noCache(operations.reply_body),
+  parse_reply: noCache(operations.parse_reply),
+  agent_env: noCache(operations.agent_env),
+  check_run: noCache(operations.check_run),
+  route_model: noCache(operations.route_model),
+  check_verdict: noCache(operations.check_verdict),
+  lite_step: noCache(operations.lite_step),
+  execution_record: noCache(timeline.execution_record),
+};
 
 const MODEL = 'claude-haiku-5-5';
 const OPUS = 'claude-opus-5-5';
@@ -24,13 +42,6 @@ const RUNNER = 'claude';
 const AGENT = 'midscene-haiku';
 const AGENT_FILE = fileURLToPath(new URL('./midscene-haiku.yaml', import.meta.url));
 const CONFIG_LINKS = ['machine.yaml', 'models.yaml', 'runners', 'defaults.yaml'];
-// agent-run stops the run itself after RUN_S; haiku() gives up 30 s later.
-const RUN_S = 180;
-const LIMIT_MS = (RUN_S + 30) * 1000;
-const IMAGE_MAX = 20 * 1024 * 1024;
-const DATA_IMAGE = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/;
-// The only host variables agent-run sees: no MIDSCENE_*, TARGET_* or keys.
-const HOST_VARS = ['HOME', 'PATH', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'TZ', 'TMPDIR'];
 
 export interface Message {
   content: string | null;
@@ -48,11 +59,11 @@ const agentRun: Exec = (args, options) =>
     );
   });
 
-function json(text: string, what: string): unknown {
+function readJson(source: string): { value: unknown } | undefined {
   try {
-    return JSON.parse(text);
+    return { value: JSON.parse(source) };
   } catch {
-    throw new Error(`${what} is not JSON`);
+    return undefined;
   }
 }
 
@@ -60,7 +71,24 @@ function json(text: string, what: string): unknown {
 const invalid = (what: string, error: z.ZodError) =>
   new Error(`${what} is invalid: ${error.issues.map((issue) => `${issue.path.join('.') || '(root)'} ${issue.code}`).join(', ')}`);
 
-const Tools = z.array(z.object({ type: z.literal('function'), function: z.object({ name: z.string().min(1) }) })).optional();
+/** The tools of a request; one without tools has an empty list, and one whose tools are no list has null. */
+function toolList(tools: unknown): ToolList | null {
+  if (tools === undefined) return { items: [] };
+  if (!Array.isArray(tools)) return null;
+  return { items: tools.map((tool) => ({ is_function: tool?.type === 'function', name: maybeText(tool?.function?.name) })) };
+}
+
+/** An image_url: the bytes it holds, none when it is no base64, and what the rule reads of it. */
+function readImage(url: unknown): { bytes: Buffer; facts: Image } {
+  const whole = typeof url === 'string' ? url : '';
+  const start = whole.slice(0, whole.indexOf(',') + 1);
+  const data = whole.slice(start.length);
+  const is_base64 = /^[A-Za-z0-9+/]+={0,2}$/.test(data);
+  const bytes = Buffer.from(is_base64 ? data : '', 'base64');
+  // 64 bytes are more than any start the rule accepts.
+  return { bytes, facts: { start: Buffer.from(start).subarray(0, 64), is_base64, size: bytes.length } };
+}
+const EXTENSIONS = { Png: 'png', Jpg: 'jpg', Webp: 'webp', Gif: 'gif' };
 
 interface Prepared {
   body: Record<string, unknown>;
@@ -72,35 +100,42 @@ interface Prepared {
 /** The request as the agent reads it: messages, tools, tool_choice and response_format only, every image_url saved under `dir`. */
 export async function prepare(request: Record<string, unknown>, dir: string): Promise<Prepared> {
   const { messages, tools, tool_choice, response_format } = request;
-  if (!Array.isArray(messages) || messages.length === 0) throw new Error('the request has no messages');
-  const parsedTools = Tools.safeParse(tools);
-  if (!parsedTools.success) throw invalid('request.tools', parsedTools.error);
-  let images = 0;
-  const save = async (url: unknown) => {
-    const match = typeof url === 'string' ? DATA_IMAGE.exec(url) : null;
-    if (!match) throw new Error('image_url must be a base64 data:image/png, jpeg, webp or gif URL');
-    const bytes = Buffer.from(match[2], 'base64');
-    if (bytes.length === 0 || bytes.length > IMAGE_MAX) throw new Error(`an image has ${bytes.length} bytes, outside 1..${IMAGE_MAX}`);
-    const path = join(dir, `image-${++images}.${match[1] === 'jpeg' ? 'jpg' : match[1]}`);
-    await writeFile(path, bytes, { mode: 0o600, flag: 'wx' });
-    return path;
-  };
-  const localize = async (value: unknown): Promise<unknown> => {
-    if (Array.isArray(value)) return Promise.all(value.map(localize));
+  const images: { bytes: Buffer; facts: Image; file: { type: 'image_file'; path: string } }[] = [];
+  // Every image in order; its path is known only after the rule named its kind.
+  const localize = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(localize);
     if (value === null || typeof value !== 'object') return value;
     const object = value as Record<string, unknown>;
     if (object.type === 'image_url') {
       const image = object.image_url;
-      return { type: 'image_file', path: await save(typeof image === 'string' ? image : (image as { url?: unknown } | undefined)?.url) };
+      const file = { type: 'image_file' as const, path: '' };
+      images.push({ ...readImage(typeof image === 'string' ? image : (image as { url?: unknown } | undefined)?.url), file });
+      return file;
     }
-    return Object.fromEntries(await Promise.all(Object.entries(object).map(async ([key, item]) => [key, await localize(item)] as const)));
+    return Object.fromEntries(Object.entries(object).map(([key, item]) => [key, localize(item)]));
   };
-  const format = (response_format as { type?: unknown } | undefined)?.type;
+  const local = localize(messages);
+  const offered = toolList(tools);
+  const answer = callOp(OPS.prepare_request, {
+    messages: Array.isArray(messages) ? messages.length : null,
+    tools: offered,
+    images: images.map((image) => image.facts),
+    format: maybeText((response_format as { type?: unknown } | undefined)?.type),
+  });
+  if (answer.tag === 'NoMessages') throw new Error('the request has no messages');
+  if (answer.tag === 'BadTools') throw new Error('request.tools is invalid');
+  if (answer.tag === 'BadImage') throw new Error('image_url must be a base64 data:image/png, jpeg, webp or gif URL');
+  if (answer.tag === 'BadSize') throw new Error(`an image has ${images[answer.value].bytes.length} bytes, none or too many`);
+  const { kinds, wants_json } = answer.value;
+  await Promise.all(images.map(async ({ bytes, file }, at) => {
+    file.path = join(dir, `image-${at + 1}.${EXTENSIONS[kinds[at]]}`);
+    await writeFile(file.path, bytes, { mode: 0o600, flag: 'wx' });
+  }));
   return {
-    body: { messages: await localize(messages), tools, tool_choice, response_format },
-    toolNames: new Set((parsedTools.data ?? []).map((tool) => tool.function.name)),
-    jsonFormat: format === 'json_object' || format === 'json_schema',
-    images,
+    body: { messages: local, tools, tool_choice, response_format },
+    toolNames: new Set((offered?.items ?? []).flatMap(({ name }) => (name ? [textOf(name)] : []))),
+    jsonFormat: wants_json,
+    images: images.length,
   };
 }
 
@@ -117,61 +152,91 @@ const Reply = z.strictObject({
     .optional(),
 });
 
+const MASK = '[REDACTED]';
+/** The part of an agent's text that is its reply, without the one fence tolerated around it. undefined when agent-run masked a
+ * value: the text has a mask that the request did not have. */
+function replyBody(reply: string, wasMasked: boolean): string | undefined {
+  const whole = reply.trim();
+  const bytes = Buffer.from(whole);
+  const part = callOp(OPS.reply_body, {
+    head: bytes.subarray(0, 8), tail: bytes.subarray(-4), size: bytes.length, is_masked: reply.includes(MASK), was_masked: wasMasked,
+  });
+  if (part === 'Masked') return undefined;
+  if (part === 'Whole') return whole;
+  return whole.slice((part === 'Fenced' ? '```\n' : '```json\n').length, -'\n```'.length);
+}
+
+function argsOf(source: string): Args {
+  const read = readJson(source);
+  if (!read) return 'NotJson';
+  return read.value !== null && typeof read.value === 'object' && !Array.isArray(read.value) ? 'Object' : 'NotObject';
+}
+
 /** The agent's final text as one assistant message, refused unless it keeps the request's tools and format. */
-export function parseReply(text: string, prepared: Pick<Prepared, 'toolNames' | 'jsonFormat'>): Message {
-  // A fence around the whole answer is the one wrapping tolerated.
-  const body = text.trim().replace(/^```(?:json)?\n([\s\S]*)\n```$/, '$1');
-  const parsed = Reply.safeParse(json(body, 'the haiku reply'));
-  if (!parsed.success) throw invalid('the haiku reply', parsed.error);
-  const { content } = parsed.data;
-  // Claude Code sometimes closes a content-only reply with "tool_calls":[]; an empty list calls nothing.
-  const tool_calls = parsed.data.tool_calls?.length ? parsed.data.tool_calls : undefined;
-  if (!content && !tool_calls) throw new Error('the haiku reply has neither content nor tool_calls');
-  if (!tool_calls) {
-    if (prepared.jsonFormat && content !== null) json(content, 'the haiku content under a JSON response_format');
-    return { content };
+export function parseReply(reply: string, prepared: Pick<Prepared, 'toolNames' | 'jsonFormat'>): Message {
+  // Nobody says here what the request held, so a mask is no reason to refuse; askClaude() refuses it first.
+  return readReply(replyBody(reply, true) ?? '', prepared);
+}
+
+function readReply(body: string, prepared: Pick<Prepared, 'toolNames' | 'jsonFormat'>): Message {
+  const read = readJson(body);
+  const shape = read && Reply.safeParse(read.value);
+  const message = shape?.data;
+  const content = message?.content ?? null;
+  const calls = message?.tool_calls ?? [];
+  const answer = callOp(OPS.parse_reply, {
+    message: message ? {
+      content: content === null ? null : { is_empty: content === '', is_json: readJson(content) !== undefined },
+      calls: calls.map((call) => ({ name: text(call.function.name), args: argsOf(call.function.arguments) })),
+    } : null,
+    tools: [...prepared.toolNames].map(text),
+    wants_json: prepared.jsonFormat,
+  });
+  switch (answer.tag) {
+    case 'Content':
+      return { content };
+    case 'Calls':
+      return {
+        content,
+        tool_calls: calls.map((call) => ({ id: call.id ?? `call_${randomUUID()}`, type: 'function' as const, function: call.function })),
+      };
+    case 'Malformed':
+      throw shape?.error ? invalid('the haiku reply', shape.error) : new Error('the haiku reply is not JSON');
+    case 'Empty':
+      throw new Error('the haiku reply has neither content nor tool_calls');
+    case 'ContentNotJson':
+      throw new Error('the haiku content under a JSON response_format is not JSON');
+    case 'UnknownTool':
+      throw new Error(`the haiku reply calls ${calls[answer.value].function.name}, not a tool of the request`);
+    case 'ArgumentsNotJson':
+      throw new Error(`the arguments of ${calls[answer.value].function.name} is not JSON`);
+    case 'ArgumentsNotObject':
+      throw new Error(`the arguments of ${calls[answer.value].function.name} are not a JSON object`);
   }
-  return {
-    content,
-    tool_calls: tool_calls.map((call) => {
-      const { name, arguments: args } = call.function;
-      if (!prepared.toolNames.has(name)) throw new Error(`the haiku reply calls ${name}, not a tool of the request`);
-      const value = json(args, `the arguments of ${name}`);
-      if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error(`the arguments of ${name} are not a JSON object`);
-      return { id: call.id ?? `call_${randomUUID()}`, type: 'function' as const, function: { name, arguments: args } };
-    }),
-  };
 }
 
 // agent-run masks in its output the value of every field named like a secret, projectKey and issueKey included, so a tool call
 // would reach the app with "[REDACTED]" for a project. The agent reads and writes those names with a final "_", which is not masked.
-const SECRET_NAME = String.raw`(?:(?<=[a-z0-9])(?<!\\[a-z])(?:Key|Token|Secret|Password)|(?<=[_-])(?:key|token|secret|password))`;
-const hideNames = (text: string) => text.replace(new RegExp(String.raw`${SECRET_NAME}(?!\w)`, 'g'), '$&_');
-const showNames = (text: string) => text.replace(new RegExp(String.raw`(${SECRET_NAME})_(?!\w)`, 'g'), '$1');
-const MASK = '[REDACTED]';
+const hideNames = (source: string) => unitsOf(callOp(redaction.hide_names, units(source)));
+const showNames = (source: string) => unitsOf(callOp(redaction.show_names, units(source)));
 
-function hostEnv() {
-  const env: Record<string, string> = {};
-  for (const name of HOST_VARS) {
-    const value = process.env[name];
-    if (value) env[name] = value;
-  }
-  return env;
-}
+/** The only host variables agent-run sees: no MIDSCENE_*, TARGET_* or keys. */
+const hostEnv = () => keptVars(process.env, callOp(OPS.agent_env, hostVars(process.env)));
 
-/** Runs `body` with a signal that also fires after LIMIT_MS. */
+/** Runs `body` with a signal that also fires when the time of an answer is over. */
 async function limited<T>(name: string, signal: AbortSignal, body: (limit: AbortSignal) => Promise<T>): Promise<T> {
   signal.throwIfAborted();
-  const limit = AbortSignal.any([signal, AbortSignal.timeout(LIMIT_MS)]);
+  const { answer_ms } = limits();
+  const limit = AbortSignal.any([signal, AbortSignal.timeout(answer_ms)]);
   try {
     return await body(limit);
   } catch (error) {
-    if (limit.aborted && !signal.aborted) throw new Error(`${name} gave no answer within ${LIMIT_MS / 1000} s`);
+    if (limit.aborted && !signal.aborted) throw new Error(`${name} gave no answer within ${answer_ms / 1000} s`);
     throw error;
   }
 }
 
-/** Runs `body` in a private directory removed in every case, with a signal that also fires after LIMIT_MS. */
+/** Runs `body` in a private directory removed in every case, with the signal of limited(). */
 function inPrivateDir<T>(name: string, signal: AbortSignal, body: (root: string, limit: AbortSignal) => Promise<T>): Promise<T> {
   return limited(name, signal, async (limit) => {
     // mkdtemp makes it 0700; everything below is the caller's only.
@@ -191,19 +256,40 @@ async function logRun(entry: Record<string, string>) {
   if (runDir) await appendFile(join(runDir, 'haiku.jsonl'), `${JSON.stringify(entry)}\n`, { mode: 0o600 });
 }
 
-/** `agent-run args` (a --wait-alive start), then attach to the same run_id; both must show exactly `runner` and `model`, the end state done with a text. */
+const Run = z.object({ run_id: z.string(), runner: z.string(), model: z.string(), state: z.string(), result_text: z.string().optional() });
+
+/** One answer of agent-run: what the rule reads of it, the run when it is one, and why it is none. */
+function readRun(stdout: string): { facts: AgentAnswer; run?: z.infer<typeof Run>; error?: z.ZodError } {
+  const read = readJson(stdout);
+  if (!read) return { facts: { tag: 'NotJson' } };
+  const { data: run, error } = Run.safeParse(read.value);
+  if (!run) return { facts: { tag: 'Malformed' }, error };
+  const value = { run_id: text(run.run_id), runner: text(run.runner), model: text(run.model), state: text(run.state), has_text: Boolean(run.result_text) };
+  return { facts: { tag: 'Run', value }, run };
+}
+
+const badRun = (what: string, flaw: RunFlaw, error?: z.ZodError) => {
+  if (error) return invalid(what, error);
+  const bad = [flaw.bad_id && 'run_id invalid_format', flaw.bad_runner && 'runner invalid_value', flaw.bad_model && 'model invalid_value'];
+  return new Error(`${what} is invalid: ${bad.filter(Boolean).join(', ')}`);
+};
+
+/** `agent-run args` (a --wait-alive start), then attach to the same run_id; the rule checks both answers against `runner` and `model`. */
 async function runOnce(exec: Exec, args: string[], options: Parameters<Exec>[1], runner: string, model: string, name: string) {
-  const Run = z.object({ run_id: z.string().uuid(), runner: z.literal(runner), model: z.literal(model), state: z.string(), result_text: z.string().optional() });
-  const runFrom = (stdout: string, what: string) => {
-    const parsed = Run.safeParse(json(stdout, what));
-    if (!parsed.success) throw invalid(what, parsed.error);
-    return parsed.data;
-  };
-  const alive = runFrom(await exec(args, options), 'agent-run --wait-alive output');
-  const done = runFrom(await exec(['attach', alive.run_id, '--json', '--timeout', String(RUN_S + 20)], options), `agent-run attach ${alive.run_id} output`);
-  if (done.run_id !== alive.run_id) throw new Error(`agent-run attach ${alive.run_id} answered for ${done.run_id}`);
-  if (done.state !== 'done' || !done.result_text) throw new Error(`${name} run ${alive.run_id} ended ${done.state} without a reply`);
-  return { run_id: done.run_id, text: done.result_text };
+  const asked = { runner: text(runner), model: text(model) };
+  const alive = readRun(await exec(args, options));
+  const begun = callOp(OPS.check_run, { ...asked, alive: alive.facts, done: null });
+  if (begun.tag === 'AliveInvalid') throw badRun('agent-run --wait-alive output', begun.value, alive.error);
+  if (begun.tag !== 'Attach' || !alive.run) throw new Error('agent-run --wait-alive output is not JSON');
+  const { run_id } = alive.run;
+  const attach = `agent-run attach ${run_id}`;
+  const done = readRun(await exec(['attach', run_id, '--json', '--timeout', `${limits().attach_s}`], options));
+  const ended = callOp(OPS.check_run, { ...asked, alive: alive.facts, done: done.facts });
+  if (ended.tag === 'DoneInvalid') throw badRun(`${attach} output`, ended.value, done.error);
+  if (ended.tag === 'OtherRun') throw new Error(`${attach} answered for ${done.run?.run_id}`);
+  if (ended.tag === 'NoReply') throw new Error(`${name} run ${run_id} ended ${done.run?.state} without a reply`);
+  if (ended.tag !== 'Reply' || !done.run?.result_text) throw new Error(`${attach} output is not JSON`);
+  return { run_id, text: done.run.result_text };
 }
 
 /** One chat completion request answered by a Claude model through the midscene-haiku agent; `log` appends the run to MIDSCENE_RUN_DIR/haiku.jsonl. */
@@ -220,16 +306,22 @@ async function askClaude(model: string, request: Record<string, unknown>, signal
     const prepared = await prepare(request, work);
     const file = join(work, 'request.json');
     // Pretty, so Read can page it by lines; the counts let the agent check it read everything.
-    const text = hideNames(JSON.stringify(prepared.body, null, 2));
-    await writeFile(file, text, { mode: 0o600, flag: 'wx' });
+    const sent = hideNames(JSON.stringify(prepared.body, null, 2));
+    await writeFile(file, sent, { mode: 0o600, flag: 'wx' });
     const options = { cwd: work, env: { ...hostEnv(), AGENT_RUN_CONFIG_DIR: config }, signal: limit };
-    const task = `Answer the QA model request in ${file}: read all ${text.split('\n').length} lines of it, with offset and limit when Read returns only part, and all ${prepared.images} image files it lists, then play the next assistant turn and reply with the one JSON message your instructions define.`;
-    const run = await runOnce(exec, [AGENT, task, '--model', model, '--cwd', work, '--timeout', String(RUN_S), '--wait-alive', '--json'], options, RUNNER, model, name);
+    const task = `Answer the QA model request in ${file}: read all ${sent.split('\n').length} lines of it, with offset and limit when Read returns only part, and all ${prepared.images} image files it lists, then play the next assistant turn and reply with the one JSON message your instructions define.`;
+    const run = await runOnce(exec, [AGENT, task, '--model', model, '--cwd', work, '--timeout', `${limits().agent_s}`, '--wait-alive', '--json'], options, RUNNER, model, name);
     if (log && exec === agentRun) await logRun({ run_id: run.run_id, model, runner: RUNNER });
-    // A mask the request did not have is agent-run's, not the model's answer.
-    if (run.text.includes(MASK) && !text.includes(MASK)) throw new Error(`agent-run masked a value in the reply of ${run.run_id}`);
-    return { reply: parseReply(showNames(run.text), prepared), runId: run.run_id };
+    const body = replyBody(run.text, sent.includes(MASK));
+    if (body === undefined) throw new Error(`agent-run masked a value in the reply of ${run.run_id}`);
+    return { reply: readReply(showNames(body), prepared), runId: run.run_id };
   });
+}
+
+/** Who answers a question about `model`, and the model that is asked: the rule names one when none is given. */
+function routed(asker: Asker, model: string | undefined, images = 0) {
+  const answer = callOp(OPS.route_model, { asker, model: maybeText(model), route: model === undefined ? 'Unrouted' : routeOf(model), images });
+  return { model: textOf(answer.model), way: answer.way };
 }
 
 /** One chat completion request answered by Claude Haiku 5.5 through agent-run; throws on any run or reply it cannot trust. */
@@ -239,8 +331,9 @@ export async function haiku(request: Record<string, unknown>, signal: AbortSigna
 
 /** One chat completion request answered by Claude Opus 5.5 through agent-run, tool calls included; refused unless agent-run routes it to claude. */
 export async function opusCompletion(request: Record<string, unknown>, signal: AbortSignal, exec: Exec = agentRun): Promise<Message> {
-  if (reviewerRunner(OPUS) !== RUNNER) throw new Error(`opusCompletion: ${OPUS} is not routed to ${RUNNER}`);
-  return (await askClaude(OPUS, request, signal, exec, true)).reply;
+  const { model, way } = routed('Completion', OPUS);
+  if (way !== 'Claude') throw new Error(`opusCompletion: ${OPUS} is not routed to ${RUNNER}`);
+  return (await askClaude(model, request, signal, exec, true)).reply;
 }
 
 /**
@@ -256,18 +349,18 @@ export async function reviewModel(
   exec: Exec = agentRun,
 ): Promise<{ text: string; traceId: string }> {
   const name = `reviewModel ${model}`;
-  const runner = reviewerRunner(model);
-  if (runner === 'claude') {
+  const { way } = routed('Review', model, images.length);
+  if (way === 'Claude') {
     const content = [{ type: 'text', text: prompt }, ...images.map((url) => ({ type: 'image_url', image_url: { url } }))];
     const { reply, runId } = await askClaude(model, { messages: [{ role: 'user', content }], response_format: { type: 'json_object' } }, signal, exec, false);
     if (reply.tool_calls || reply.content === null) throw new Error(`${name}: the reply is not content only`);
     return { text: reply.content, traceId: runId };
   }
-  if (runner !== 'codex') throw new Error(`${name}: unknown model`);
-  if (images.length > 0) throw new Error(`${name} reads text only, got ${images.length} images`);
+  if (way === 'TextOnly') throw new Error(`${name} reads text only, got ${images.length} images`);
+  if (way !== 'Codex') throw new Error(`${name}: unknown model`);
   return inPrivateDir(name, signal, async (work, limit) => {
-    const args = ['opinion', prompt, '--model', model, '--cwd', work, '--timeout', String(RUN_S), '--wait-alive', '--json'];
-    const run = await runOnce(exec, args, { cwd: work, env: hostEnv(), signal: limit }, runner, model, name);
+    const args = ['opinion', prompt, '--model', model, '--cwd', work, '--timeout', `${limits().agent_s}`, '--wait-alive', '--json'];
+    const run = await runOnce(exec, args, { cwd: work, env: hostEnv(), signal: limit }, 'codex', model, name);
     return { text: run.text, traceId: run.run_id };
   });
 }
@@ -277,19 +370,50 @@ Fatal: a crash or error page such as "Something went wrong", "Application error"
 Not fatal: historical "Failed" badges or statuses in lists, and older chat or thread messages that mention errors.
 Answer with content only, the JSON {"ok":boolean,"reason":string}: ok is true only when the active area shows no fatal error; reason says in one sentence what you saw. When unsure, ok is false.`;
 
-const Verdict = z.strictObject({ ok: z.boolean(), reason: z.string().min(1).max(500) });
+const Verdict = z.strictObject({ ok: z.boolean(), reason: z.string() });
 
-// A chat completion as LiteLLM answers it: one content-only choice; the id goes to haiku.jsonl. Other fields are ignored.
+/** The verdict in a model's text: what the rules read of it, its reason, and why it is none. `trims`: spaces around the reason do not count. */
+export function readVerdict(source: string, trims = false): { facts: VerdictText; reason?: string; error?: z.ZodError } {
+  const read = readJson(source);
+  if (!read) return { facts: { tag: 'NotJson' } };
+  const { data, error } = Verdict.safeParse(read.value);
+  if (!data) return { facts: { tag: 'Malformed' }, error };
+  const { ok, reason } = data;
+  return { facts: { tag: 'Said', value: { ok, reason_size: (trims ? reason.trim() : reason).length } }, reason };
+}
+
+/** Returns only when the rule accepts the verdict in `content`, null for a reply that is not content only. */
+function judge(name: string, content: string | null, refused: string): void {
+  const { facts, reason, error } = readVerdict(content ?? '');
+  const answer = callOp(OPS.check_verdict, { is_content: content !== null, text: facts });
+  if (answer === 'Accepted') return;
+  if (answer === 'NotContent') throw new Error(`${name}: the verdict is not content only, no pass`);
+  if (answer === 'NotJson') throw new Error(`${name} verdict is not JSON`);
+  if (answer === 'Refused') throw new Error(`${name}: ${refused}: ${reason}`);
+  const what = `${name}: no pass, the verdict`;
+  throw error ? invalid(what, error) : new Error(`${what} is invalid: reason ${reason ? 'too_big' : 'too_small'}`);
+}
+
+// A chat completion as LiteLLM answers it, its shape only; the id goes to haiku.jsonl. Other fields are ignored.
 const Completion = z.object({
-  id: z.string().regex(/^[\w.:-]{1,200}$/),
+  id: z.string(),
   model: z.string(),
-  choices: z.array(z.object({ message: z.object({ content: z.string(), tool_calls: z.array(z.unknown()).max(0).nullish() }) })).length(1),
+  choices: z.array(z.object({ message: z.object({ content: z.unknown(), tool_calls: z.array(z.unknown()).nullish() }) })),
 });
+
+/** What stands out in a completion that the rule refused, for the error only. */
+function oddity({ choices }: z.infer<typeof Completion>): string {
+  if (choices.length !== 1) return `choices ${choices.length ? 'too_big' : 'too_small'}`;
+  const [{ message }] = choices;
+  if (message.tool_calls?.length) return 'choices.0.message.tool_calls too_big';
+  return typeof message.content === 'string' ? 'id invalid_format' : 'choices.0.message.content invalid_type';
+}
 
 /** One chat completion by the LiteLLM route `model` at site.litellm, never elsewhere; returns its content, logs a real fetch to haiku.jsonl. */
 async function askLiteLLM(model: string, request: Record<string, unknown>, name: string, signal: AbortSignal, fetcher: typeof fetch): Promise<string> {
   const key = process.env.MIDSCENE_MODEL_API_KEY;
-  if (!key) throw new Error(`${name}: MIDSCENE_MODEL_API_KEY is not set`);
+  const step = (sent: LiteAnswer | null) => callOp(OPS.lite_step, { model: text(model), has_key: Boolean(key), sent });
+  if (step(null) !== 'Send') throw new Error(`${name}: MIDSCENE_MODEL_API_KEY is not set`);
   return limited(name, signal, async (limit) => {
     const init = {
       method: 'POST',
@@ -299,19 +423,33 @@ async function askLiteLLM(model: string, request: Record<string, unknown>, name:
       signal: limit,
     } as const;
     // The error name only: a message could quote the URL or the reply.
+    let failure = 'unknown';
     const response = await fetcher(`${site.litellm}/chat/completions`, init).catch((error: unknown) => {
-      throw new Error(`${name}: the LiteLLM request failed (${error instanceof Error ? error.name : 'unknown'})`);
+      if (error instanceof Error) failure = error.name;
+      return undefined;
     });
-    if (!response.ok) {
+    const begun = step(response ? { tag: 'Status', value: response.status } : { tag: 'Failed' });
+    if (!response) throw new Error(`${name}: the LiteLLM request failed (${failure})`);
+    if (begun !== 'Read') {
       await response.body?.cancel();
       throw new Error(`${name}: LiteLLM answered HTTP ${response.status}`);
     }
-    const parsed = Completion.safeParse(json(await response.text(), `${name}: the LiteLLM reply`));
-    if (!parsed.success) throw invalid(`${name}: the LiteLLM reply`, parsed.error);
-    // LiteLLM may name the route without its sub/ prefix.
-    if (parsed.data.model !== model && `sub/${parsed.data.model}` !== model) throw new Error(`${name}: LiteLLM answered for another model`);
-    if (fetcher === globalThis.fetch) await logRun({ model, runner: 'litellm', run_id: parsed.data.id });
-    return parsed.data.choices[0].message.content;
+    const read = readJson(await response.text());
+    const shape = read && Completion.safeParse(read.value);
+    const completion = shape?.data;
+    const ended = step(!read ? { tag: 'NotJson' } : !completion ? { tag: 'Malformed' } : { tag: 'Completion', value: {
+      id: text(completion.id),
+      model: text(completion.model),
+      choices: completion.choices.map(({ message }) => ({ has_content: typeof message.content === 'string', calls: message.tool_calls?.length ?? 0 })),
+    } });
+    const what = `${name}: the LiteLLM reply`;
+    if (ended === 'NotJson') throw new Error(`${what} is not JSON`);
+    if (ended === 'OtherModel') throw new Error(`${name}: LiteLLM answered for another model`);
+    const content = completion?.choices[0]?.message.content;
+    if (ended !== 'Accept' || !completion || typeof content !== 'string')
+      throw shape?.error ? invalid(what, shape.error) : new Error(`${what} is invalid: ${completion ? oddity(completion) : '(root)'}`);
+    if (fetcher === globalThis.fetch) await logRun({ model, runner: 'litellm', run_id: completion.id });
+    return content;
   });
 }
 
@@ -321,9 +459,8 @@ async function askLiteLLM(model: string, request: Record<string, unknown>, name:
  */
 export async function checkScreen(page: Page, name: string, signal: AbortSignal, exec: Exec = agentRun, fetcher: typeof fetch = fetch): Promise<void> {
   signal.throwIfAborted();
-  const model = process.env.MIDSCENE_MODEL_NAME ?? MODEL;
-  const claude = model === MODEL || reviewerRunner(model) === 'claude';
-  if (!claude && !isLiteModel(model)) throw new Error(`checkScreen ${name}: ${model} is neither a Claude model nor a LiteLLM route`);
+  const { model, way } = routed('Screen', process.env.MIDSCENE_MODEL_NAME);
+  if (way !== 'Claude' && way !== 'Litellm') throw new Error(`checkScreen ${name}: ${model} is neither a Claude model nor a LiteLLM route`);
   // The viewport only, never page.url(): a pairing link carries its token there.
   const shot = await page.screenshot({ type: 'png' });
   const request = {
@@ -339,16 +476,14 @@ export async function checkScreen(page: Page, name: string, signal: AbortSignal,
     ],
     response_format: { type: 'json_object' },
   };
-  let content: string;
-  if (claude) {
-    const { reply } = await askClaude(model, request, signal, exec, true);
-    if (reply.tool_calls || reply.content === null) throw new Error(`checkScreen ${name}: the verdict is not content only, no pass`);
-    content = reply.content;
-  } else content = await askLiteLLM(model, request, `checkScreen ${name}`, signal, fetcher);
-  const verdict = Verdict.safeParse(json(content, `checkScreen ${name} verdict`));
-  if (!verdict.success) throw invalid(`checkScreen ${name}: no pass, the verdict`, verdict.error);
-  if (!verdict.data.ok) throw new Error(`checkScreen ${name}: fatal error on screen: ${verdict.data.reason}`);
+  const content = way === 'Claude'
+    ? contentOnly((await askClaude(model, request, signal, exec, true)).reply)
+    : await askLiteLLM(model, request, `checkScreen ${name}`, signal, fetcher);
+  judge(`checkScreen ${name}`, content, 'fatal error on screen');
 }
+
+/** The text of a reply that calls no tool, else null. */
+const contentOnly = (reply: Message) => (reply.tool_calls ? null : reply.content);
 
 const EXECUTION_PROMPT = `You check the record of one finished deterministic browser test of the web app under test, which runs on fake test data.
 Playwright code drove the browser; no AI model took part in the run and you drive nothing. You only judge whether the record is coherent.
@@ -357,12 +492,6 @@ expectedName is the name the runner gives that step, computed by code: the node 
 ok is true only when every observed name equals its planned expectedName in the same order, every status is "passed" and every duration is a number of milliseconds of 0 or more; 0 ms is correct, a fast step rounds down to it. Anything missing, extra, out of order, failed or that you cannot confirm means ok false.
 One exception: a app.dbRowExists, app.dbRowAbsent or app.dbFieldEmpty step may have status "skipped". The code sends it only when the run had MSQA_VERIFY_DB=false, so that database check was skipped on purpose; count it as fine, not as missing or failed.
 Answer with content only, the JSON {"ok":boolean,"reason":string}; reason says in one sentence what you checked.`;
-
-// Node and phase names of a plan; an action is sent only when it is a short identifier, never a free value.
-const PLAIN_NAME = /^[\w.$-]{1,80}$/;
-const ACTION = /^[\w.-]{1,40}$/;
-// The nodes MSQA_VERIFY_DB=false skips (a pack's database Nodes); console/playwright-runtime.ts keeps the same set, not exported.
-const DB = new Set(['app.dbRowExists', 'app.dbRowAbsent', 'app.dbFieldEmpty']);
 
 type Plan = { steps: readonly { phase: string; node: string; input?: unknown }[] };
 type Observations = readonly { name: string; status: string; durationMs?: number }[];
@@ -382,9 +511,8 @@ export async function checkExecution(
   exec: Exec = agentRun,
 ): Promise<string> {
   signal.throwIfAborted();
-  const model = process.env.MIDSCENE_MODEL_NAME ?? '';
-  const opus = model === OPUS && reviewerRunner(model) === RUNNER;
-  if (!opus && !isLiteModel(model)) throw new Error(`checkExecution: ${model || 'no model'} is neither ${OPUS} nor a LiteLLM route`);
+  const { model, way } = routed('Execution', process.env.MIDSCENE_MODEL_NAME);
+  if (way !== 'Claude' && way !== 'Litellm') throw new Error(`checkExecution: ${model || 'no model'} is neither ${OPUS} nor a LiteLLM route`);
   const record = executionRecord(plan, observed);
   const request = {
     messages: [
@@ -393,33 +521,33 @@ export async function checkExecution(
     ],
     response_format: { type: 'json_object' },
   };
-  let content: string;
-  if (opus) {
-    const reply = await opusCompletion(request, signal, exec);
-    if (reply.tool_calls || reply.content === null) throw new Error('checkExecution: the verdict is not content only, no pass');
-    content = reply.content;
-  } else content = await askLiteLLM(model, request, 'checkExecution', signal, fetcher);
-  const verdict = Verdict.safeParse(json(content, 'checkExecution verdict'));
-  if (!verdict.success) throw invalid('checkExecution: no pass, the verdict', verdict.error);
-  if (!verdict.data.ok) throw new Error(`checkExecution: the model refused the run: ${verdict.data.reason}`);
+  const content = way === 'Claude'
+    ? contentOnly(await opusCompletion(request, signal, exec))
+    : await askLiteLLM(model, request, 'checkExecution', signal, fetcher);
+  judge('checkExecution', content, 'the model refused the run');
   return model;
 }
 
 /** Both execution checks use this exact gate and the same value-free record. */
 export function executionRecord(plan: Plan, observed: Observations): string {
-  if (plan.steps.length === 0 || observed.length !== plan.steps.length)
-    throw new Error(`checkExecution: ${observed.length} observed steps for ${plan.steps.length} planned`);
-  const planned = plan.steps.map(({ phase, node, input }, i) => {
-    if (!PLAIN_NAME.test(phase) || !PLAIN_NAME.test(node)) throw new Error(`checkExecution: step ${i + 1} has no plain phase and node`);
-    const { name, status, durationMs } = observed[i];
-    // readResult names a step by its node, after its phase in beforeAll and afterAll; playwrightPlan calls the case steps 'case'.
-    const expected = phase === 'case' ? node : `${phase} ${node}`;
-    if (name !== expected) throw new Error(`checkExecution: step ${i + 1} is not the planned ${expected}`);
-    const skippedDb = status === 'skipped' && process.env.MSQA_VERIFY_DB === 'false' && DB.has(node);
-    if (status !== 'passed' && !skippedDb) throw new Error(`checkExecution: step ${i + 1} did not pass`);
-    if (durationMs === undefined || !Number.isFinite(durationMs) || durationMs < 0) throw new Error(`checkExecution: step ${i + 1} has no duration`);
-    const action = (input as { action?: unknown } | null | undefined)?.action;
-    return typeof action === 'string' && ACTION.test(action) ? { phase, node, expectedName: expected, action } : { phase, node, expectedName: expected };
+  const actionOf = (input: unknown) => (input as { action?: unknown } | null | undefined)?.action;
+  const answer = callOp(OPS.execution_record, {
+    planned: plan.steps.map(({ phase, node, input }) => ({ phase: text(phase), node: text(node), action: maybeText(actionOf(input)) })),
+    // A duration that is no finite number is no duration, and the wire has no form for it.
+    observed: observed.map(({ name, status, durationMs }) => ({
+      name: text(name), status: text(status), duration: durationMs !== undefined && Number.isFinite(durationMs) ? durationMs : null,
+    })),
+    verify_db: maybeText(process.env.MSQA_VERIFY_DB),
+  });
+  const refused = (at: bigint, why: string) => new Error(`checkExecution: step ${at + 1n} ${why}`);
+  if (answer.tag === 'OtherCount') throw new Error(`checkExecution: ${observed.length} observed steps for ${plan.steps.length} planned`);
+  if (answer.tag === 'NotPlain') throw refused(answer.value, 'has no plain phase and node');
+  if (answer.tag === 'Renamed') throw refused(answer.value.step, `is not the planned ${textOf(answer.value.expected)}`);
+  if (answer.tag === 'NotPassed') throw refused(answer.value, 'did not pass');
+  if (answer.tag === 'NoDuration') throw refused(answer.value, 'has no duration');
+  const planned = plan.steps.map(({ phase, node, input }, at) => {
+    const { expected, shows_action } = answer.value[at];
+    return { phase, node, expectedName: textOf(expected), ...(shows_action && { action: actionOf(input) }) };
   });
   return JSON.stringify({ planned, observed: observed.map(({ name, status, durationMs }) => ({ name, status, durationMs })) });
 }

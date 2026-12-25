@@ -1,4 +1,3 @@
-import { isInvitation } from './invitations.ts';
 // Read side for the local MCP adapter. Launches and corrections go through the ordinary POST /runs and /cases/correction forms.
 import { createHmac } from 'node:crypto';
 import { site } from './site.ts';
@@ -6,10 +5,11 @@ import * as Response from 'effect/http/HttpServerResponse';
 import { isArchived, placement, primeCases } from './categories.ts';
 import type { ConsoleState } from './http.ts';
 import { executionModel, primeModels } from './models.ts';
+import { askBatchStatus, askFirstFailed, askReviewed } from './rattle-result.ts';
+import { askCatalogRows, askSavedBatch, askStageReport } from './rattle-views.ts';
 import { cleanEvidence } from './review-evidence.ts';
 import {
-  isEval, latestReviews, nextStage, primeReviews, primeStageModels, requiredAnswers, reviewState, scenarioStates, stageModel, type ReviewState, type Run,
-  type Status,
+  isEval, latestReviews, nextStage, primeReviews, primeStageModels, requiredAnswers, reviewState, scenarioStates, stageModel, type Run,
 } from './store.ts';
 import { TEST_URL } from './views.ts';
 
@@ -34,22 +34,24 @@ function catalog(state: State, includeArchive: boolean) {
   const defaultModel = store.defaultModel();
   const autoReviewModels = store.autoReviewModels();
   const known = state.cases();
-  primeCases(known.map(c => ({ ...c, placement: groups.get(c.path) ?? c.placement })));
-  const listed = known.filter(c => c.error === undefined && !isEval(c.path) && !hidden.has(c.path));
-  const placed = (c: (typeof listed)[number]) => ({ ...c, placement: groups.get(c.path) ?? c.placement });
+  const placed = (c: (typeof known)[number]) => ({ ...c, placement: groups.get(c.path) ?? c.placement });
+  primeCases(known.map(placed));
+  const rows = askCatalogRows(includeArchive, known.map(c => ({
+    path: c.path, hasError: c.error !== undefined, isHidden: hidden.has(c.path), isArchived: isArchived(placed(c)), plan: c.playwright, hasReviews: reviews.has(c.path),
+  })));
+  const listed = known.flatMap((c, index) => rows[index].kind === 'Out' ? [] : [{ c, ...rows[index] }]);
   const preferred = (path: string) => caseModels.get(path) ?? defaultModel;
-  const staged = listed.filter(c => c.playwright !== undefined && !isInvitation(c.path));
+  const staged = listed.flatMap(({ c, kind }) => kind === 'Staged' ? [c] : []);
   const states = scenarioStates(staged, staged.length ? store.list() : []);
   const scenarios = new Map(staged.map((c, index) => [c.path, states[index]]));
   // One call each for the whole catalog; the single questions below then answer from memory.
   primeStageModels(state.models, staged.map(c => ({ preferred: preferred(c.path), entry: placed(c) })));
-  primeModels(listed.map(({ path }) => ({ path, own: caseModels.get(path) })), state.models, defaultModel);
+  primeModels(listed.map(({ c }) => ({ path: c.path, own: caseModels.get(c.path) })), state.models, defaultModel);
   const cases = listed
-    .filter(c => includeArchive || !isArchived(placed(c)))
-    .map(c => {
+    .map(({ c, kind, reviewers }) => {
       const base = { path: c.path, title: c.title, hash: c.hash, ...placement(placed(c)) };
-      if (isInvitation(c.path)) return { ...base, requiredModel: '', requiredReviewModels: [], playwright: true, next: 'playwright' };
-      const requiredReviewModels = reviews.get(c.path) ?? autoReviewModels;
+      const requiredReviewModels = { Nobody: [], Own: reviews.get(c.path) ?? [], Global: autoReviewModels }[reviewers];
+      if (kind === 'Local') return { ...base, requiredModel: '', requiredReviewModels, playwright: true, next: 'playwright' };
       // playwright absent: an older fixture, e2e or eval case keeps its single model and its old reply.
       const scenario = scenarios.get(c.path);
       if (!scenario) {
@@ -75,63 +77,53 @@ function catalog(state: State, includeArchive: boolean) {
 const runsUrl = 'https://' + site.consoleHost + '/runs';
 // What the batch saved when it was queued, not the rules of today. A list differing between runs is not reported as one.
 function saved(runs: Run[]) {
-  const lists = new Set(runs.map(run => JSON.stringify(run.requiredReviewModels ?? null)));
-  const shared = lists.size === 1 ? runs[0].requiredReviewModels : undefined;
-  return {
-    models: [...new Set(runs.flatMap(run => (run.model ? [run.model] : [])))],
-    requiredReviewCount: runs.filter(run => run.requiredReviewModels?.length).length,
-    requiredReviewModels: shared?.length ? shared : undefined,
-    verifyDb: runs[0].verifyDb ?? true,
-  };
+  const { models, reviewed, isShared, verifyDb } = askSavedBatch(runs);
+  return { models, requiredReviewCount: reviewed, requiredReviewModels: isShared ? runs[0].requiredReviewModels : undefined, verifyDb };
 }
 // Both keys stay absent for a Midscene batch of unstaged cases, so its reply is the old one.
 // completeCount: staged cases complete at their current revision, apart from the run counts.
 function stages(state: State, runs: Run[]) {
-  const paths = new Set(runs.map(run => run.casePath));
-  const staged = state.cases().filter(c => c.playwright !== undefined && c.error === undefined && paths.has(c.path));
-  return {
-    ...(runs.every(run => run.engine === 'playwright') && { engine: 'playwright' }),
-    ...(staged.length > 0 && { completeCount: scenarioStates(staged, state.store.list()).filter(scenario => scenario.complete).length }),
-  };
+  const cases = state.cases();
+  const staged = cases.filter(c => c.playwright !== undefined);
+  const states = scenarioStates(staged, staged.length ? state.store.list() : []);
+  const completions = new Map(staged.map((c, index) => [c, states[index].complete]));
+  const { isEngine, complete } = askStageReport(
+    runs.map(run => ({ path: run.casePath, isPlaywright: run.engine === 'playwright' })),
+    cases.map(c => ({ path: c.path, hasError: c.error !== undefined, completion: completions.get(c) })),
+  );
+  return { ...(isEngine && { engine: 'playwright' }), ...(complete !== undefined && { completeCount: complete }) };
 }
-// An interrupted run never queued its reviewers, so its saved list asks for nothing.
-const requiredOf = (run: Run) => (run.status !== 'interrupted' && run.requiredReviewModels?.length ? run.requiredReviewModels : undefined);
 function status(state: State, batchId: string, offset: number) {
   const runs = state.store.batch(batchId).filter(run => !isEval(run.casePath));
   if (!runs.length) return Response.empty({ status: 404 });
-  const counts: Record<Status, number> = { queued: 0, running: 0, passed: 0, failed: 0, error: 0, interrupted: 0 };
-  const reviews: Record<ReviewState, number> = { none: 0, pending: 0, attention: 0, validated: 0 };
   const results = state.store.reviews(runs.map(run => run.id));
-  primeReviews(runs.map(run => ({ reviews: results.get(run.id) ?? [], required: requiredOf(run) })));
-  const failures = [];
-  let failureCount = 0;
-  let unverified = 0;
-  for (const run of runs) {
-    counts[run.status]++;
-    if (!['failed', 'error', 'interrupted'].includes(run.status)) continue;
-    const opinions = results.get(run.id) ?? [];
-    const required = requiredOf(run);
-    const review = reviewState(opinions, required);
-    reviews[review]++;
-    const answers = required && requiredAnswers(required, opinions);
-    if (required && answers !== required.length) unverified++;
-    if (failureCount++ < offset || failures.length === 20) continue;
-    const step = run.steps?.find(s => s.status === 'failed' || s.status === 'error');
-    failures.push({
-      casePath: run.casePath, status: run.status, model: run.model, review, step: step && cleanEvidence(step.name).slice(0, 100),
-      reason: cleanEvidence(step?.error || run.error || '').split('\n').slice(0, 2).join(' ').slice(0, 240),
-      requiredReviewModels: required, answers,
-      opinions: [...latestReviews(opinions).values()]
-        .map(r => ({ model: r.model, status: r.status, summary: r.body && cleanEvidence(r.body).slice(0, 300) })),
-      url: runsUrl + '/' + encodeURIComponent(run.id),
-    });
-  }
-  const done = counts.queued + counts.running + reviews.pending === 0;
+  const asked = askReviewed(runs.map(run => ({ status: run.status, required: run.requiredReviewModels?.length ?? 0 })));
+  const reviewed = runs.map((run, index) => ({ run, opinions: results.get(run.id) ?? [], required: asked[index] ? run.requiredReviewModels : undefined }));
+  primeReviews(reviewed.map(({ opinions, required }) => ({ reviews: opinions, required })));
+  const rows = reviewed.map((it) => ({
+    ...it, review: reviewState(it.opinions, it.required), answers: it.required && requiredAnswers(it.required, it.opinions),
+  }));
+  const held = new Map([...new Set(runs.map(run => run.target || TEST_URL))].map(target => [target, state.store.isBlocked(target)]));
+  const { counts, reviews, unverified, isDone, isStoppedUnverified, isBlocked, failures, nextOffset } = askBatchStatus(rows.map(({ run, review, answers }) => ({
+    status: run.status, required: run.requiredReviewModels?.length ?? 0, review, answers: answers ?? 0, isBlocked: !!run.blocked, isTargetHeld: !!held.get(run.target || TEST_URL),
+  })), offset);
   return Response.jsonUnsafe({
-    batchId, count: runs.length, counts, reviews, done, stoppedUnverified: done && unverified > 0, unverified, ...saved(runs), ...stages(state, runs),
-    blocked: runs.some(run => run.blocked) || runs.some(run => run.status === 'queued' && state.store.isBlocked(run.target || TEST_URL)),
-    pollAfterSeconds: done ? null : 30, failures,
-    nextOffset: offset + 20 < failureCount ? offset + 20 : null,
+    batchId, count: runs.length, counts, reviews, done: isDone, stoppedUnverified: isStoppedUnverified, unverified, ...saved(runs), ...stages(state, runs),
+    blocked: isBlocked, pollAfterSeconds: isDone ? null : 30,
+    failures: failures.map((index) => {
+      const { run, opinions, required, review, answers } = rows[index];
+      const failedAt = askFirstFailed(run.steps?.map(step => step.status) ?? []);
+      const step = failedAt === undefined ? undefined : run.steps?.[failedAt];
+      return {
+        casePath: run.casePath, status: run.status, model: run.model, review, step: step && cleanEvidence(step.name).slice(0, 100),
+        reason: cleanEvidence(step?.error || run.error || '').split('\n').slice(0, 2).join(' ').slice(0, 240),
+        requiredReviewModels: required, answers,
+        opinions: [...latestReviews(opinions).values()]
+          .map(r => ({ model: r.model, status: r.status, summary: r.body && cleanEvidence(r.body).slice(0, 300) })),
+        url: runsUrl + '/' + encodeURIComponent(run.id),
+      };
+    }),
+    nextOffset,
     url: runsUrl + '?q=' + batchId, firstRun: runsUrl + '/' + encodeURIComponent(runs[0].id),
   });
 }

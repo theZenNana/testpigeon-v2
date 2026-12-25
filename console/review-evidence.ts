@@ -2,67 +2,55 @@
 // The text includes the case, verdict, error, step metadata and flow evidence. Visual models can also see
 // up to four screenshots, which may contain the test data shown in the browser.
 import { closeSync, fstatSync, readFileSync } from 'node:fs';
-import { redactFull } from './result.ts';
+import { askCleanEvidence, askOpinion, askOpinionText, type Opinion } from './rattle-redact.ts';
+import { askFlowInput, askImages } from './rattle-timeline.ts';
 import { loadingEvidence, openScreenshot, runArtifacts, type Frame } from './screenshots.ts';
 import type { Step } from './steps.ts';
 import type { Run } from './store.ts';
 
 const EVIDENCE_LIMIT = 12000;
-const IMAGE_LIMIT = 2 * 1024 * 1024;
-const MAX_IMAGES = 4;
-const BODY_LIMIT = 1100;
 // Case 31's path matches too, so its API key screens never leave the machine.
 const SENSITIVE = /api[-_]?key|secret|password/i;
-const VERB = /^[a-z][a-z0-9-]{0,23}$/;
-const CUBE = /^[a-z0-9-]+\/[a-z0-9-]+$/;
-const STATUSES = ['confirmed', 'disputed', 'unclear'] as const;
 
-// The lookbehinds start a match only at the start of a run of name chars; without them a long error takes quadratic time.
-export const cleanEvidence = (text: string) => redactFull(text)
-  .replace(/(?<![\w+.-])(?:[a-z][\w+.-]*:\/\/|www\.)[^\s"'<>]+/gi, '[link]')
-  .replace(/(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '[email]');
+/** Safe to show, and without links or e-mail addresses. */
+export const cleanEvidence = askCleanEvidence;
 
-// A app.flowStep input is {index, raw: {<verb>: <arg>}}; keep the verb and any cube names in arg, nothing else.
+// A app.flowStep input is {index, raw: {<verb>: <arg>}}; the rule keeps the verb and the cube names among the texts of arg.
 function flowInput(input: string | undefined): string | undefined {
+  let entry: [string, unknown] | undefined;
   try {
-    const [verb = '', arg] = Object.entries(JSON.parse(input ?? '').raw ?? {})[0] ?? [];
-    if (!VERB.test(verb)) return;
-    const cubes = [arg].flat().filter(cube => typeof cube === 'string' && CUBE.test(cube));
-    return [verb, cubes.join(', ')].filter(Boolean).join(' ');
+    [entry] = Object.entries(JSON.parse(input ?? '').raw ?? {});
   } catch {
     return;
   }
+  return entry && askFlowInput(entry[0], [entry[1]].flat().filter((word) => typeof word === 'string'));
 }
 
-// Closes the fd openScreenshot hands over, whatever happens.
-function dataUrl(roots: string[], run: Run, file: string): string | undefined {
+// Closes the fd openScreenshot hands over, whatever happens. undefined: the file does not open or cannot be read.
+function withImage<T>(roots: string[], run: Run, file: string, use: (fd: number, contentType: string) => T): T | undefined {
   const opened = openScreenshot(roots, run, file);
-  if (!opened) return;
+  if (!opened) return undefined;
   try {
-    if (fstatSync(opened.fd).size > IMAGE_LIMIT) return;
-    const bytes = readFileSync(opened.fd);
-    if (bytes.length && bytes.length <= IMAGE_LIMIT) return `data:${opened.contentType};base64,${bytes.toString('base64')}`;
+    return use(opened.fd, opened.contentType);
   } catch {
-    return;
+    return undefined;
   } finally {
     closeSync(opened.fd);
   }
 }
 
-// Up to MAX_IMAGES distinct files, chronological, from the frames up to the first failed step, or the last ones.
+// The images of the frames the rule picks, in time order.
 function pickImages(roots: string[], run: Run, frames: Frame[], steps: Step[]) {
-  const failed = steps.findIndex(step => step.status === 'failed' || step.error);
-  const end = frames.map(frame => frame.stepIndices.includes(failed)).lastIndexOf(true);
-  const seen = new Set<string>();
-  const chosen: { url: string; frame: Frame }[] = [];
-  for (const frame of (end < 0 ? frames : frames.slice(0, end + 1)).reverse()) {
-    if (chosen.length === MAX_IMAGES) break;
-    if (seen.has(frame.file)) continue;
-    seen.add(frame.file);
-    const url = dataUrl(roots, run, frame.file);
-    if (url) chosen.push({ url, frame });
-  }
-  return chosen.reverse();
+  const sized = frames.map(frame => ({ ...frame, size: withImage(roots, run, frame.file, fd => fstatSync(fd).size) }));
+  return askImages(steps.map(step => ({ status: step.status, hasError: !!step.error })), sized).flatMap(place => {
+    const { size, ...frame } = sized[place];
+    const url = withImage(roots, run, frame.file, (fd, contentType) => {
+      const bytes = readFileSync(fd);
+      // A file that changed since is not the one the rule accepted.
+      return bytes.length === size ? `data:${contentType};base64,${bytes.toString('base64')}` : undefined;
+    });
+    return url ? [{ url, frame }] : [];
+  });
 }
 
 export function evidence(roots: string[], run: Run, visual: boolean): { prompt: string; images: string[] } {
@@ -106,17 +94,17 @@ export function evidence(roots: string[], run: Run, visual: boolean): { prompt: 
   return { prompt, images: shown.map(({ url }) => url) };
 }
 
-export function readOpinion(text: string): { status: (typeof STATUSES)[number]; body: string } {
-  const trimmed = text.trim();
+export function readOpinion(text: string): Opinion {
+  const json = askOpinionText(text);
   let value: unknown;
   try {
-    value = JSON.parse(/^```json[ \t]*\n([\s\S]*)\n```$/.exec(trimmed)?.[1] ?? trimmed);
+    value = JSON.parse(json);
   } catch {
     throw new Error('review: answer is not JSON');
   }
   const { status, body } = (value ?? {}) as { status?: unknown; body?: unknown };
-  const found = STATUSES.find(allowed => allowed === status);
-  if (!found) throw new Error('review: status must be confirmed, disputed or unclear');
-  if (typeof body !== 'string' || !body.trim()) throw new Error('review: body must be a non-empty string');
-  return { status: found, body: cleanEvidence(body.trim()).slice(0, BODY_LIMIT) };
+  const opinion = askOpinion(typeof status === 'string' ? status : undefined, typeof body === 'string' ? body : undefined);
+  if (opinion === 'BadStatus') throw new Error('review: status must be confirmed, disputed or unclear');
+  if (opinion === 'BadBody') throw new Error('review: body must be a non-empty string');
+  return opinion;
 }
