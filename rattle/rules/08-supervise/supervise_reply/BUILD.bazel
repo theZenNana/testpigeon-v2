@@ -1,0 +1,21 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "supervise_reply",
+    proved = True,
+    visibility = ["//visibility:public"],
+    deps = [
+        "//rules/01-calificare/tp2_model",
+        "//rules/03-catalog/tp2_paths",
+        "//rules/08-supervise/supervise_stage",
+        "//rules/08-supervise/supervise_wire",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "supervise_reply_test",
+    size = "small",
+    crate = ":supervise_reply",
+    proved = True,
+)

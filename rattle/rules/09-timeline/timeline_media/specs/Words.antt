@@ -1,0 +1,31 @@
+-- The texts the rules name, written byte by byte and not read from the code: a text changed only in `src/` fails its proof.
+
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌
+
+-- `.jpeg`
+abbrev pub JPEG : List ℕ
+JPEG = [ 46, 106, 112, 101, 103 ]
+
+-- `.jpg`
+abbrev pub JPG : List ℕ
+JPG = [ 46, 106, 112, 103 ]
+
+-- `.png`
+abbrev pub PNG : List ℕ
+PNG = [ 46, 112, 110, 103 ]
+
+-- `.webp`
+abbrev pub WEBP : List ℕ
+WEBP = [ 46, 119, 101, 98, 112 ]
+
+-- `.json`
+abbrev pub JSON : List ℕ
+JSON = [ 46, 106, 115, 111, 110 ]
+
+-- `./screenshots/`
+abbrev pub SCREENSHOTS : List ℕ
+SCREENSHOTS = [ 46, 47, 115, 99, 114, 101, 101, 110, 115, 104, 111, 116, 115, 47 ]
+
+-- `failed`
+abbrev pub FAILED : List ℕ
+FAILED = [ 102, 97, 105, 108, 101, 100 ]

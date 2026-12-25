@@ -1,0 +1,112 @@
+//! The images that a review sees: at most four distinct ones, the last before the failure.
+
+use crate::FAILED;
+use timeline_wire::{Ending, Gallery, View};
+use tp2_model::names::same;
+
+/// 2 MiB for one image.
+const LARGEST: u64 = 2097152;
+const MOST: usize = 4;
+
+/// The place of the first step that failed or has an error.
+fn failure(steps: &[Ending]) -> Option<usize>
+    ensures { result ≡ specs.failure 0 steps.now }
+{
+    let mut at = 0;
+    for it in steps {
+        if same(&it.status, &FAILED) || it.has_error {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+fn is_of(steps: &[u32], failed: usize) -> bool
+    ensures { result ≡ specs.is_of failed steps.now }
+{
+    for it in steps {
+        if *it as usize == failed {
+            return true;
+        }
+    }
+    false
+}
+
+/// How many frames there are up to the last one of the failed step. All of them when no frame is of that step.
+fn until(failed: usize, frames: &[View]) -> usize
+    ensures value { result ≡ specs.until failed frames.now }
+    ensures bound { result ≤ length frames.now }
+{
+    let mut end = frames.len();
+    let mut at = 0;
+    for it in frames {
+        at += 1;
+        if is_of(&it.steps, failed) {
+            end = at;
+        }
+    }
+    end
+}
+
+/// The console could open the file, and it holds between 1 byte and 2 MiB.
+fn is_sendable(it: &View) -> bool
+    ensures { result ≡ specs.is_sendable it.now }
+{
+    match it.size {
+        Some(size) => size > 0 && size <= LARGEST,
+        None => false,
+    }
+}
+
+fn is_among(file: &[u8], frames: &[View]) -> bool
+    ensures { result ≡ specs.is_among file.now frames.now }
+{
+    for it in frames {
+        if same(&it.file, file) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The places of the frames that may be sent. Of the frames with the same image only the last one counts.
+fn choices(frames: &[View]) -> Vec<u64>
+    ensures { result ≡ specs.choices 0 frames.now }
+{
+    let mut places = Vec::new();
+    let mut at: usize = 0;
+    let mut rest = frames;
+    while let [it, others @ ..] = rest {
+        if is_sendable(it) && !is_among(&it.file, others) {
+            places.push(at as u64);
+        }
+        at += 1;
+        rest = others;
+    }
+    places
+}
+
+/// The last four places, in the same order.
+fn last_four(places: &[u64]) -> Vec<u64>
+    ensures { result ≡ specs.last_four places.now }
+{
+    let mut last = Vec::new();
+    let (_, kept) = places.split_at(places.len().saturating_sub(MOST));
+    last.extend_from_slice(kept);
+    last
+}
+
+/// The places of the frames whose images go with a review, in time order. Only frames up to the first failed step count, or
+/// all of them when nothing failed or no frame is of that step.
+pub fn pick_images(gallery: &Gallery) -> Vec<u64>
+    ensures { result ≡ specs.pick_images gallery.now }
+{
+    let frames: &[View] = &gallery.frames;
+    let end = match failure(&gallery.steps) {
+        Some(failed) => until(failed, frames),
+        None => frames.len(),
+    };
+    let (seen, _) = frames.split_at(end);
+    last_four(&choices(seen))
+}

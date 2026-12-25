@@ -1,0 +1,75 @@
+-- The start of a recording, and what a step leaves behind.
+
+from Rattle.record_model.specs.Steps use is_change, is_database
+from Rattle.record_model.specs.Words use WRONG_SIGN_IN
+from Rattle.record_wire.types use
+    codec-Action, codec-Attempt, codec-Attempted, codec-Evidence, codec-Outcome, codec-StartFacts, codec-StartFlaw, codec-Step,
+    codec-StepEnd, codec-StepFlaw, codec-Taken, codec-WrongText
+from Rattle.tp2_model.specs use is_some, same
+from Rattle.tp2_paths.specs use starts, word
+from Rattle.tp2_paths.types use text-Class
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, leb, length, not, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+-- `Suffix` has the letters, the digits and `.`, and `Word` has no `.`: the first one is a letter or a digit.
+abbrev pub is_id : List ℕ → Bool
+is_id id = leb (length id) 128 && starts text-Class.Suffix id && word text-Class.Word id
+
+abbrev pub is_named : Option (List ℕ) → Bool
+is_named None = false
+is_named (Some id) = is_id id
+
+abbrev pub is_off : Option Bool → Bool
+is_off None = false
+is_off (Some is_on) = not is_on
+
+abbrev pub check_start : codec-StartFacts → Option codec-StartFlaw
+check_start facts =
+    cond (not (is_named facts.id)) (Some codec-StartFlaw.BadId) (
+    cond (facts.is_env_off || is_off facts.verify_db) (Some codec-StartFlaw.NoDatabase) None)
+
+abbrev pub is_wrong : codec-Step → Bool
+is_wrong (codec-Step.SignIn codec-Attempt.Wrong) = true
+is_wrong _ = false
+
+-- `last`: what the last change before these steps was.
+abbrev pub ends_wrong : (last : Bool) → List codec-Step → Bool
+ends_wrong last [] = last
+ends_wrong last (step ∷ rest) = ends_wrong (cond (is_change step) (is_wrong step) last) rest
+
+abbrev pub reads_text : codec-Step → Bool
+reads_text (codec-Step.Browser codec-Action.Text) = true
+reads_text (codec-Step.Browser codec-Action.Once) = true
+reads_text _ = false
+
+abbrev pub takes_wrong_text : codec-WrongText → Bool
+takes_wrong_text it = reads_text it.step && same it.shown WRONG_SIGN_IN && ends_wrong false it.done
+
+abbrev pub step_flaw : codec-Attempted → Option codec-StepFlaw
+step_flaw it =
+    cond it.has_error (Some codec-StepFlaw.Failed) (
+    cond (it.is_skipped && is_database it.step) (Some codec-StepFlaw.SkippedDatabase) None)
+
+abbrev pub leaves_pair : codec-Step → (was_on_pair : Bool) → Bool
+leaves_pair (codec-Step.Session codec-Action.Pair) _ = true
+leaves_pair (codec-Step.Session codec-Action.Reuse) _ = true
+leaves_pair (codec-Step.Session codec-Action.Assert) was_on_pair = was_on_pair
+leaves_pair (codec-Step.Browser codec-Action.Click) was_on_pair = was_on_pair
+leaves_pair (codec-Step.Browser codec-Action.Text) was_on_pair = was_on_pair
+leaves_pair _ _ = false
+
+abbrev pub before_evidence : codec-Attempted → codec-Evidence
+before_evidence it = record {
+  flaw = step_flaw it;
+  may_stay = not (is_some (step_flaw it)) && leaves_pair it.step it.was_on_pair;
+}
+
+abbrev pub outcome : codec-Taken → codec-Outcome
+outcome it =
+    cond it.has_flaw codec-Outcome.Failed (cond it.has_shot codec-Outcome.Passed codec-Outcome.NoEvidence)
+
+abbrev pub after_evidence : codec-Taken → codec-StepEnd
+after_evidence it = record {
+  outcome = outcome it;
+  is_on_pair = not it.has_flaw && it.may_stay && it.has_shot && it.is_clean_pair;
+}

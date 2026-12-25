@@ -1,0 +1,15 @@
+# expect: launches-is_active.*has goals
+# An active run cannot start again or be reviewed. The mutation offers both while it runs.
+--- a/rules/10-record/record_project/src/launches.rt
++++ b/rules/10-record/record_project/src/launches.rt
+@@ -37,8 +37,8 @@
+     ensures { result ≡ specs.is_active status }
+ {
+     match status {
+-        RunStatus::Queued | RunStatus::Running => true,
+-        RunStatus::Passed | RunStatus::Failed | RunStatus::Error | RunStatus::Interrupted => false,
++        RunStatus::Queued => true,
++        RunStatus::Running | RunStatus::Passed | RunStatus::Failed | RunStatus::Error | RunStatus::Interrupted => false,
+     }
+ }
+ 

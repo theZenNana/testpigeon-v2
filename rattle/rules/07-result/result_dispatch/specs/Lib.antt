@@ -1,0 +1,51 @@
+use Rattle.result_batch.specs as batch
+use Rattle.result_model.specs as model
+use Rattle.result_views.specs as views
+use Rattle.result_wire.specs as wire
+from Rattle.tp2_wire.specs use then
+from RattleGenerated.Prelude use List, None, Option, cond, eqb, ℕ
+from std.Path use refl, ◌≡◌
+
+-- Operations 1-25, each with its own request and reply. Any other is refused, and so is a payload that is not exactly one
+-- request.
+abbrev pub answer : (op : ℕ) → List ℕ → Option (List ℕ)
+answer op payload =
+    cond (eqb op 1) (then (wire.step_statuses_request payload) λ it. wire.step_statuses_reply_bytes (model.step_statuses it)) (
+    cond (eqb op 2) (then (wire.first_failed_request payload) λ it. wire.first_failed_reply_bytes (model.first_failed it)) (
+    cond (eqb op 3) (then (wire.run_end_request payload) λ it. wire.run_end_reply_bytes (model.run_end it)) (
+    cond (eqb op 4)
+      (then (wire.failure_source_request payload) λ it. wire.failure_source_reply_bytes (model.failure_source it)) (
+    cond (eqb op 5) (then (wire.run_evidence_request payload) λ it. wire.run_evidence_reply_bytes (model.run_evidence it)) (
+    cond (eqb op 6) (then (wire.safe_file_request payload) λ it. wire.safe_file_reply_bytes (model.safe_file it)) (
+    cond (eqb op 7) (then (wire.summary_names_request payload) λ it. wire.summary_names_reply_bytes (model.summary_names it)) (
+    cond (eqb op 8)
+      (then (wire.playwright_start_request payload) λ it. wire.playwright_start_reply_bytes (model.playwright_start it)) (
+    cond (eqb op 9)
+      (then (wire.playwright_nodes_request payload) λ it. wire.playwright_nodes_reply_bytes (model.playwright_nodes it)) (
+    cond (eqb op 10) (then (wire.fill_text_request payload) λ it. wire.fill_text_reply_bytes (model.fill_text it)) (
+    cond (eqb op 11) (then (wire.step_runs_request payload) λ it. wire.step_runs_reply_bytes (model.step_runs it)) (
+    cond (eqb op 12) (then (wire.step_end_request payload) λ it. wire.step_end_reply_bytes (model.step_end it)) (
+    cond (eqb op 13)
+      (then (wire.playwright_end_request payload) λ it. wire.playwright_end_reply_bytes (model.playwright_end it)) (
+    cond (eqb op 14) (then (wire.prove_stage_request payload) λ it. wire.prove_stage_reply_bytes (model.prove_stage it)) (
+    cond (eqb op 15)
+      (then (wire.invitation_steps_request payload) λ it. wire.invitation_steps_reply_bytes (batch.invitation_steps it)) (
+    cond (eqb op 16)
+      (then (wire.invitation_end_request payload) λ it. wire.invitation_end_reply_bytes (batch.invitation_end it)) (
+    cond (eqb op 17) (then (wire.is_media_id_request payload) λ it. wire.is_media_id_reply_bytes (batch.is_media_id it)) (
+    cond (eqb op 18) (then (wire.accepts_media_request payload) λ it. wire.accepts_media_reply_bytes (batch.accepts_media it)) (
+    cond (eqb op 19) (then (wire.shot_names_request payload) λ it. wire.shot_names_reply_bytes (batch.shot_names it)) (
+    cond (eqb op 20) (then (wire.lacks_media_request payload) λ it. wire.lacks_media_reply_bytes (batch.lacks_media it)) (
+    cond (eqb op 21) (then (wire.asks_reviews_request payload) λ it. wire.asks_reviews_reply_bytes (batch.asks_reviews it)) (
+    cond (eqb op 22) (then (wire.batch_status_request payload) λ it. wire.batch_status_reply_bytes (batch.batch_status it)) (
+    cond (eqb op 23) (then (wire.db_summary_request payload) λ it. wire.db_summary_reply_bytes (views.db_summary it)) (
+    cond (eqb op 24) (then (wire.error_summary_request payload) λ it. wire.error_summary_reply_bytes (views.error_summary it)) (
+    cond (eqb op 25) (then (wire.health_request payload) λ it. wire.health_reply_bytes (views.health it)) (
+    None)))))))))))))))))))))))))
+
+pub dispatch : (op : ℕ) → List ℕ → Option (List ℕ)
+dispatch op payload = answer op payload
+
+pub dispatch_answers : (op : ℕ) (payload : List ℕ) → dispatch op payload ≡ answer op payload
+unfolding dispatch
+dispatch_answers op payload = refl

@@ -1,0 +1,13 @@
+# expect: `full-redact` has goals
+# A report shows 2000 units. The mutation shows one more.
+--- a/rules/06-redact/redact_model/src/full.rt
++++ b/rules/06-redact/redact_model/src/full.rt
+@@ -23,7 +23,7 @@
+ {
+     let mut out = redact_full(text);
+     if out.len() > 2000 {
+-        out.truncate(2000);
++        out.truncate(2001);
+         out.push(8230);
+     }
+     out

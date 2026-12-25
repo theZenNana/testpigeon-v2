@@ -1,0 +1,96 @@
+//! What the pages offer for a case or a finished run: its model, a new run, and its reviews.
+
+use record_wire::{
+    AutoLaunch, AutoOff, ModelCase, ModelSource, RerunFacts, RerunOffer, RerunTarget, ReviewCase, ReviewList, ReviewRow, RunStatus,
+};
+use tp2_model::names::{is_eval, same};
+use tp2_paths::invitations::mode_of;
+use tp2_paths::text::copy;
+use tp2_queue::lists::has;
+
+/// Where the model of the next launch comes from. An invitation needs none. A case that knows its Playwright plan takes
+/// the model of its next stage, and any other its saved or global one.
+pub fn case_model(it: &ModelCase) -> ModelSource
+    ensures { result ≡ specs.case_model it.now }
+{
+    if mode_of(&it.path).is_some() {
+        return ModelSource::Auto;
+    }
+    if it.plan.is_some() { ModelSource::Stage } else { ModelSource::Saved }
+}
+
+/// Why a staged case may not start with the automatic model: one of its runs is active, or its model stages have passed
+/// and the next launch would repeat one.
+pub fn auto_off(it: &AutoLaunch) -> Option<AutoOff>
+    ensures { result ≡ specs.auto_off it.now }
+{
+    if it.plan.is_none() {
+        return None;
+    }
+    if it.is_busy {
+        return Some(AutoOff::Busy);
+    }
+    if it.is_e2e_ready { Some(AutoOff::Passed) } else { None }
+}
+
+fn is_active(status: RunStatus) -> bool
+    ensures { result ≡ specs.is_active status }
+{
+    match status {
+        RunStatus::Queued | RunStatus::Running => true,
+        RunStatus::Passed | RunStatus::Failed | RunStatus::Error | RunStatus::Interrupted => false,
+    }
+}
+
+/// The only target is the shared test instance.
+fn is_shared(targets: &[Vec<u8>], test_target: &[u8]) -> bool
+    ensures { result ≡ specs.is_shared_target test_target.now targets.now }
+{
+    match targets {
+        [only] => same(only, test_target),
+        _ => false,
+    }
+}
+
+/// How a finished run may start again. A Playwright run starts again from its scenario, so it offers nothing here. When
+/// the model or the case is no longer available, only the dialog is left, which says why. A target that is gone is
+/// replaced by the automatic choice.
+pub fn rerun_actions(it: &RerunFacts) -> RerunOffer
+    ensures { result ≡ specs.rerun_actions it.now }
+{
+    if it.targets.len() == 0 || is_active(it.status) || it.is_playwright {
+        return RerunOffer::Nothing;
+    }
+    if it.model.len() == 0 || !has(&it.model, &it.models) || !it.has_valid_case {
+        return RerunOffer::Dialog;
+    }
+    if is_shared(&it.targets, &it.test_target) {
+        return RerunOffer::Direct(RerunTarget::Test);
+    }
+    let is_there = match &it.target {
+        Some(target) => target.len() > 0 && has(target, &it.targets),
+        None => false,
+    };
+    RerunOffer::Direct(if is_there { RerunTarget::Same } else { RerunTarget::Auto })
+}
+
+/// A finished run may be reviewed, unless it is an evaluation.
+pub fn is_reviewable(it: &ReviewCase) -> bool
+    ensures { result ≡ specs.is_reviewable it.now }
+{
+    !is_eval(&it.path) && !is_active(it.status)
+}
+
+/// The required reviewers without an answer, in their order, and whether the list has anything to show.
+pub fn review_models(it: &ReviewRow) -> ReviewList
+    ensures { result ≡ specs.review_models it.now }
+{
+    let mut missing = Vec::new();
+    for model in &it.required {
+        if !has(model, &it.answered) {
+            missing.push(copy(model));
+        }
+    }
+    let is_shown = it.answered.len() > 0 || missing.len() > 0;
+    ReviewList { missing, is_shown }
+}

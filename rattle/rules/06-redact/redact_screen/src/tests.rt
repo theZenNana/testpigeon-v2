@@ -1,0 +1,28 @@
+//! One run on the machine code. The proofs cover the rules, and the vectors of the domain cover the binary.
+
+use crate::{capture_of, is_safe, refuses_entry, shows_secret};
+use redact_wire::{Capture, Entry, Page, Screen};
+
+#[test]
+#[partial]
+fn refuses_on_machine_code() {
+    // `${qaId}` and `${a}`
+    assert!(!refuses_entry(&Entry { is_key: false, text: vec![36, 123, 113, 97, 73, 100, 125] }));
+    assert!(refuses_entry(&Entry { is_key: false, text: vec![36, 123, 97, 125] }));
+    // `/pair` and `token=x`
+    let screen = Screen { path: vec![47, 112, 97, 105, 114], has_hash: true, has_search: false, is_paired: true };
+    assert!(matches!(capture_of(&screen), Capture::KeyScreen) && shows_secret(&[116, 111, 107, 101, 110, 61, 120]));
+    // The case `a.yaml` on the path `/`
+    let page = Page {
+        base_url: vec![97],
+        test_url: vec![97],
+        origin: vec![97],
+        case_name: vec![97, 46, 121, 97, 109, 108],
+        path: vec![47],
+        href: vec![97, 47],
+        secret_inputs: 0,
+        key_headings: 0,
+        labels: vec![97],
+    };
+    assert!(is_safe(&page) && !is_safe(&Page { key_headings: 1, ..page }));
+}

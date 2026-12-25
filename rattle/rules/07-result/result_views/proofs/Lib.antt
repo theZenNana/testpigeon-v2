@@ -1,0 +1,9 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.result_views.specs.Lemmas.Laws use
+    groups_share_all_cases, nothing_has_no_more, nothing_is_skipped_with_checks_on, unqualified_pass_is_no_pass
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)

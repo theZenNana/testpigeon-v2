@@ -1,0 +1,15 @@
+# expect: `strip-strip` has goals
+# An escape sequence ends at its last unit. The mutation drops the text after it too.
+--- a/rules/06-redact/redact_model/src/strip.rt
++++ b/rules/06-redact/redact_model/src/strip.rt
+@@ -49,9 +49,7 @@
+         if at == 1 {
+             at = 2;
+         } else if at == 2 {
+-            if is_final(*unit) {
+-                at = 0;
+-            }
++            at = 2;
+         } else if *unit == 27 && is_sequence(next) {
+             at = 1;
+         } else if !is_control(*unit) {

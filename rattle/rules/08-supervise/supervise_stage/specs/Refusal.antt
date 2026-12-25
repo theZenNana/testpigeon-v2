@@ -1,0 +1,54 @@
+-- Why a child refused to write the proof of its stage.
+
+from Rattle.supervise_stage.specs.Text use has, has_word
+from Rattle.supervise_stage.specs.Words use
+    AGENT_RUN, ANOTHER_MODEL, API_KEY, BAD_PATH, CHANGED, ENV_EXISTS, GAVE_NO_ANSWER, GEMINI_DECISION, GEMINI_KEY,
+    INVALID_CAPTURE, IS_INVALID, IS_NEITHER, IS_NOT_JSON, LITELLM_NAME, MODEL_INVALID, NEITHER_CONTENT, NOT_ALL_ON,
+    NOT_CONTENT, NOT_PASSED, NOT_PLANNED, NOT_REGULAR, NO_DURATION, NO_PHASE, NO_PLAN, NO_ROUTE, NO_TOOL, REFUSED_RUN,
+    RUNNER_INVALID, RUN_LOG, STEPS_FOR, SUMMAR, VOICE, WITHOUT_HASH, WITHOUT_REPLY
+from Rattle.supervise_wire.types use codec-Refusal
+from RattleGenerated.Prelude use Bool, List, cond, ℕ, ◌||◌
+
+abbrev pub is_gemini : List ℕ → Bool
+is_gemini text = has GEMINI_DECISION text || has GEMINI_KEY text || has VOICE text
+
+abbrev pub is_wrong_model : List ℕ → Bool
+is_wrong_model text =
+    has_word RUNNER_INVALID text || has_word MODEL_INVALID text || has IS_NEITHER text || has NO_ROUTE text
+      || has ANOTHER_MODEL text || has NOT_ALL_ON text
+
+abbrev pub is_agent : List ℕ → Bool
+is_agent text = has AGENT_RUN text || has WITHOUT_REPLY text
+
+abbrev pub is_bad_reply : List ℕ → Bool
+is_bad_reply text =
+    has IS_INVALID text || has IS_NOT_JSON text || has NEITHER_CONTENT text || has NO_TOOL text
+      || has NOT_CONTENT text
+
+abbrev pub is_gateway : List ℕ → Bool
+is_gateway text = has LITELLM_NAME text || has API_KEY text
+
+abbrev pub is_step : List ℕ → Bool
+is_step text =
+    has STEPS_FOR text || has NOT_PLANNED text || has NOT_PASSED text || has NO_DURATION text || has NO_PHASE text
+
+abbrev pub is_changed : List ℕ → Bool
+is_changed text =
+    has CHANGED text || has NOT_REGULAR text || has BAD_PATH text || has WITHOUT_HASH text || has ENV_EXISTS text
+
+abbrev pub stage_refusal : List ℕ → codec-Refusal
+stage_refusal text =
+    cond (is_gemini text) codec-Refusal.GeminiError (
+    cond (has INVALID_CAPTURE text) codec-Refusal.CaptureError (
+    cond (has REFUSED_RUN text) codec-Refusal.ModelRefused (
+    cond (is_wrong_model text) codec-Refusal.WrongModel (
+    cond (has RUN_LOG text) codec-Refusal.MissingProof (
+    cond (has GAVE_NO_ANSWER text) codec-Refusal.NoAnswer (
+    cond (is_agent text) codec-Refusal.AgentRunFailed (
+    cond (is_bad_reply text) codec-Refusal.InvalidReply (
+    cond (is_gateway text) codec-Refusal.LitellmFailed (
+    cond (is_step text) codec-Refusal.StepMismatch (
+    cond (has NO_PLAN text) codec-Refusal.NoPlan (
+    cond (has SUMMAR text) codec-Refusal.NoSummary (
+    cond (is_changed text) codec-Refusal.CaseChanged
+      codec-Refusal.Unexpected))))))))))))

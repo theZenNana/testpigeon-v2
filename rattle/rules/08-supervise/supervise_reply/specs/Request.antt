@@ -1,0 +1,61 @@
+-- What a request may hold before an agent gets it.
+
+from Rattle.supervise_reply.specs.Words use DATA_IMAGE, GIF, JPEG, JSON_OBJECT, JSON_SCHEMA, PNG, WEBP
+from Rattle.supervise_stage.specs use one_more
+from Rattle.supervise_wire.types use
+    codec-Image, codec-ImageKind, codec-Prepared, codec-RequestFacts, codec-Tool, codec-ToolList
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_paths.specs use after
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, not, true, ℕ, ◌&&◌, ◌++◌, ◌∷◌, ◌||◌
+
+abbrev pub is_tool : codec-Tool → Bool
+is_tool it = elim it.name [ None ↦ false | Some name ↦ it.is_function && ltb 0 (length name) ]
+
+abbrev pub all_tools : List codec-Tool → Bool
+all_tools [] = true
+all_tools (it ∷ rest) = is_tool it && all_tools rest
+
+abbrev pub are_tools : Option codec-ToolList → Bool
+are_tools None = false
+are_tools (Some tools) = all_tools tools.items
+
+abbrev pub kind_after : Option (List ℕ) → Option codec-ImageKind
+kind_after None = None
+kind_after (Some kind) =
+    cond (same kind PNG) (Some codec-ImageKind.Png)
+      (cond (same kind JPEG) (Some codec-ImageKind.Jpg)
+        (cond (same kind WEBP) (Some codec-ImageKind.Webp) (cond (same kind GIF) (Some codec-ImageKind.Gif) None)))
+
+abbrev pub kind_of : codec-Image → Option codec-ImageKind
+kind_of it = cond it.is_base64 (kind_after (after DATA_IMAGE it.start)) None
+
+abbrev pub ready : (kinds : List codec-ImageKind) → (wants_json : Bool) → codec-Prepared
+ready kinds wants_json = codec-Prepared.Ready (record { kinds = kinds; wants_json = wants_json; })
+
+-- `kinds`: the images before the place `at`. 20971520 is 20 MiB.
+abbrev pub images_from :
+    (kinds : List codec-ImageKind) → (at : ℕ) → List codec-Image → (wants_json : Bool) → codec-Prepared
+images_from kinds _ [] wants_json = ready kinds wants_json
+images_from kinds at (it ∷ rest) wants_json = elim (kind_of it) [
+    None ↦ codec-Prepared.BadImage at
+  | Some kind ↦
+      cond (eqb it.size 0 || ltb 20971520 it.size) (codec-Prepared.BadSize at)
+        (images_from (kinds ++ [ kind ]) (one_more at) rest wants_json)
+  ]
+
+abbrev pub check_images : List codec-Image → (wants_json : Bool) → codec-Prepared
+check_images images wants_json = images_from [] 0 images wants_json
+
+abbrev pub wants_json : (format : Option (List ℕ)) → Bool
+wants_json None = false
+wants_json (Some format) = same format JSON_OBJECT || same format JSON_SCHEMA
+
+abbrev pub has_messages : (count : Option ℕ) → Bool
+has_messages None = false
+has_messages (Some count) = not (eqb count 0)
+
+abbrev pub prepare_request : codec-RequestFacts → codec-Prepared
+prepare_request it =
+    cond (not (has_messages it.messages)) codec-Prepared.NoMessages
+      (cond (not (are_tools it.tools)) codec-Prepared.BadTools (check_images it.images (wants_json it.format)))

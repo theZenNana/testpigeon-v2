@@ -1,0 +1,19 @@
+# expect: refusal-stage_refusal.*has goals
+# The run log is looked for before a missing answer. The mutation turns the two around.
+--- a/rules/08-supervise/supervise_stage/src/refusal.rt
++++ b/rules/08-supervise/supervise_stage/src/refusal.rt
+@@ -76,11 +76,11 @@
+     if is_wrong_model(text) {
+         return Refusal::WrongModel;
+     }
++    if has(&GAVE_NO_ANSWER, text) {
++        return Refusal::NoAnswer;
++    }
+     if has(&RUN_LOG, text) {
+         return Refusal::MissingProof;
+-    }
+-    if has(&GAVE_NO_ANSWER, text) {
+-        return Refusal::NoAnswer;
+     }
+     if is_agent(text) {
+         return Refusal::AgentRunFailed;

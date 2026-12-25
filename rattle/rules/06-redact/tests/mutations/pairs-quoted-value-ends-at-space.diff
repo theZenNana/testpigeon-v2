@@ -1,0 +1,13 @@
+# expect: `pairs-goes` has goals
+# A value in quotes goes up to its closing quote. The mutation ends it at the first space, so `"abc def"` shows ` def`.
+--- a/rules/06-redact/redact_model/src/pairs.rt
++++ b/rules/06-redact/redact_model/src/pairs.rt
+@@ -33,7 +33,7 @@
+ {
+     match at {
+         4 | 7 => is_value(unit),
+-        5 | 8 => is_inside(34, unit),
++        5 | 8 => is_value(unit),
+         6 | 9 => is_inside(39, unit),
+         _ => false,
+     }

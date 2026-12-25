@@ -1,0 +1,36 @@
+-- What the console may count on when it saves an opinion.
+
+from Prim.Native.Nat use ◌≤◌
+from Rattle.redact_evidence.specs.Evidence use clean_evidence
+from Rattle.redact_evidence.specs.Opinion use accept, read_body, read_known, read_opinion, status_of, trim
+from Rattle.redact_wire.types use codec-Answer, codec-Reading, codec-Status
+from RattleGenerated.Prelude use List, None, Option, Some, [], length, take, ℕ, ◌∷◌, ◌≡◌
+from native.List use length-take
+from std.Path use refl
+
+abbrev pub body_length : codec-Reading → ℕ
+body_length codec-Reading.BadStatus = 0
+body_length codec-Reading.BadBody = 0
+body_length (codec-Reading.Accepted opinion) = length opinion.body
+
+accepted_fits : (status : codec-Status) (said : List ℕ) → body_length (accept status said) ≤ 1100
+accepted_fits _ [] = omega
+accepted_fits status (unit ∷ rest) = omega (length-take 1100 (clean_evidence (unit ∷ rest)))
+
+body_fits : (status : codec-Status) (body : Option (List ℕ)) → body_length (read_body status body) ≤ 1100
+body_fits _ None = omega
+body_fits status (Some text) = accepted_fits status (trim text)
+
+known_fits : (status : Option codec-Status) (body : Option (List ℕ)) → body_length (read_known status body) ≤ 1100
+known_fits None _ = omega
+known_fits (Some status) body = body_fits status body
+
+-- No opinion is longer than 1100 units.
+pub opinion_fits : (status body : Option (List ℕ)) → body_length (read_opinion (record { status = status; body = body; })) ≤ 1100
+opinion_fits None _ = omega
+opinion_fits (Some word) body = known_fits (status_of word) body
+
+-- An answer without a status is refused, whatever its body says.
+pub silent_status_is_refused : (body : Option (List ℕ))
+    → read_opinion (record { status = None; body = body; }) ≡ codec-Reading.BadStatus
+silent_status_is_refused _ = refl

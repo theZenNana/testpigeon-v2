@@ -1,0 +1,13 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! What may be saved of a screen, in domain 06-redact: the lines and the screens of a recording, and the last screen of a run
+//! that failed. A refusal here keeps a secret off the disk, so every doubt is a refusal.
+
+mod record;
+#[cfg(test)]
+mod tests;
+mod triage;
+
+pub use record::{capture_of, refuses_entry, shows_secret};
+pub use triage::is_safe;

@@ -1,0 +1,123 @@
+//! Secrets that take the rest of a line: the arguments of a launched browser and the values of three HTTP headers.
+
+use redact_text::MARK;
+use redact_text::search::{after, next_of};
+use redact_text::units::{is_space, is_word, small};
+
+/// `<launching> `
+const LAUNCHING: [u32; 12] = [60, 108, 97, 117, 110, 99, 104, 105, 110, 103, 62, 32];
+
+/// `<launching> [redacted]`
+const HIDDEN_LINE: [u32; 22] = [
+    60, 108, 97, 117, 110, 99, 104, 105, 110, 103, 62, 32, 91,
+    114, 101, 100, 97, 99, 116, 101, 100, 93,
+];
+
+/// `authorization` and `cookie`, the end of `set-cookie` too. State 2 stands after a whole word.
+const HEADER_WORDS: [(u8, u32, u8); 19] = [
+    (0, 97, 10), (10, 117, 11), (11, 116, 12), (12, 104, 13), (13, 111, 14), (14, 114, 15), (15, 105, 16), (16, 122, 17),
+    (17, 97, 18), (18, 116, 19), (19, 105, 20), (20, 111, 21), (21, 110, 2), (0, 99, 30), (30, 111, 31), (31, 111, 32),
+    (32, 107, 33), (33, 105, 34), (34, 101, 2),
+];
+
+/// A new line, a carriage return or one of the two separators of Unicode.
+fn is_break(unit: u32) -> bool
+    ensures { result ≡ specs.is_break unit }
+{
+    unit == 10 || unit == 13 || unit == 8232 || unit == 8233
+}
+
+/// The report of a launch starts here.
+fn is_launch(text: &[u32]) -> bool
+    ensures { result ≡ specs.is_launch text.now }
+{
+    after(&LAUNCHING, text).is_some()
+}
+
+/// Applies to a line that starts with `<launching> `: the arguments after it name the profile and the proxy, so the line keeps
+/// only its start. State 0 is the start of a line, 1 the inside of one, 2 a line whose rest is dropped.
+pub fn launches(text: &[u32]) -> Vec<u32>
+    ensures { result ≡ specs.launches 0 text.now }
+{
+    let mut out = Vec::new();
+    let mut at: u8 = 0;
+    let mut rest = text;
+    while let [unit, next @ ..] = rest {
+        if at == 0 && is_launch(rest) {
+            out.extend_from_slice(&HIDDEN_LINE);
+            at = 2;
+        } else if is_break(*unit) {
+            out.push(*unit);
+            at = 0;
+        } else if at != 2 {
+            out.push(*unit);
+            at = 1;
+        }
+        rest = next;
+    }
+    out
+}
+
+/// The state after one more unit that stays in the text. State 0 stands at the start of a word, 1 inside a word that names no
+/// header, 2 after the name of one, 3 in the spaces after that name, 4 after its `:` or `=`.
+fn header_step(at: u8, unit: u32) -> u8
+    ensures { result ≡ specs.header_step at unit }
+{
+    if is_word(unit) {
+        let start = if at == 3 { 0 } else { at };
+        return match next_of(&HEADER_WORDS, start, small(unit)) {
+            Some(next) => next,
+            None => 1,
+        };
+    }
+    if is_space(unit) {
+        return if at == 2 || at == 3 { 3 } else if at == 4 { 4 } else { 0 };
+    }
+    if (unit == 58 || unit == 61) && (at == 2 || at == 3) { 4 } else { 0 }
+}
+
+/// Nothing but new lines is left.
+fn is_over(text: &[u32]) -> bool
+    ensures { result ≡ specs.is_over text.now }
+{
+    for unit in text {
+        if *unit != 10 {
+            return false;
+        }
+    }
+    true
+}
+
+/// The value of a header starts here, after its `:` or `=`: with the first unit that is no space, or with the last space when the
+/// text ends without one.
+fn is_value_start(unit: u32, next: &[u32]) -> bool
+    ensures { result ≡ specs.is_value_start unit next.now }
+{
+    !is_space(unit) || (unit != 10 && is_over(next))
+}
+
+/// Applies to a header that carries a login. Everything from its value to the end of the line goes, in state 5. Spaces and new
+/// lines before the value stay.
+pub fn headers(text: &[u32]) -> Vec<u32>
+    ensures { result ≡ specs.headers 0 text.now }
+{
+    let mut out = Vec::new();
+    let mut at: u8 = 0;
+    let mut rest = text;
+    while let [unit, next @ ..] = rest {
+        if at == 5 {
+            if *unit == 10 {
+                out.push(*unit);
+                at = 0;
+            }
+        } else if at == 4 && is_value_start(*unit, next) {
+            out.extend_from_slice(&MARK);
+            at = 5;
+        } else {
+            out.push(*unit);
+            at = header_step(at, *unit);
+        }
+        rest = next;
+    }
+    out
+}

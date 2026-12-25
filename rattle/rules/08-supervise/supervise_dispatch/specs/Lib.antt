@@ -1,0 +1,56 @@
+use Rattle.supervise_model.specs as model
+use Rattle.supervise_reply.specs as reply
+use Rattle.supervise_stage.specs as stage
+use Rattle.supervise_wire.specs as wire
+from Rattle.tp2_paths.specs use between
+from Rattle.tp2_wire.specs use then
+from RattleGenerated.Prelude use List, None, Option, cond, eqb, ℕ, ◌||◌
+from std.Path use refl, ◌≡◌
+
+abbrev pub run_rules : (op : ℕ) → List ℕ → Option (List ℕ)
+run_rules op payload =
+    cond (eqb op 1) (then (wire.model_spec_request payload) λ it. wire.model_spec_reply_bytes (model.model_spec it)) (
+    cond (eqb op 2) (then (wire.child_env_request payload) λ it. wire.child_env_reply_bytes (model.child_env it)) (
+    cond (eqb op 3) (then (wire.agent_env_request payload) λ it. wire.agent_env_reply_bytes (model.agent_env it)) (
+    cond (eqb op 4) (then (wire.check_case_request payload) λ it. wire.check_case_reply_bytes (model.check_case it)) (
+    cond (eqb op 5) (then (wire.sweep_request payload) λ it. wire.sweep_reply_bytes (model.sweep it)) (
+    cond (eqb op 6) (then (wire.limits_request payload) λ it. wire.limits_reply_bytes (model.limits it)) (
+    cond (eqb op 7) (then (wire.next_action_request payload) λ it. wire.next_action_reply_bytes (model.next_action it)) (
+    cond (eqb op 17) (then (wire.route_model_request payload) λ it. wire.route_model_reply_bytes (model.route_model it))
+      None)))))))
+
+abbrev pub stage_rules : (op : ℕ) → List ℕ → Option (List ℕ)
+stage_rules op payload =
+    cond (eqb op 8) (then (wire.actual_model_request payload) λ it. wire.actual_model_reply_bytes (stage.actual_model it)) (
+    cond (eqb op 9) (then (wire.claude_runs_request payload) λ it. wire.claude_runs_reply_bytes (stage.claude_runs it)) (
+    cond (eqb op 10) (then (wire.stage_refusal_request payload) λ it. wire.stage_refusal_reply_bytes (stage.stage_refusal it)) (
+    cond (eqb op 11) (then (wire.check_stage_request payload) λ it. wire.check_stage_reply_bytes (stage.check_stage it)) (
+    cond (eqb op 12) (then (wire.playwright_gap_request payload) λ it. wire.playwright_gap_reply_bytes (stage.playwright_gap it))
+      None))))
+
+abbrev pub reply_rules : (op : ℕ) → List ℕ → Option (List ℕ)
+reply_rules op payload =
+    cond (eqb op 13) (then (wire.prepare_request_request payload) λ it. wire.prepare_request_reply_bytes (reply.prepare_request it)) (
+    cond (eqb op 14) (then (wire.reply_body_request payload) λ it. wire.reply_body_reply_bytes (reply.reply_body it)) (
+    cond (eqb op 15) (then (wire.parse_reply_request payload) λ it. wire.parse_reply_reply_bytes (reply.parse_reply it)) (
+    cond (eqb op 16) (then (wire.check_run_request payload) λ it. wire.check_run_reply_bytes (reply.check_run it)) (
+    cond (eqb op 18) (then (wire.lite_step_request payload) λ it. wire.lite_step_reply_bytes (reply.lite_step it)) (
+    cond (eqb op 19) (then (wire.check_verdict_request payload) λ it. wire.check_verdict_reply_bytes (reply.check_verdict it)) (
+    cond (eqb op 20) (then (wire.check_capture_request payload) λ it. wire.check_capture_reply_bytes (reply.check_capture it)) (
+    cond (eqb op 21) (then (wire.triage_step_request payload) λ it. wire.triage_step_reply_bytes (reply.triage_step it)) (
+    cond (eqb op 22) (then (wire.opus_step_request payload) λ it. wire.opus_step_reply_bytes (reply.opus_step it))
+      None))))))))
+
+-- An operation above 22, or 0, is refused, and so is a payload that is not exactly one request.
+abbrev pub answer : (op : ℕ) → List ℕ → Option (List ℕ)
+answer op payload =
+    cond (between 1 7 op || eqb op 17) (run_rules op payload)
+      (cond (between 8 12 op) (stage_rules op payload)
+        (cond (between 13 16 op || between 18 22 op) (reply_rules op payload) None))
+
+pub dispatch : (op : ℕ) → List ℕ → Option (List ℕ)
+dispatch op payload = answer op payload
+
+pub dispatch_answers : (op : ℕ) (payload : List ℕ) → dispatch op payload ≡ answer op payload
+unfolding dispatch
+dispatch_answers op payload = refl

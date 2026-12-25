@@ -1,0 +1,33 @@
+-- One completion of the LiteLLM gateway, asked once.
+
+from Rattle.supervise_reply.specs.Words use SUB
+from Rattle.supervise_stage.specs use is_answer_id
+from Rattle.supervise_wire.types use codec-Choice, codec-Completion, codec-LiteAnswer, codec-LiteAsk, codec-LiteStep
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_paths.specs use after, between
+from RattleGenerated.Prelude use Bool, List, None, Some, [], cond, eqb, false, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub is_same_model : (asked answered : List ℕ) → Bool
+is_same_model asked answered =
+    same answered asked || elim (after SUB asked) [ None ↦ false | Some name ↦ same answered name ]
+
+abbrev pub is_content_only : List codec-Choice → Bool
+is_content_only (it ∷ []) = it.has_content && eqb it.calls 0
+is_content_only _ = false
+
+abbrev pub check_completion : (model : List ℕ) → codec-Completion → codec-LiteStep
+check_completion model it =
+    cond (is_answer_id it.id && is_content_only it.choices)
+      (cond (is_same_model model it.model) codec-LiteStep.Accept codec-LiteStep.OtherModel)
+      codec-LiteStep.Malformed
+
+abbrev pub on_answer : (model : List ℕ) → codec-LiteAnswer → codec-LiteStep
+on_answer _ codec-LiteAnswer.Failed = codec-LiteStep.Failed
+on_answer _ (codec-LiteAnswer.Status code) = cond (between 200 299 code) codec-LiteStep.Read codec-LiteStep.BadStatus
+on_answer _ codec-LiteAnswer.NotJson = codec-LiteStep.NotJson
+on_answer _ codec-LiteAnswer.Malformed = codec-LiteStep.Malformed
+on_answer model (codec-LiteAnswer.Completion it) = check_completion model it
+
+abbrev pub lite_step : codec-LiteAsk → codec-LiteStep
+lite_step ask =
+    cond ask.has_key (elim ask.sent [ None ↦ codec-LiteStep.Send | Some answer ↦ on_answer ask.model answer ]) codec-LiteStep.NoKey

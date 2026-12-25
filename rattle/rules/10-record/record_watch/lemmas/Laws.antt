@@ -1,0 +1,44 @@
+-- What the watch over the loads guarantees, beyond each function on its own.
+
+from Rattle.record_watch.specs.Loading use current, fits_64, late, limit_of, look, noted, slow_event, slow_of
+from Rattle.record_watch.specs.Policy use guard_node, is_free
+from Rattle.record_wire.types use codec-Guard, codec-Guarded, codec-Load, codec-Moment, codec-Seen, codec-Tick
+from Rattle.tp2_model.specs.Names use same_itself
+from RattleGenerated.Prelude use List, None, Option, Some, false, refl, true, ℕ, ℤ, ◌≡◌
+from RattleIntegers.Integer use leb_ℤ, pos, ◌-ℤ◌
+
+-- Under the limit nothing is reported, whatever load was there before.
+pub early_load_is_silent : (limit : ℕ) (load : codec-Load) (now : ℤ)
+    → leb_ℤ (pos limit) (now -ℤ load.started_at) ≡ false → slow_of limit load now ≡ None
+early_load_is_silent limit load now early = grind
+
+-- From the limit on, a load not yet reported is reported with its whole length.
+pub late_load_is_reported : (limit : ℕ) (load : codec-Load) (now : ℤ)
+    → load.is_reported ≡ false → fits_64 (now -ℤ load.started_at) ≡ true
+    → leb_ℤ (pos limit) (now -ℤ load.started_at) ≡ true → slow_of limit load now ≡ Some (now -ℤ load.started_at)
+late_load_is_reported limit load now fresh fits is_late = grind
+
+-- A look with no limit of its own is silent at 4999 milliseconds and reports at 5000.
+pub default_limit_is_5000 :
+    (late (limit_of None) (pos 0) (pos 4999) ≡ None) × (late (limit_of None) (pos 0) (pos 5000) ≡ Some (pos 5000))
+default_limit_is_5000 = (refl , refl)
+
+-- A look with a limit of 200 is silent at 199 milliseconds and reports at 200.
+pub own_limit_of_200_counts :
+    (late (limit_of (Some 200)) (pos 0) (pos 199) ≡ None) × (late (limit_of (Some 200)) (pos 0) (pos 200) ≡ Some (pos 200))
+own_limit_of_200_counts = (refl , refl)
+
+-- A report marks its load.
+pub report_marks_the_load : (limit : ℕ) (key : List ℕ) (load : codec-Load) (now elapsed : ℤ)
+    → slow_of limit load now ≡ Some elapsed → (noted limit key load now).is_reported ≡ true
+report_marks_the_load limit key load now elapsed reported = grind
+
+-- A marked load is never reported again while the same page keeps loading.
+pub same_load_is_reported_once : (limit : ℕ) (load : codec-Load) (seen : codec-Seen) (now : ℤ)
+    → load.is_reported ≡ true → seen.key ≡ load.key → (look limit (Some load) (Some seen) now).slow ≡ None
+same_load_is_reported_once limit load seen now reported same_key = grind (same_itself load.key)
+
+-- The teardown runs even after a load took too long.
+pub free_node_always_goes : (it : codec-Guarded)
+    → is_free it.node ≡ true → it.moment ≡ codec-Moment.Before → guard_node it ≡ codec-Guard.Go
+free_node_always_goes it free before = grind

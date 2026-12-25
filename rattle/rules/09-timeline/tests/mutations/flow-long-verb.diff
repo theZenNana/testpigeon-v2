@@ -1,0 +1,13 @@
+# expect: flow-is_verb.*has goals
+# A verb has at most 24 bytes. The mutation takes 25.
+--- a/rules/09-timeline/timeline_model/src/flow.rt
++++ b/rules/09-timeline/timeline_model/src/flow.rt
+@@ -7,7 +7,7 @@
+ fn is_verb(text: &[u8]) -> bool
+     ensures { result ≡ specs.is_verb text.now }
+ {
+-    matches!(text, [97..=122, ..]) && text.len() <= 24 && word(Class::Slug, text)
++    matches!(text, [97..=122, ..]) && text.len() <= 25 && word(Class::Slug, text)
+ }
+ 
+ /// Two names of lowercase letters, digits and `-`, with one `/` between them.

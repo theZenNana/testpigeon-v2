@@ -1,0 +1,13 @@
+# expect: `evidence-is_site` has goals
+# A site starts with www and a dot. The mutation does not ask for the dot.
+--- a/rules/06-redact/redact_evidence/src/evidence.rt
++++ b/rules/06-redact/redact_evidence/src/evidence.rt
+@@ -51,7 +51,7 @@
+     let [one, two, three, dot, unit, ..] = text else {
+         return false;
+     };
+-    small(*one) == 119 && small(*two) == 119 && small(*three) == 119 && *dot == 46 && is_linked(*unit)
++    small(*one) == 119 && small(*two) == 119 && small(*three) == 119 && is_linked(*unit)
+ }
+ 
+ /// A link starts here, by its scheme or by its `www.`.

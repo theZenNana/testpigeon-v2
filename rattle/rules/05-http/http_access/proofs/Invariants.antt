@@ -1,0 +1,26 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌++◌, ◌+◌, ◌≡◌, ◌≤◌
+from Rattle.http_access.crate.given use issue-kept-given, issue-live-given, token-token_in-given
+use Rattle.http_access.specs as specs
+
+-- What is left to read gives the same answer as the whole.
+abbrev pub issue-live {𝓁} : issue-live-given {𝓁, _}
+issue-live = record {
+  loop-it = λ now.
+      (now.count + specs.live now.are_codes now.now now.it-iterator ≡ specs.live now.args.are_codes now.args.now now.args.held.now)
+      × (now.count + length now.it-iterator ≤ length now.args.held.now);
+}
+
+abbrev pub issue-kept {𝓁} : issue-kept-given {𝓁, _}
+issue-kept = record {
+  loop-it = λ now.
+      now.out ++ specs.kept now.left now.now now.it-iterator ≡ specs.kept now.args.over now.args.now now.args.held.now;
+}
+
+abbrev pub token-token_in {𝓁} : token-token_in-given {𝓁, _}
+token-token_in = record {
+  loop-rest = λ now. specs.token_in now.rest.now ≡ specs.token_in now.args.cookie.now;
+  loop-rest-measure = λ now. length now.rest;
+}

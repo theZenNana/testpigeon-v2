@@ -1,0 +1,20 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: takes_adapter_token
+# The token of the adapter opens no rerun. The pair lets it, in the specification and in the code.
+--- a/rules/05-http/http_model/specs/Forms.antt
++++ b/rules/05-http/http_model/specs/Forms.antt
+@@ -43,4 +43,4 @@
+     cond (eqb it.tokens 1 && it.is_token_right) None (Some codec-Flaw.ExpiredForm))
+ 
+ abbrev pub takes_adapter_token : codec-Sender → Bool
+-takes_adapter_token it = not it.is_rerun && is_sent it.client STDIO
++takes_adapter_token it = is_sent it.client STDIO
+--- a/rules/05-http/http_model/src/forms.rt
++++ b/rules/05-http/http_model/src/forms.rt
+@@ -75,5 +75,5 @@
+ pub fn takes_adapter_token(it: &Sender) -> bool
+     ensures { result ≡ specs.takes_adapter_token it.now }
+ {
+-    !it.is_rerun && is_sent(&it.client, &STDIO)
++    is_sent(&it.client, &STDIO)
+ }

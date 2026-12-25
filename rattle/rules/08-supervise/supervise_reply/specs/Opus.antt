@@ -1,0 +1,21 @@
+-- The client of a Playwright agent.
+
+from Rattle.supervise_wire.types use codec-OpusAsk, codec-OpusStep
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_model.specs.Words use OPUS
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, cond, false, true, ℕ
+
+abbrev pub is_opus : (model : Option (List ℕ)) → Bool
+is_opus None = false
+is_opus (Some model) = same model OPUS
+
+abbrev pub end_of : (has_calls : Option Bool) → codec-OpusStep
+end_of None = codec-OpusStep.Ask
+end_of (Some true) = codec-OpusStep.ToolCalls
+end_of (Some false) = codec-OpusStep.Stop
+
+abbrev pub opus_step : codec-OpusAsk → codec-OpusStep
+opus_step it =
+    cond (is_opus it.model)
+      (cond it.is_stream codec-OpusStep.Stream (cond it.has_signal (end_of it.has_calls) codec-OpusStep.NoSignal))
+      codec-OpusStep.OtherModel

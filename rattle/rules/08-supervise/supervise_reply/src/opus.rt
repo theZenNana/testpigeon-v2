@@ -1,0 +1,36 @@
+//! The client of a Playwright agent: whole completions of Opus only, and never the network of the SDK.
+
+use supervise_wire::{OpusAsk, OpusStep};
+use tp2_model::OPUS;
+use tp2_model::names::same;
+
+/// The request names exactly Opus. No other model stands in for it.
+fn is_opus(model: &Option<Vec<u8>>) -> bool
+    ensures { result ≡ specs.is_opus model.now }
+{
+    match model {
+        Some(model) => same(model, &OPUS),
+        None => false,
+    }
+}
+
+/// Applies before each completion and after its reply. A stream is refused, and so is a request that nobody could stop. The reply
+/// ends with `tool_calls` when it calls a tool, else with `stop`.
+pub fn opus_step(it: &OpusAsk) -> OpusStep
+    ensures { result ≡ specs.opus_step it.now }
+{
+    if !is_opus(&it.model) {
+        return OpusStep::OtherModel;
+    }
+    if it.is_stream {
+        return OpusStep::Stream;
+    }
+    if !it.has_signal {
+        return OpusStep::NoSignal;
+    }
+    match it.has_calls {
+        None => OpusStep::Ask,
+        Some(true) => OpusStep::ToolCalls,
+        Some(false) => OpusStep::Stop,
+    }
+}

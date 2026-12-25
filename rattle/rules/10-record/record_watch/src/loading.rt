@@ -1,0 +1,90 @@
+//! One continuous load of a page: when it starts, when it ends, and the one time it is reported.
+
+use crate::{CUBES, PAIR};
+use record_wire::{Load, Tick, Watch};
+use tp2_model::names::same;
+use tp2_paths::text::{Class, copy, word};
+
+/// Milliseconds after which a load is too long, when the look names no limit of its own. The limit itself is already too long.
+const LIMIT: u64 = 5000;
+
+fn limit_of(limit_ms: Option<u64>) -> u64
+    ensures { result ≡ specs.limit_of limit_ms }
+{
+    match limit_ms {
+        Some(limit) => limit,
+        None => LIMIT,
+    }
+}
+
+/// How long the load lasts, once that is too long. A difference outside 64 bits is no duration, and a clock that went back
+/// is never late.
+fn late(limit: u64, started_at: i64, now: i64) -> Option<i64>
+    ensures { result ≡ specs.late limit started_at now }
+{
+    let elapsed = now.checked_sub(started_at)?;
+    if elapsed >= 0 && elapsed as u64 >= limit { Some(elapsed) } else { None }
+}
+
+/// One look at the page. A page that shows no load, or one that is never watched, ends the load. The same document at the
+/// same address keeps it, and any other starts a new one. A load is reported once, at the first look past the limit. The
+/// key is a digest, so the address never comes here.
+pub fn slow_event(it: &Tick) -> Watch
+    ensures { result ≡ specs.slow_event it.now }
+{
+    let Some(seen) = &it.seen else {
+        return Watch { load: None, slow: None };
+    };
+    if !seen.is_shown || !seen.is_watched {
+        return Watch { load: None, slow: None };
+    }
+    let mut started_at = it.now;
+    let mut was_reported = false;
+    if let Some(load) = &it.load {
+        if same(&load.key, &seen.key) {
+            started_at = load.started_at;
+            was_reported = load.is_reported;
+        }
+    }
+    let slow = if was_reported { None } else { late(limit_of(it.limit_ms), started_at, it.now) };
+    let is_reported = was_reported || slow.is_some();
+    Watch { load: Some(Load { key: copy(&seen.key), started_at, is_reported }), slow }
+}
+
+/// A small letter, then at most 31 small letters or `-`. Ids and keys carry digits, so neither passes.
+fn is_name(part: &[u8]) -> bool
+    ensures { result ≡ specs.is_name part.now }
+{
+    match part {
+        [first, ..] => *first != 45 && part.len() <= 32 && word(Class::Area, part),
+        [] => false,
+    }
+}
+
+/// How many of the first parts are plain names, at most this many.
+fn leading(most: u32, parts: &[Vec<u8>]) -> u32
+    ensures { result ≡ specs.leading most parts.now }
+{
+    let mut count = 0;
+    for part in parts {
+        if count >= most || !is_name(part) {
+            return count;
+        }
+        count += 1;
+    }
+    count
+}
+
+/// How many parts of the decoded route a report may name: a cube with its pack, or else the first part, cut at the first
+/// one that is no plain name. The pairing screen has no route to report, because it is never watched.
+pub fn route_parts(parts: &[Vec<u8>]) -> Option<u32>
+    ensures { result ≡ specs.route_parts parts.now }
+{
+    let [first, ..] = parts else {
+        return Some(0);
+    };
+    if same(first, &PAIR) {
+        return None;
+    }
+    Some(leading(if same(first, &CUBES) { 3 } else { 1 }, parts))
+}

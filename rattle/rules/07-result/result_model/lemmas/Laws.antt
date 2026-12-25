@@ -1,0 +1,53 @@
+-- What the end of a run guarantees, beyond each function on its own.
+
+from Rattle.result_model.specs.Files use safe_file
+from Rattle.result_model.specs.Playwright use playwright_end, step_end
+from Rattle.result_model.specs.Run use has_reason, status_of
+from Rattle.result_model.specs.Stage use is_only, most_calls, prove_stage
+from Rattle.result_model.specs.Step use is_db_check, is_skipped, shown
+from Rattle.result_model.specs.Words use INFRASTRUCTURE, INTERRUPTED
+from Rattle.result_wire.types use
+    codec-FileFacts, codec-FileFlaw, codec-ModelUse, codec-PlaywrightFacts, codec-Proven, codec-Ran, codec-RawStep,
+    codec-RunFacts, codec-Shown, codec-StageFacts, codec-StageVerdict, codec-Status, codec-StepEnd, codec-StepFacts
+from RattleGenerated.Prelude use List, Option, Some, false, true, ℕ, ◌≡◌, ◌∷◌
+from RattleIntegers.Integer use ltb_ℤ, pos
+from std.Path use refl
+
+-- A check that skipped the database is never shown as passed.
+pub skipped_check_is_not_passed : (it : codec-RawStep) → is_skipped it ≡ true → shown it ≡ codec-Shown.Skipped
+skipped_check_is_not_passed it skipped = grind only skipped
+
+-- In a run without a model a check that skipped the database is a failure, whatever commit it names.
+pub skipped_check_fails_its_step : (it : codec-StepFacts)
+    → it.has_thrown ≡ false → is_db_check it.node ≡ true → it.is_skipped ≡ true → step_end it ≡ codec-StepEnd.SkippedDatabase
+skipped_check_fails_its_step it quiet check skipped = grind
+
+-- A run with a failed step is no success.
+pub failed_step_fails_the_run : (it : codec-PlaywrightFacts) (rest : List codec-Ran)
+    → it.steps ≡ codec-Ran.Failed ∷ rest → (playwright_end it).is_success ≡ false
+failed_step_fails_the_run it rest failed = grind
+
+-- An error of the infrastructure is an error of the run, not a failure of its case.
+pub infrastructure_is_an_error : (it : codec-RunFacts)
+    → it.is_success ≡ false → has_reason INTERRUPTED it.cases ≡ false → has_reason INFRASTRUCTURE it.cases ≡ true
+    → status_of it ≡ codec-Status.Error
+infrastructure_is_an_error it failed ran broken = grind
+
+-- A summary that says it succeeded is the only way to `passed`.
+pub only_success_passes : (it : codec-RunFacts) → status_of it ≡ codec-Status.Passed → it.is_success ≡ true
+only_success_passes it passed = grind
+
+-- A path that goes up is never read, whatever else is known about the file: `../a`.
+pub parent_is_outside : (it : codec-FileFacts) (rest : List ℕ)
+    → it.relative ≡ 46 ∷ 46 ∷ 47 ∷ rest → safe_file it ≡ Some codec-FileFlaw.Outside
+parent_is_outside it rest up = grind
+
+-- Calls that prove a stage are all on its one model.
+pub proven_calls_are_on_one_model : (it : codec-StageFacts) (proof : codec-Proven)
+    → ltb_ℤ (pos 0) (most_calls it.calls it.models) ≡ true → prove_stage it ≡ codec-StageVerdict.Proven proof
+    → is_only it.model it.models ≡ true
+proven_calls_are_on_one_model it proof called proved = grind
+
+pub two_models_are_not_one : (model : List ℕ) (first second : codec-ModelUse) (rest : List codec-ModelUse)
+    → is_only model (first ∷ second ∷ rest) ≡ false
+two_models_are_not_one _ _ _ _ = refl

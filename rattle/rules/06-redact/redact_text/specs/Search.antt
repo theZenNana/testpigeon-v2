@@ -1,0 +1,50 @@
+-- The ways to look into a text.
+
+from Rattle.redact_text.specs.Units use small
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+from RattleOwnership.References use RefValue
+
+-- `[redacted]`
+abbrev pub MARK : List ℕ
+MARK = [ 91, 114, 101, 100, 97, 99, 116, 101, 100, 93 ]
+
+-- What a contract sees of a result that borrows the rest of a text.
+abbrev pub seen : Option (RefValue (List ℕ)) → Option (List ℕ)
+seen None = None
+seen (Some rest) = Some rest.now
+
+abbrev pub after : (start text : List ℕ) → Option (List ℕ)
+after [] text = Some text
+after (_ ∷ _) [] = None
+after (first ∷ others) (unit ∷ rest) = cond (eqb first unit) (after others rest) None
+
+abbrev pub begins : (word text : List ℕ) → Bool
+begins [] _ = true
+begins (_ ∷ _) [] = false
+begins (first ∷ others) (unit ∷ rest) = eqb (small unit) first && begins others rest
+
+abbrev pub holds : (word text : List ℕ) → Bool
+holds _ [] = false
+holds word (unit ∷ rest) = begins word (unit ∷ rest) || holds word rest
+
+abbrev pub is_some : {A : Type 0} → Option A → Bool
+is_some None = false
+is_some (Some _) = true
+
+abbrev pub contains : (word text : List ℕ) → Bool
+contains _ [] = false
+contains word (unit ∷ rest) = is_some (after word (unit ∷ rest)) || contains word rest
+
+abbrev pub is_empty : Option (List ℕ) → Bool
+is_empty None = false
+is_empty (Some []) = true
+is_empty (Some (_ ∷ _)) = false
+
+-- After the whole of the one comes nothing more of the other.
+abbrev pub is_same : (one other : List ℕ) → Bool
+is_same one other = is_empty (after one other)
+
+-- The unit is compared first, so a unit that no row names leads nowhere from any state.
+abbrev pub next_of : (table : List (ℕ × ℕ × ℕ)) → (at unit : ℕ) → Option ℕ
+next_of [] _ _ = None
+next_of (row ∷ rest) at unit = cond (eqb row.1 unit && eqb row.0 at) (Some row.2) (next_of rest at unit)

@@ -1,0 +1,20 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "http_model",
+    proved = True,
+    visibility = ["//visibility:public"],
+    deps = [
+        "//rules/01-calificare/tp2_model",
+        "//rules/03-catalog/tp2_paths",
+        "//rules/05-http/http_wire",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "http_model_test",
+    size = "small",
+    crate = ":http_model",
+    proved = True,
+)

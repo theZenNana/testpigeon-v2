@@ -1,0 +1,14 @@
+# expect: reply-check_call.*has goals
+# A call names a tool of the request. The mutation lets the model call any tool.
+--- a/rules/08-supervise/supervise_reply/src/reply.rt
++++ b/rules/08-supervise/supervise_reply/src/reply.rt
+@@ -37,9 +37,6 @@
+ fn check_call(at: u32, it: &Call, tools: &[Vec<u8>]) -> Option<ReplyAnswer>
+     ensures { result ≡ specs.check_call at it.now tools.now }
+ {
+-    if !is_offered(&it.name, tools) {
+-        return Some(ReplyAnswer::UnknownTool(at));
+-    }
+     match it.args {
+         Args::NotJson => Some(ReplyAnswer::ArgumentsNotJson(at)),
+         Args::NotObject => Some(ReplyAnswer::ArgumentsNotObject(at)),

@@ -1,0 +1,30 @@
+//! One stage on the machine code. The proofs cover the rules, and the vectors of the domain cover the binary.
+
+use crate::{check_stage, stage_refusal};
+use supervise_wire::{ChildReason, Evidence, Refusal, StageAnswer, StageRun, Unproven};
+
+#[test]
+#[partial]
+fn a_stage_passes_only_with_its_proof_and_exit_0() {
+    let evidence = Evidence { path: b"cases/one.yaml".to_vec(), summary: Some(b"claude-opus-5-5".to_vec()), log: Vec::new() };
+    let mut run = StageRun {
+        has_passed: true,
+        proof: Some(b"claude-opus-5-5".to_vec()),
+        is_missing: false,
+        code: Some(0),
+        stderr: b"one line\nMSQA_STAGE_REFUSED no-plan\n".to_vec(),
+        evidence,
+    };
+    assert!(matches!(check_stage(&run), StageAnswer::Proved));
+    run.code = Some(1);
+    assert!(matches!(check_stage(&run), StageAnswer::BadExit));
+    run.proof = None;
+    run.is_missing = true;
+    let answer = check_stage(&run);
+    assert!(matches!(
+        answer,
+        StageAnswer::Unproven(Unproven { other_model: None, child: Some(ChildReason::Named(Refusal::NoPlan)) })
+    ));
+    assert!(matches!(stage_refusal(b"model invalid_value"), Refusal::WrongModel));
+    assert!(matches!(stage_refusal(b"submodel invalid_value"), Refusal::Unexpected));
+}

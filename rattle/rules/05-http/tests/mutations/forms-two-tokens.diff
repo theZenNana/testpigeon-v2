@@ -1,0 +1,13 @@
+# expect: forms-form_body.*has goals
+# A form carries its token exactly once. The mutation takes a form with several.
+--- a/rules/05-http/http_model/src/forms.rt
++++ b/rules/05-http/http_model/src/forms.rt
+@@ -63,7 +63,7 @@
+ {
+     if !it.is_read {
+         Some(Flaw::Unreadable)
+-    } else if it.tokens == 1 && it.is_token_right {
++    } else if it.tokens >= 1 && it.is_token_right {
+         None
+     } else {
+         Some(Flaw::ExpiredForm)

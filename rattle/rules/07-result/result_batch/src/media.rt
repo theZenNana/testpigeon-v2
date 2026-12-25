@@ -1,0 +1,113 @@
+//! Which screenshots and films of a local scenario are kept, and when a pass without them is no pass.
+
+use crate::{COLD_CASE, EBML, FAILED, INVITATION_CASE, PAGE, PNG, WEBM};
+use result_wire::{LocalEnd, MediaFile, MediaKind, ShotFacts, ShotName, Status};
+use tp2_model::names::same;
+use tp2_paths::text::{Class, after, ends, head, word};
+
+/// 64 MiB.
+const MOST: u64 = 67108864;
+
+/// 32 lower-case hexadecimal digits: the identifier of a run, which names a directory.
+pub fn is_media_id(id: &[u8]) -> bool
+    ensures { result ≡ specs.is_media_id id.now }
+{
+    id.len() == 32 && word(Class::Hex, id)
+}
+
+/// `<id>.webm`.
+fn is_film(rest: &[u8]) -> bool
+    ensures { result ≡ specs.is_film rest.now }
+{
+    rest.len() == 37 && ends(&WEBM, rest) && is_media_id(&head(32, rest))
+}
+
+/// The name of a film, maybe after `page@`.
+fn is_film_name(name: &[u8]) -> bool
+    ensures { result ≡ specs.is_film_name name.now }
+{
+    match after(&PAGE, name) {
+        Some(rest) => is_film(rest),
+        None => is_film(name),
+    }
+}
+
+/// A file of its own, neither empty nor too big, that is what its name says. A film counts only when the process that wrote
+/// it is gone, since only then it is whole.
+pub fn accepts_media(it: &MediaFile) -> bool
+    ensures { result ≡ specs.accepts_media it.now }
+{
+    if !it.is_file || it.size == 0 || it.size > MOST || !it.is_real {
+        return false;
+    }
+    match it.kind {
+        MediaKind::Shot => after(&PNG, &it.head).is_some(),
+        MediaKind::Film => it.is_clean && is_film_name(&it.name) && after(&EBML, &it.head).is_some(),
+    }
+}
+
+/// The screenshot that belongs to each step: the one of the failure for a failed step, else the one with the key of the step.
+pub fn shot_names(it: &ShotFacts) -> Vec<ShotName>
+    ensures { result ≡ specs.shot_names it.now }
+{
+    let mut at: usize = 0;
+    let mut out = Vec::new();
+    for status in &it.statuses {
+        if same(status, &FAILED) {
+            out.push(ShotName::Failure);
+        } else if at < it.keys as usize {
+            out.push(ShotName::Own);
+        } else {
+            out.push(ShotName::Missing);
+        }
+        at += 1;
+    }
+    out
+}
+
+/// The part stands somewhere in the text.
+fn contains(part: &[u8], text: &[u8]) -> bool
+    ensures { result ≡ specs.contains part.now text.now }
+{
+    let mut rest = text;
+    while let [_, next @ ..] = rest {
+        if after(part, rest).is_some() {
+            return true;
+        }
+        rest = next;
+    }
+    false
+}
+
+/// How many films a scenario leaves: one for each tab that it opens.
+fn films_of(path: &[u8]) -> u32
+    ensures { result ≡ specs.films_of path.now }
+{
+    if ends(&COLD_CASE, path) {
+        3
+    } else if contains(&INVITATION_CASE, path) {
+        2
+    } else {
+        1
+    }
+}
+
+/// Every flag is set.
+pub fn are_all(flags: &[bool]) -> bool
+    ensures { result ≡ specs.are_all flags.now }
+{
+    for it in flags {
+        if !*it {
+            return false;
+        }
+    }
+    true
+}
+
+/// A passed scenario without a film of each tab and a screenshot of each step has no proof, and ends in an error.
+pub fn lacks_media(it: &LocalEnd) -> bool
+    ensures { result ≡ specs.lacks_media it.now }
+{
+    matches!(it.status, Status::Passed)
+        && (it.films < films_of(&it.path) || it.have_shots.len() != it.keys as usize || !are_all(&it.have_shots))
+}

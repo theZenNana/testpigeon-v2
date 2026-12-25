@@ -1,0 +1,13 @@
+# expect: request-check_images.*has goals
+# An image has at most 20 MiB. The mutation takes one of any size.
+--- a/rules/08-supervise/supervise_reply/src/request.rt
++++ b/rules/08-supervise/supervise_reply/src/request.rt
+@@ -66,7 +66,7 @@
+         let Some(kind) = kind_of(it) else {
+             return Prepared::BadImage(at);
+         };
+-        if it.size == 0 || it.size > 20971520 {
++        if it.size == 0 {
+             return Prepared::BadSize(at);
+         }
+         kinds.push(kind);

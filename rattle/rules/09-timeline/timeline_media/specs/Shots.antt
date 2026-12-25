@@ -1,0 +1,68 @@
+-- The screenshots of a run in the order they were taken.
+
+from Prim.Native.Nat use suc
+from Rattle.timeline_media.specs.Names use file_name
+from Rattle.timeline_media.specs.Words use SCREENSHOTS
+from Rattle.timeline_media.types use shots-Timed
+from Rattle.timeline_wire.types use codec-Capture, codec-Folder, codec-Found, codec-Shot
+from Rattle.tp2_model.specs use is_some, same
+from Rattle.tp2_paths.specs.Text use after
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, ltb, take, true, ℕ, ℤ, ◌&&◌, ◌++◌, ◌∷◌, ◌||◌
+from RattleIntegers.Integer use eqb_ℤ, leb_ℤ, ltb_ℤ
+
+abbrev pub names_file : codec-Capture → (file : List ℕ) → Bool
+names_file capture file = elim (after SCREENSHOTS capture.path) [ None ↦ false | Some name ↦ same name file ]
+
+abbrev pub first : (found : Option ℤ) → (moment : ℤ) → ℤ
+first None moment = moment
+first (Some found) moment = cond (leb_ℤ found moment) found moment
+
+-- `found`: the earliest moment so far.
+abbrev pub earliest : (file : List ℕ) → (found : Option ℤ) → List codec-Capture → Option ℤ
+earliest _ found [] = found
+earliest file found (it ∷ rest) =
+    cond (names_file it file) (earliest file (Some (first found it.captured)) rest) (earliest file found rest)
+
+abbrev pub or_modified : (captured modified : Option ℤ) → Option ℤ
+or_modified None modified = modified
+or_modified (Some captured) _ = Some captured
+
+abbrev pub timed_at : (file : List ℕ) → (captured at : Option ℤ) → Option shots-Timed
+timed_at _ _ None = None
+timed_at file captured (Some at) = Some (record { shot = record { file = file; captured = captured }; at = at })
+
+abbrev pub timed : List codec-Capture → codec-Found → Option shots-Timed
+timed captures it =
+    let captured = earliest it.name None captures in
+    cond (is_some (file_name it.name)) (timed_at it.name captured (or_modified captured it.modified)) None
+
+abbrev pub is_before : (left right : List ℕ) → Bool
+is_before _ [] = false
+is_before [] (_ ∷ _) = true
+is_before (ours ∷ more) (theirs ∷ others) = cond (eqb ours theirs) (is_before more others) (ltb ours theirs)
+
+abbrev pub goes_first : (it other : shots-Timed) → Bool
+goes_first it other = ltb_ℤ it.at other.at || eqb_ℤ it.at other.at && is_before it.shot.file other.shot.file
+
+abbrev pub place_file : shots-Timed → List shots-Timed → ℕ
+place_file _ [] = 0
+place_file it (other ∷ rest) = cond (goes_first it other) 0 (suc (place_file it rest))
+
+abbrev pub insert : {A : Type 0} → (at : ℕ) → A → List A → List A
+insert at it list = take at list ++ it ∷ drop at list
+
+abbrev pub with_file : Option shots-Timed → List shots-Timed → List shots-Timed
+with_file None list = list
+with_file (Some it) list = insert (place_file it list) it list
+
+abbrev pub sorted : List codec-Capture → (list : List shots-Timed) → List codec-Found → List shots-Timed
+sorted _ list [] = list
+sorted captures list (it ∷ rest) = sorted captures (with_file (timed captures it) list) rest
+
+abbrev pub shots_of : List shots-Timed → List codec-Shot
+shots_of [] = []
+shots_of (it ∷ rest) = it.shot ∷ shots_of rest
+
+abbrev pub screenshots : codec-Folder → List codec-Shot
+screenshots folder = shots_of (sorted folder.captures [] folder.files)

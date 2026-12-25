@@ -1,0 +1,13 @@
+# expect: runs-is_last.*has goals
+# A run that the log names twice counts once. The mutation counts each line.
+--- a/rules/08-supervise/supervise_stage/src/runs.rt
++++ b/rules/08-supervise/supervise_stage/src/runs.rt
+@@ -160,7 +160,7 @@
+     ensures { result ≡ specs.is_last line.now rest.now }
+ {
+     match line {
+-        Some(it) => !is_among(&it.run_id, rest),
++        Some(_) => true,
+         None => false,
+     }
+ }

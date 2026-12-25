@@ -1,0 +1,19 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! What the pages say about results: the database checks of a run, the short form of its error, and the health of its cases.
+
+pub mod db;
+pub mod error;
+pub mod health;
+mod tests;
+
+const SKIPPED: [u8; 7] = *b"skipped";
+
+// The words that announce the two values of a failed comparison, and the start of a stack frame.
+const GOT: [u8; 3] = *b"got";
+const EXPECTED: [u8; 8] = *b"expected";
+const AT: [u8; 3] = *b"at ";
+const CARET: [u8; 1] = *b"^";
+// U+2026, with which a text that was cut ends.
+const ELLIPSIS: [u8; 3] = [226, 128, 166];

@@ -1,0 +1,134 @@
+-- What a group of runs adds up to.
+
+from Prim.Native.Nat use suc
+from Rattle.result_batch.types use
+    Attention, Bad, Error, Failed, Interrupted, Passed, Pending, Queued, Running, Unasked, Unverified, Validated, batch-Counter
+from Rattle.result_wire.types use
+    codec-AskedRun, codec-Batch, codec-BatchRun, codec-BatchStatus, codec-ReviewCounts, codec-ReviewState, codec-Status,
+    codec-StatusCounts
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, ltb, not, true, ℕ, ◌&&◌, ◌+◌, ◌-◌, ◌∷◌, ◌||◌
+
+abbrev pub is_queued : codec-Status → Bool
+is_queued status = elim status [
+    codec-Status.Queued ↦ true | codec-Status.Running ↦ false | codec-Status.Passed ↦ false | codec-Status.Failed ↦ false
+  | codec-Status.Error ↦ false | codec-Status.Interrupted ↦ false ]
+
+abbrev pub is_running : codec-Status → Bool
+is_running status = elim status [
+    codec-Status.Queued ↦ false | codec-Status.Running ↦ true | codec-Status.Passed ↦ false | codec-Status.Failed ↦ false
+  | codec-Status.Error ↦ false | codec-Status.Interrupted ↦ false ]
+
+abbrev pub is_passed : codec-Status → Bool
+is_passed status = elim status [
+    codec-Status.Queued ↦ false | codec-Status.Running ↦ false | codec-Status.Passed ↦ true | codec-Status.Failed ↦ false
+  | codec-Status.Error ↦ false | codec-Status.Interrupted ↦ false ]
+
+abbrev pub is_failed : codec-Status → Bool
+is_failed status = elim status [
+    codec-Status.Queued ↦ false | codec-Status.Running ↦ false | codec-Status.Passed ↦ false | codec-Status.Failed ↦ true
+  | codec-Status.Error ↦ false | codec-Status.Interrupted ↦ false ]
+
+abbrev pub is_error : codec-Status → Bool
+is_error status = elim status [
+    codec-Status.Queued ↦ false | codec-Status.Running ↦ false | codec-Status.Passed ↦ false | codec-Status.Failed ↦ false
+  | codec-Status.Error ↦ true | codec-Status.Interrupted ↦ false ]
+
+abbrev pub is_interrupted : codec-Status → Bool
+is_interrupted status = elim status [
+    codec-Status.Queued ↦ false | codec-Status.Running ↦ false | codec-Status.Passed ↦ false | codec-Status.Failed ↦ false
+  | codec-Status.Error ↦ false | codec-Status.Interrupted ↦ true ]
+
+abbrev pub is_bad : codec-Status → Bool
+is_bad status = is_failed status || is_error status || is_interrupted status
+
+abbrev pub is_unasked : codec-ReviewState → Bool
+is_unasked state = elim state [
+    codec-ReviewState.Unasked ↦ true | codec-ReviewState.Pending ↦ false
+  | codec-ReviewState.Attention ↦ false | codec-ReviewState.Validated ↦ false ]
+
+abbrev pub is_pending : codec-ReviewState → Bool
+is_pending state = elim state [
+    codec-ReviewState.Unasked ↦ false | codec-ReviewState.Pending ↦ true
+  | codec-ReviewState.Attention ↦ false | codec-ReviewState.Validated ↦ false ]
+
+abbrev pub needs_attention : codec-ReviewState → Bool
+needs_attention state = elim state [
+    codec-ReviewState.Unasked ↦ false | codec-ReviewState.Pending ↦ false
+  | codec-ReviewState.Attention ↦ true | codec-ReviewState.Validated ↦ false ]
+
+abbrev pub is_validated : codec-ReviewState → Bool
+is_validated state = elim state [
+    codec-ReviewState.Unasked ↦ false | codec-ReviewState.Pending ↦ false
+  | codec-ReviewState.Attention ↦ false | codec-ReviewState.Validated ↦ true ]
+
+abbrev pub asks : codec-Status → (required : ℕ) → Bool
+asks status required = not (is_interrupted status) && ltb 0 required
+
+abbrev pub asks_reviews : List codec-AskedRun → List Bool
+asks_reviews [] = []
+asks_reviews (it ∷ rest) = asks it.status it.required ∷ asks_reviews rest
+
+abbrev pub adds : batch-Counter → codec-BatchRun → Bool
+adds Queued it = is_queued it.status
+adds Running it = is_running it.status
+adds Passed it = is_passed it.status
+adds Failed it = is_failed it.status
+adds Error it = is_error it.status
+adds Interrupted it = is_interrupted it.status
+adds Bad it = is_bad it.status
+adds Unasked it = is_bad it.status && is_unasked it.review
+adds Pending it = is_bad it.status && is_pending it.review
+adds Attention it = is_bad it.status && needs_attention it.review
+adds Validated it = is_bad it.status && is_validated it.review
+adds Unverified it = is_bad it.status && asks it.status it.required && not (eqb it.answers it.required)
+
+abbrev pub count : batch-Counter → List codec-BatchRun → ℕ
+count _ [] = 0
+count counter (it ∷ rest) = cond (adds counter it) (suc (count counter rest)) (count counter rest)
+
+abbrev pub failures_from : (skip left at : ℕ) → List codec-BatchRun → List ℕ
+failures_from _ _ _ [] = []
+failures_from skip left at (it ∷ rest) =
+    cond (is_bad it.status)
+      (cond (eqb skip 0)
+        (cond (eqb left 0) (failures_from 0 0 (suc at) rest) (at ∷ failures_from 0 (left - 1) (suc at) rest))
+        (failures_from (skip - 1) left (suc at) rest))
+      (failures_from skip left (suc at) rest)
+
+abbrev pub failures : (skip left : ℕ) → List codec-BatchRun → List ℕ
+failures skip left runs = failures_from skip left 0 runs
+
+abbrev pub is_blocked : List codec-BatchRun → Bool
+is_blocked [] = false
+is_blocked (it ∷ rest) = it.is_blocked || (is_queued it.status && it.is_target_held) || is_blocked rest
+
+abbrev pub next_offset : (offset bad : ℕ) → Option ℕ
+next_offset offset bad = cond (ltb (offset + 20) bad) (Some (offset + 20)) None
+
+abbrev pub is_done : List codec-BatchRun → Bool
+is_done runs = eqb (count Queued runs) 0 && eqb (count Running runs) 0 && eqb (count Pending runs) 0
+
+abbrev pub batch_status : codec-Batch → codec-BatchStatus
+batch_status it = record {
+  counts = record {
+    queued = count Queued it.runs;
+    running = count Running it.runs;
+    passed = count Passed it.runs;
+    failed = count Failed it.runs;
+    error = count Error it.runs;
+    interrupted = count Interrupted it.runs;
+  };
+  reviews = record {
+    unasked = count Unasked it.runs;
+    pending = count Pending it.runs;
+    attention = count Attention it.runs;
+    validated = count Validated it.runs;
+  };
+  unverified = count Unverified it.runs;
+  is_done = is_done it.runs;
+  is_stopped_unverified = is_done it.runs && ltb 0 (count Unverified it.runs);
+  is_blocked = is_blocked it.runs;
+  failures = failures it.offset 20 it.runs;
+  next_offset = next_offset it.offset (count Bad it.runs);
+}

@@ -1,0 +1,79 @@
+-- Links and mail addresses in the evidence for a review.
+
+use Rattle.redact_model.specs as model
+from Rattle.redact_text.specs use is_letter, is_name, is_quote, is_space, small
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, leb, not, ℕ, ◌&&◌, ◌++◌, ◌+◌, ◌∷◌, ◌||◌
+
+-- `[link]`
+abbrev pub LINK : List ℕ
+LINK = [ 91, 108, 105, 110, 107, 93 ]
+
+-- `[email]`
+abbrev pub EMAIL : List ℕ
+EMAIL = [ 91, 101, 109, 97, 105, 108, 93 ]
+
+-- 43 is `+` and 46 `.`.
+abbrev pub is_run : (unit : ℕ) → Bool
+is_run unit = is_name unit || eqb unit 43 || eqb unit 46
+
+-- 60 is `<` and 62 `>`.
+abbrev pub is_linked : (unit : ℕ) → Bool
+is_linked unit = not (is_space unit || is_quote unit || eqb unit 60 || eqb unit 62)
+
+-- State 0 stands before a scheme, 1 inside it, 2 and 3 before each `/`, 4 after both. 58 is `:` and 47 `/`.
+abbrev pub is_address : (at : ℕ) → List ℕ → Bool
+is_address _ [] = false
+is_address at (unit ∷ rest) =
+    cond (eqb at 4) (is_linked unit)
+      (cond ((eqb at 0 && is_letter unit) || (eqb at 1 && is_run unit)) (is_address 1 rest)
+        (cond (eqb at 1 && eqb unit 58) (is_address 2 rest)
+          ((eqb at 2 || eqb at 3) && eqb unit 47 && is_address (at + 1) rest)))
+
+-- 119 is `w`.
+abbrev pub is_site : List ℕ → Bool
+is_site (one ∷ two ∷ three ∷ dot ∷ unit ∷ _) =
+    eqb (small one) 119 && eqb (small two) 119 && eqb (small three) 119 && eqb dot 46 && is_linked unit
+is_site _ = false
+
+unfoldable pub is_link : List ℕ → Bool
+is_link text = is_address 0 text || is_site text
+
+abbrev pub run_state : (unit : ℕ) → ℕ
+run_state unit = cond (is_run unit) 1 0
+
+abbrev pub links : (at : ℕ) → List ℕ → List ℕ
+links _ [] = []
+links at (unit ∷ rest) =
+    cond (eqb at 0 && is_link (unit ∷ rest)) (LINK ++ links 2 rest)
+      (cond (eqb at 2 && is_linked unit) (links at rest) (unit ∷ links (run_state unit) rest))
+
+-- State 0 stands before the first half, 1 inside it, 2 after the `@`, 3 inside a name after it, 4 after its `.`. 64 is `@`.
+abbrev pub email_from : (at : ℕ) → List ℕ → Bool
+email_from _ [] = false
+email_from at (unit ∷ rest) =
+    cond (leb at 1 && is_run unit) (email_from 1 rest)
+      (cond (eqb at 1 && eqb unit 64) (email_from 2 rest)
+        (cond (eqb at 4) (is_name unit)
+          (cond ((eqb at 2 || eqb at 3) && is_name unit) (email_from 3 rest)
+            (eqb at 3 && eqb unit 46 && email_from 4 rest))))
+
+abbrev pub is_email : List ℕ → Bool
+is_email text = email_from 0 text
+
+abbrev pub is_name_next : List ℕ → Bool
+is_name_next [] = false
+is_name_next (unit ∷ _) = is_name unit
+
+abbrev pub is_domain : (unit : ℕ) → List ℕ → Bool
+is_domain unit next = cond (eqb unit 46) (is_name_next next) (is_name unit)
+
+-- State 2 drops the first half of an address, state 3 the second.
+abbrev pub emails : (at : ℕ) → List ℕ → List ℕ
+emails _ [] = []
+emails at (unit ∷ rest) =
+    cond (eqb at 2) (emails (cond (eqb unit 64) 3 2) rest)
+      (cond (eqb at 0 && is_email (unit ∷ rest)) (EMAIL ++ emails 2 rest)
+        (cond (eqb at 3 && is_domain unit rest) (emails at rest) (unit ∷ emails (run_state unit) rest)))
+
+abbrev pub clean_evidence : List ℕ → List ℕ
+clean_evidence text = emails 0 (links 0 (model.redact_full text))

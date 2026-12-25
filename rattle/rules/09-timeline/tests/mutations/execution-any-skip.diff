@@ -1,0 +1,13 @@
+# expect: execution-may_skip.*has goals
+# A database check may be skipped only in a run started without them. The mutation takes it in any run.
+--- a/rules/09-timeline/timeline_model/src/execution.rt
++++ b/rules/09-timeline/timeline_model/src/execution.rt
+@@ -55,7 +55,7 @@
+         Some(verify) => same(verify, &FALSE),
+         None => false,
+     };
+-    is_off && (same(node, &ROW_EXISTS) || same(node, &ROW_ABSENT) || same(node, &FIELD_EMPTY))
++    (is_off || verify_db.is_none()) && (same(node, &ROW_EXISTS) || same(node, &ROW_ABSENT) || same(node, &FIELD_EMPTY))
+ }
+ 
+ fn is_time(duration: Option<u64>) -> bool

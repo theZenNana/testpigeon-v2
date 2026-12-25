@@ -1,0 +1,118 @@
+-- Which model did the work, and whether each call has a run of its own.
+
+from Rattle.supervise_model.specs use is_claude
+from Rattle.supervise_stage.specs.Words use CLAUDE, LITELLM
+from Rattle.supervise_wire.types use
+    codec-ActualAsk, codec-ActualModel, codec-CheckRun, codec-ClaudeLog, codec-ClaudeRuns, codec-Evidence, codec-RunLog
+from Rattle.tp2_model.specs use is_e2e, is_eval, is_some, is_uuid, lite_model, same
+from Rattle.tp2_paths.specs use between, is_letter
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ, ◌&&◌, ◌+◌, ◌∷◌, ◌||◌
+from RattleOwnership.References use RefValue
+
+abbrev pub seen : Option (RefValue (List ℕ)) → Option (List ℕ)
+seen None = None
+seen (Some it) = Some it.now
+
+-- 45 is `-`, 46 `.`, 58 `:` and 95 `_`.
+abbrev pub is_id_byte : (byte : ℕ) → Bool
+is_id_byte byte =
+    is_letter byte || between 48 57 byte || eqb byte 45 || eqb byte 46 || eqb byte 58 || eqb byte 95
+
+abbrev pub are_id_bytes : List ℕ → Bool
+are_id_bytes [] = true
+are_id_bytes (byte ∷ rest) = is_id_byte byte && are_id_bytes rest
+
+abbrev pub is_answer_id : (id : List ℕ) → Bool
+is_answer_id id = ltb 0 (length id) && leb (length id) 200 && are_id_bytes id
+
+abbrev pub is_proven : codec-CheckRun → Bool
+is_proven it =
+    cond (same it.runner CLAUDE) (is_uuid it.run_id && is_claude it.model it.route)
+      (same it.runner LITELLM && is_answer_id it.run_id && lite_model it.model)
+
+abbrev pub model_of : Option codec-CheckRun → Option (List ℕ)
+model_of None = None
+model_of (Some it) = cond (is_proven it) (Some it.model) None
+
+abbrev pub first_model : List (Option codec-CheckRun) → Option (List ℕ)
+first_model [] = None
+first_model (line ∷ rest) = elim (model_of line) [ None ↦ first_model rest | Some model ↦ Some model ]
+
+abbrev pub other_than : (model : List ℕ) → List (Option codec-CheckRun) → Option (List ℕ)
+other_than _ [] = None
+other_than model (line ∷ rest) =
+    elim (model_of line) [ None ↦ other_than model rest | Some found ↦ cond (same found model) (other_than model rest) (Some found) ]
+
+abbrev pub against : (expected : List ℕ) → (other : Option (List ℕ)) → codec-ActualModel
+against expected None = codec-ActualModel.Used expected
+against _ (Some other) = codec-ActualModel.Other other
+
+abbrev pub logged_from : (first expected : Option (List ℕ)) → List (Option codec-CheckRun) → codec-ActualModel
+logged_from None _ _ = codec-ActualModel.Unknown
+logged_from (Some _) (Some expected) log = against expected (other_than expected log)
+logged_from (Some first) None log = codec-ActualModel.Used first
+
+abbrev pub logged : (expected : Option (List ℕ)) → List (Option codec-CheckRun) → codec-ActualModel
+logged expected log = logged_from (first_model log) expected log
+
+abbrev pub summed : (expected : Option (List ℕ)) → (model : List ℕ) → codec-ActualModel
+summed None model = codec-ActualModel.Used model
+summed (Some expected) model = cond (same model expected) (codec-ActualModel.Used model) (codec-ActualModel.Other model)
+
+abbrev pub without_summary : codec-Evidence → (expected : Option (List ℕ)) → codec-ActualModel
+without_summary it expected = cond (is_e2e it.path || is_eval it.path) (logged expected it.log) codec-ActualModel.Unknown
+
+abbrev pub with_summary : (summary : Option (List ℕ)) → codec-Evidence → (expected : Option (List ℕ)) → codec-ActualModel
+with_summary None it expected = without_summary it expected
+with_summary (Some model) _ expected = summed expected model
+
+abbrev pub model_in : codec-Evidence → (expected : Option (List ℕ)) → codec-ActualModel
+model_in it expected = with_summary it.summary it expected
+
+abbrev pub actual_model : codec-ActualAsk → codec-ActualModel
+actual_model ask = model_in ask.evidence ask.expected
+
+abbrev pub check_line : (model : List ℕ) → Option codec-CheckRun → Option codec-ClaudeRuns
+check_line _ None = Some codec-ClaudeRuns.Unproved
+check_line model (Some it) =
+    cond (is_proven it)
+      (cond (same it.runner CLAUDE && same it.model model) None (Some codec-ClaudeRuns.OtherModel))
+      (Some codec-ClaudeRuns.Unproved)
+
+abbrev pub check_lines : (model : List ℕ) → List (Option codec-CheckRun) → Option codec-ClaudeRuns
+check_lines _ [] = None
+check_lines model (line ∷ rest) = elim (check_line model line) [ None ↦ check_lines model rest | Some flaw ↦ Some flaw ]
+
+abbrev pub is_named : (id : List ℕ) → Option codec-CheckRun → Bool
+is_named _ None = false
+is_named id (Some it) = same it.run_id id
+
+abbrev pub is_among : (id : List ℕ) → List (Option codec-CheckRun) → Bool
+is_among _ [] = false
+is_among id (line ∷ rest) = is_named id line || is_among id rest
+
+abbrev pub is_last : Option codec-CheckRun → List (Option codec-CheckRun) → Bool
+is_last None _ = false
+is_last (Some it) rest = not (is_among it.run_id rest)
+
+-- The count stops at the largest number of 32 bits.
+abbrev pub one_more : (sum : ℕ) → ℕ
+one_more sum = cond (leb (sum + 1) 4294967295) (sum + 1) 4294967295
+
+abbrev pub count_from : (sum : ℕ) → List (Option codec-CheckRun) → ℕ
+count_from sum [] = sum
+count_from sum (line ∷ rest) = count_from (cond (is_last line rest) (one_more sum) sum) rest
+
+abbrev pub count_runs : List (Option codec-CheckRun) → ℕ
+count_runs lines = count_from 0 lines
+
+abbrev pub if_enough : (found calls : ℕ) → codec-ClaudeRuns
+if_enough found calls = cond (eqb found 0 || ltb found calls) (codec-ClaudeRuns.TooFew found) codec-ClaudeRuns.Enough
+
+abbrev pub check_log : (model : List ℕ) → (calls : ℕ) → codec-RunLog → codec-ClaudeRuns
+check_log model calls log =
+    elim (check_lines model log.lines) [ None ↦ if_enough (count_runs log.lines) calls | Some flaw ↦ flaw ]
+
+abbrev pub claude_runs : codec-ClaudeLog → codec-ClaudeRuns
+claude_runs ask = elim ask.log [ None ↦ codec-ClaudeRuns.Missing | Some log ↦ check_log ask.model ask.calls log ]

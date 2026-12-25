@@ -1,0 +1,13 @@
+# expect: stage-check_stage.*has goals
+# A stage passes only on exit 0. The mutation ignores how the process ended.
+--- a/rules/08-supervise/supervise_stage/src/stage.rt
++++ b/rules/08-supervise/supervise_stage/src/stage.rt
+@@ -45,7 +45,7 @@
+     if let ActualModel::Other(other) = model_in(&it.evidence, &it.proof) {
+         return unproven(it, Some(other));
+     }
+-    if it.has_passed && !is_clean(it.code) { StageAnswer::BadExit } else { StageAnswer::Proved }
++    StageAnswer::Proved
+ }
+ 
+ /// The place of the first step that did not pass.

@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: seats
+# The saved status wins over an unknown one. The pair leaves the step unknown, in the specification and in the code.
+--- a/rules/09-timeline/timeline_model/specs/Steps.antt
++++ b/rules/09-timeline/timeline_model/specs/Steps.antt
+@@ -64,7 +64,7 @@
+ takes_status codec-StepState.Passed saved = same saved SKIPPED
+ takes_status codec-StepState.Failed _ = false
+ takes_status codec-StepState.Skipped _ = false
+-takes_status codec-StepState.Unknown _ = true
++takes_status codec-StepState.Unknown _ = false
+ takes_status codec-StepState.AsWritten _ = false
+ 
+ abbrev pub paired : (place : ℕ) → codec-StepState → List codec-SavedStep → Option codec-Seat
+--- a/rules/09-timeline/timeline_model/src/steps.rt
++++ b/rules/09-timeline/timeline_model/src/steps.rt
+@@ -77,7 +77,7 @@
+     ensures { result ≡ specs.takes_status state saved.now }
+ {
+     match state {
+-        StepState::Unknown => true,
++        StepState::Unknown => false,
+         StepState::Passed => same(saved, &SKIPPED),
+         _ => false,
+     }

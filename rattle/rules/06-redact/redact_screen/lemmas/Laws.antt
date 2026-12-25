@@ -1,0 +1,41 @@
+-- What no recording and no triage ever saves.
+
+use Rattle.redact_model.specs as model
+from Rattle.redact_screen.specs.Record use
+    capture_of, is_key_path, is_long_pairing, is_open_pairing, is_refused_word, refuses_entry, shows_secret
+from Rattle.redact_screen.specs.Triage use is_plain_case, is_safe, is_sensitive, is_sign_in
+from Rattle.redact_text.specs use is_same
+from Rattle.redact_wire.types use codec-Capture, codec-Entry, codec-Page, codec-Screen
+from RattleGenerated.Prelude use Bool, List, cond, false, true, ℕ, ◌≡◌
+
+-- A refused word stops a key as it stops a value.
+pub refused_word_stops_entry : (entry : codec-Entry) → is_refused_word entry.text ≡ true → refuses_entry entry ≡ true
+refused_word_stops_entry entry refused = grind only refused
+
+-- A value that redaction would change is never written.
+pub secret_value_is_refused : (entry : codec-Entry) → entry.is_key ≡ false
+    → is_same (model.redact_full entry.text) entry.text ≡ false → refuses_entry entry ≡ true
+secret_value_is_refused entry is_value changed = grind only (is_value, changed)
+
+abbrev pub is_saved : codec-Capture → Bool
+is_saved codec-Capture.Save = true
+is_saved codec-Capture.LongPairing = false
+is_saved codec-Capture.KeyScreen = false
+
+-- No screen with keys in its path is saved, and no screen of a pairing that is still open.
+pub key_screen_is_never_saved : (screen : codec-Screen) → is_key_path screen.path ≡ true → is_saved (capture_of screen) ≡ false
+key_screen_is_never_saved screen has_keys = grind only has_keys
+
+pub open_pairing_is_never_saved : (screen : codec-Screen) → is_open_pairing screen ≡ true → is_saved (capture_of screen) ≡ false
+open_pairing_is_never_saved screen is_open = grind only is_open
+
+pub long_pairing_is_never_saved : (screen : codec-Screen) → is_long_pairing screen.path ≡ true
+    → is_saved (capture_of screen) ≡ false
+long_pairing_is_never_saved screen long = grind only long
+
+-- A triage keeps no screen whose labels show a secret, and none of another instance.
+pub shown_secret_is_unsafe : (page : codec-Page) → shows_secret page.labels ≡ true → is_safe page ≡ false
+shown_secret_is_unsafe page shown = grind only shown
+
+pub other_instance_is_unsafe : (page : codec-Page) → is_same page.base_url page.test_url ≡ false → is_safe page ≡ false
+other_instance_is_unsafe page other = grind only other

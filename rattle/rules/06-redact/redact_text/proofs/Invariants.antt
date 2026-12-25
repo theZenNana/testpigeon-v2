@@ -1,0 +1,37 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌≡◌
+from Rattle.redact_text.crate.given use
+    search-after-given, search-begins-given, search-contains-given, search-holds-given, search-next_of-given
+use Rattle.redact_text.specs as specs
+
+-- What is left to read gives the same answer as the whole.
+abbrev pub search-after {𝓁} : search-after-given {𝓁, _}
+search-after = record {
+  loop-left = λ now. specs.after now.left.now now.rest.now ≡ specs.after now.args.start.now now.args.text.now;
+  loop-left-measure = λ now. length now.left;
+}
+
+abbrev pub search-begins {𝓁} : search-begins-given {𝓁, _}
+search-begins = record {
+  loop-left = λ now. specs.begins now.left.now now.rest.now ≡ specs.begins now.args.word.now now.args.text.now;
+  loop-left-measure = λ now. length now.left;
+}
+
+abbrev pub search-holds {𝓁} : search-holds-given {𝓁, _}
+search-holds = record {
+  loop-rest = λ now. specs.holds now.args.word.now now.rest.now ≡ specs.holds now.args.word.now now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub search-contains {𝓁} : search-contains-given {𝓁, _}
+search-contains = record {
+  loop-rest = λ now. specs.contains now.args.word.now now.rest.now ≡ specs.contains now.args.word.now now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub search-next_of {𝓁} : search-next_of-given {𝓁, _}
+search-next_of = record {
+  loop-row = λ now. specs.next_of now.row-iterator now.args.at now.args.unit ≡ specs.next_of now.args.table.now now.args.at now.args.unit;
+}

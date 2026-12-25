@@ -1,0 +1,24 @@
+-- The passes in their order, and the longest text that a report shows.
+
+from Rattle.redact_model.specs.Lines use headers, launches
+from Rattle.redact_model.specs.Logins use logins
+from Rattle.redact_model.specs.Pairs use pairs
+from Rattle.redact_model.specs.Paths use paths
+from Rattle.redact_model.specs.Strip use strip
+from Rattle.redact_model.specs.Tokens use bearers, jwts, keys
+from RattleGenerated.Prelude use List, [], cond, leb, length, take, ℕ, ◌++◌, ◌∷◌
+
+-- From the inside out, one pass for each form that a secret takes, and the paths after them.
+abbrev pub first_passes : List ℕ → List ℕ
+first_passes text = paths 0 (pairs 0 (keys 0 (jwts 0 (logins 0 (bearers 0 (headers 0 (launches 0 (strip 0 text))))))))
+
+-- Values after a name go once more, then logins.
+abbrev pub redact_full : List ℕ → List ℕ
+redact_full text = logins 0 (pairs 0 (first_passes text))
+
+-- 8230 is `…`.
+abbrev pub cap : List ℕ → List ℕ
+cap text = cond (leb (length text) 2000) text (take 2000 text ++ (8230 ∷ []))
+
+abbrev pub redact : List ℕ → List ℕ
+redact text = cap (redact_full text)

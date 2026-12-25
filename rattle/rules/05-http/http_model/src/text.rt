@@ -1,0 +1,73 @@
+//! What the rules of the boundary read in an address or in a header.
+
+use crate::{GET, POST};
+use tp2_model::names::same;
+use tp2_paths::text::cut;
+
+/// The address before its first `?`.
+pub fn path_of<'a>(url: &'a [u8]) -> &'a [u8]
+    ensures { result.now ≡ specs.path_of url.now }
+{
+    match cut(63, url) {
+        Some((path, _)) => path,
+        None => url,
+    }
+}
+
+/// This byte stands nowhere in the text.
+pub fn lacks(mark: u8, text: &[u8]) -> bool
+    ensures { result ≡ specs.lacks mark text.now }
+{
+    cut(mark, text).is_none()
+}
+
+/// The text with `A-Z` as `a-z`. Every other byte stays.
+pub fn lowered(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.lowered text.now }
+{
+    let mut out = Vec::new();
+    for byte in text {
+        out.push(if *byte >= 65 && *byte <= 90 { *byte + 32 } else { *byte });
+    }
+    out
+}
+
+/// The text from its first character that is no space. A header holds Latin-1, so its only space outside ASCII is U+00A0.
+pub fn skip_spaces<'a>(text: &'a [u8]) -> &'a [u8]
+    ensures { result.now ≡ specs.skip_spaces text.now }
+{
+    let mut rest = text;
+    while let [byte, next @ ..] = rest {
+        if (*byte >= 9 && *byte <= 13) || *byte == 32 {
+            rest = next;
+        } else if let [194, 160, after @ ..] = rest {
+            rest = after;
+        } else {
+            return rest;
+        }
+    }
+    rest
+}
+
+/// The number that these digits write, or the largest one of 64 bits when they write more.
+pub fn number(digits: &[u8]) -> u64
+    ensures { result ≡ specs.number digits.now }
+{
+    let mut value: u64 = 0;
+    for digit in digits {
+        value = value.saturating_mul(10).saturating_add(digit.saturating_sub(48) as u64);
+    }
+    value
+}
+
+pub fn is_get(method: &[u8]) -> bool
+    ensures { result ≡ specs.is_get method.now }
+{
+    same(method, &GET)
+}
+
+pub fn is_post(method: &[u8]) -> bool
+    ensures { result ≡ specs.is_post method.now }
+{
+    same(method, &POST)
+}

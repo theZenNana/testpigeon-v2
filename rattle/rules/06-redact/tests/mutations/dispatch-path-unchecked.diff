@@ -1,0 +1,12 @@
+# expect: `dispatch` has goals
+# Every operation refuses a unit above 65535. The mutation asks the rule for short paths without that check.
+--- a/rules/06-redact/redact_dispatch/src/lib.rt
++++ b/rules/06-redact/redact_dispatch/src/lib.rt
+@@ -83,7 +83,6 @@
+         }
+         3 => {
+             let asked = wire::short_paths_request(payload)?;
+-            if !are_units(&asked) { return None; }
+             wire::short_paths_reply_bytes(&paths(&asked))
+         }
+         4 => {

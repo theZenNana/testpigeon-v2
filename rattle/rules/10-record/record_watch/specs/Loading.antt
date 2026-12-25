@@ -1,0 +1,83 @@
+-- One continuous load of a page.
+
+from Prim.Native.Nat use suc
+from Rattle.record_watch.specs.Words use CUBES, PAIR
+from Rattle.record_wire.types use codec-Load, codec-Seen, codec-Tick, codec-Watch
+from Rattle.tp2_model.specs use is_some, same
+from Rattle.tp2_paths.specs use word
+from Rattle.tp2_paths.types use text-Class
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, not, ℕ, ℤ, ◌&&◌, ◌∷◌, ◌||◌
+from RattleIntegers.Integer use leb_ℤ, negsuc, pos, ◌-ℤ◌
+
+abbrev pub fits_64 : ℤ → Bool
+fits_64 n = leb_ℤ (negsuc 9223372036854775807) n && leb_ℤ n (pos 9223372036854775807)
+
+-- 5000 milliseconds, unless the look names its own limit.
+abbrev pub limit_of : Option ℕ → ℕ
+limit_of None = 5000
+limit_of (Some limit) = limit
+
+abbrev pub late : (limit : ℕ) → (started_at now : ℤ) → Option ℤ
+late limit started_at now =
+    cond (fits_64 (now -ℤ started_at) && leb_ℤ (pos limit) (now -ℤ started_at)) (Some (now -ℤ started_at)) None
+
+abbrev pub fresh : (key : List ℕ) → (now : ℤ) → codec-Load
+fresh key now = record {
+  key = key;
+  started_at = now;
+  is_reported = false;
+}
+
+-- The load that this look belongs to.
+abbrev pub current : Option codec-Load → (key : List ℕ) → (now : ℤ) → codec-Load
+current None key now = fresh key now
+current (Some load) key now = cond (same load.key key) load (fresh key now)
+
+abbrev pub slow_of : (limit : ℕ) → codec-Load → (now : ℤ) → Option ℤ
+slow_of limit load now = cond load.is_reported None (late limit load.started_at now)
+
+abbrev pub noted : (limit : ℕ) → (key : List ℕ) → codec-Load → (now : ℤ) → codec-Load
+noted limit key load now = record {
+  key = key;
+  started_at = load.started_at;
+  is_reported = load.is_reported || is_some (slow_of limit load now);
+}
+
+abbrev pub idle : codec-Watch
+idle = record {
+  load = None;
+  slow = None;
+}
+
+abbrev pub watch : (limit : ℕ) → (key : List ℕ) → codec-Load → (now : ℤ) → codec-Watch
+watch limit key load now = record {
+  load = Some (noted limit key load now);
+  slow = slow_of limit load now;
+}
+
+abbrev pub look : (limit : ℕ) → Option codec-Load → Option codec-Seen → (now : ℤ) → codec-Watch
+look _ _ None _ = idle
+look limit load (Some seen) now =
+    cond (not seen.is_shown || not seen.is_watched) idle (watch limit seen.key (current load seen.key now) now)
+
+abbrev pub slow_event : codec-Tick → codec-Watch
+slow_event it = look (limit_of it.limit_ms) it.load it.seen it.now
+
+abbrev pub is_name : List ℕ → Bool
+is_name [] = false
+is_name (first ∷ rest) =
+    not (eqb first 45) && leb (length (first ∷ rest)) 32 && word text-Class.Area (first ∷ rest)
+
+abbrev pub leading_from : (count most : ℕ) → List (List ℕ) → ℕ
+leading_from count _ [] = count
+leading_from count most (part ∷ rest) =
+    cond (leb most count || not (is_name part)) count (leading_from (suc count) most rest)
+
+abbrev pub leading : (most : ℕ) → List (List ℕ) → ℕ
+leading most parts = leading_from 0 most parts
+
+abbrev pub route_parts : List (List ℕ) → Option ℕ
+route_parts [] = Some 0
+route_parts (first ∷ rest) =
+    cond (same first PAIR) None (Some (leading (cond (same first CUBES) 3 1) (first ∷ rest)))

@@ -1,0 +1,13 @@
+# expect: pages-is_found.*has goals
+# A case of the catalog has a page before its first run. The mutation asks for both.
+--- a/rules/05-http/http_model/src/pages.rt
++++ b/rules/05-http/http_model/src/pages.rt
+@@ -54,7 +54,7 @@
+ fn is_found(it: &PageFacts) -> bool
+     ensures { result ≡ specs.is_found it.now }
+ {
+-    is_named(it) && (it.has_runs || it.is_in_catalog)
++    is_named(it) && (it.has_runs && it.is_in_catalog)
+ }
+ 
+ /// A page about a case or a run that is gone is a 404.

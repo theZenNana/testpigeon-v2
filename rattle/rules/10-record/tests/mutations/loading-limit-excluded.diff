@@ -1,0 +1,13 @@
+# expect: loading-late.*has goals
+# A load of exactly the limit is already too long. The mutation needs one more millisecond.
+--- a/rules/10-record/record_watch/src/loading.rt
++++ b/rules/10-record/record_watch/src/loading.rt
+@@ -23,7 +23,7 @@
+     ensures { result ≡ specs.late limit started_at now }
+ {
+     let elapsed = now.checked_sub(started_at)?;
+-    if elapsed >= 0 && elapsed as u64 >= limit { Some(elapsed) } else { None }
++    if elapsed >= 0 && elapsed as u64 > limit { Some(elapsed) } else { None }
+ }
+ 
+ /// One look at the page. A page that shows no load, or one that is never watched, ends the load. The same document at the

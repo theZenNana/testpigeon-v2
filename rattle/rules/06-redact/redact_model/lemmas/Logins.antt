@@ -1,0 +1,52 @@
+-- No login in an address outlives `logins`.
+
+from Rattle.redact_model.specs.Logins use holds_login, is_login, is_password, is_user, logins, scheme_step
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, true, ℕ, ◌∷◌, ◌≡◌
+from std.Path use refl
+
+-- Only a login that goes leads to state 3.
+pub scheme_step_drops_nothing : (at unit : ℕ) → eqb (scheme_step at unit) 3 ≡ false
+scheme_step_drops_nothing at unit = grind
+
+login_is_no_password : (is_started : Bool) (text : List ℕ) → is_login text ≡ true → is_password is_started text ≡ false
+login_is_no_password _ [] _ = refl
+login_is_no_password _ (one ∷ []) known = grind
+login_is_no_password _ (one ∷ two ∷ rest) known = grind
+
+-- What `logins` hides changes no answer about a login that would hold it.
+password_kept : (at : ℕ) (is_started : Bool) (text : List ℕ) → eqb at 3 ≡ false
+    → is_password is_started (logins at text) ≡ is_password is_started text
+password_kept _ _ [] _ = refl
+password_kept at is_started (unit ∷ rest) stays =
+    grind (stays, login_is_no_password true rest, password_kept (scheme_step at unit) true rest (scheme_step_drops_nothing at unit))
+
+user_kept : (at : ℕ) (is_started : Bool) (text : List ℕ) → eqb at 3 ≡ false
+    → is_user is_started (logins at text) ≡ is_user is_started text
+user_kept _ _ [] _ = refl
+user_kept at is_started (unit ∷ rest) stays =
+    let next = scheme_step_drops_nothing at unit in
+    grind (stays, login_is_no_password false rest, user_kept (scheme_step at unit) true rest next,
+      password_kept (scheme_step at unit) false rest next)
+
+login_needs_slash : (unit : ℕ) (text : List ℕ) → eqb unit 47 ≡ false → is_login (unit ∷ text) ≡ false
+login_needs_slash _ [] _ = refl
+login_needs_slash unit (_ ∷ _) other = grind
+
+login_kept : (text : List ℕ) → is_login (logins 0 text) ≡ is_login text
+login_kept [] = refl
+login_kept (one ∷ []) = grind
+login_kept (one ∷ two ∷ rest) =
+    grind (login_needs_slash one (logins (scheme_step 0 one) (two ∷ rest)), login_needs_slash one (two ∷ rest),
+      user_kept 0 false rest refl)
+
+-- What follows a hidden login starts with its `@`, so the mark is no name with a password.
+mark_is_no_user : (text : List ℕ) → is_user true (logins 3 text) ≡ false
+mark_is_no_user [] = refl
+mark_is_no_user (unit ∷ rest) = grind (mark_is_no_user rest)
+
+-- In the text that `logins` gives, from any state, no address holds a name and a password.
+pub no_login_left : (at : ℕ) (text : List ℕ) → holds_login (cond (eqb at 3) 0 at) (logins at text) ≡ false
+no_login_left _ [] = refl
+no_login_left at (unit ∷ rest) =
+    grind (scheme_step_drops_nothing at unit, mark_is_no_user rest, login_kept rest, no_login_left 0 rest, no_login_left 3 rest,
+      no_login_left (scheme_step at unit) rest)

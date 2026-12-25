@@ -1,0 +1,66 @@
+-- The double check of a stage.
+
+from Rattle.supervise_reply.specs.Verdict use said_ok
+from Rattle.supervise_wire.types use
+    codec-Capture, codec-CaptureStep, codec-FileFact, codec-GeminiAnswer, codec-GeminiDecision, codec-OpusVerdict,
+    codec-Triage, codec-TriageStep, codec-VerdictText
+from Rattle.tp2_model.specs use is_generation, is_some, is_uuid, same
+from Rattle.tp2_model.specs.Words use GEMINI, STUDIO
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, not, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub is_marker : Option codec-FileFact → Bool
+is_marker None = false
+is_marker (Some marker) = marker.is_file && eqb marker.size 0
+
+-- 2097152 is 2 MiB.
+abbrev pub is_image : Option codec-FileFact → Bool
+is_image None = false
+is_image (Some image) = image.is_file && ltb 0 image.size && leb image.size 2097152
+
+-- 255 216 starts a JPEG.
+abbrev pub check_head : Option (List ℕ) → codec-CaptureStep
+check_head None = codec-CaptureStep.Read
+check_head (Some head) = cond (same head [ 255, 216 ]) codec-CaptureStep.Viewport codec-CaptureStep.Invalid
+
+abbrev pub check_capture : codec-Capture → codec-CaptureStep
+check_capture it =
+    cond (not (is_some it.image) && is_marker it.marker) codec-CaptureStep.Record
+      (cond (is_some it.marker || not (is_image it.image)) codec-CaptureStep.Invalid (check_head it.head))
+
+-- 4607182418800017408 are the bits of 1 as IEEE-754.
+abbrev pub is_decision : codec-GeminiDecision → Bool
+is_decision it =
+    is_generation it.id && same it.model GEMINI && same it.provider STUDIO && leb it.score 4607182418800017408
+
+abbrev pub opus_answer : Option Bool → codec-TriageStep
+opus_answer None = codec-TriageStep.BadVerdict
+opus_answer (Some true) = codec-TriageStep.OpusAccepted
+opus_answer (Some false) = codec-TriageStep.OpusRejected
+
+abbrev pub opus_text : codec-VerdictText → codec-TriageStep
+opus_text codec-VerdictText.NotJson = codec-TriageStep.BadVerdict
+opus_text codec-VerdictText.Malformed = codec-TriageStep.BadVerdict
+opus_text (codec-VerdictText.Said said) = opus_answer (said_ok said)
+
+abbrev pub check_opus : codec-OpusVerdict → codec-TriageStep
+check_opus it = cond (is_uuid it.trace) (opus_text it.text) codec-TriageStep.BadVerdict
+
+abbrev pub second_opinion : Option codec-OpusVerdict → codec-TriageStep
+second_opinion None = codec-TriageStep.AskOpus
+second_opinion (Some verdict) = check_opus verdict
+
+-- 4602678819172646912 are the bits of 0.5.
+abbrev pub after_decision : codec-GeminiDecision → Option codec-OpusVerdict → codec-TriageStep
+after_decision decision opus =
+    cond (is_decision decision)
+      (cond (leb 4602678819172646912 decision.score) codec-TriageStep.Accepted (second_opinion opus))
+      codec-TriageStep.Unavailable
+
+abbrev pub after_gemini : Option codec-GeminiAnswer → Option codec-OpusVerdict → codec-TriageStep
+after_gemini None _ = codec-TriageStep.AskGemini
+after_gemini (Some codec-GeminiAnswer.Unusable) _ = codec-TriageStep.Unavailable
+after_gemini (Some (codec-GeminiAnswer.Decision decision)) opus = after_decision decision opus
+
+abbrev pub triage_step : codec-Triage → codec-TriageStep
+triage_step it = cond it.has_key (after_gemini it.gemini it.opus) codec-TriageStep.NoKey

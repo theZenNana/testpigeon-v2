@@ -1,0 +1,19 @@
+//! One run on the machine code. The proofs cover the rules, and the vectors of the domain cover the binary.
+
+use crate::launches::is_reviewable;
+use crate::steps::{describe_step, title_cut};
+use crate::{ROW_ABSENT, SEE_CHAT};
+use record_wire::{DbNode, Input, ReviewCase, RunStatus, ShownStep, Title, Verb};
+use tp2_paths::text::copy;
+
+#[test]
+#[partial]
+fn projects_on_machine_code() {
+    let chat = describe_step(&ShownStep { node: Vec::new(), name: copy(&SEE_CHAT), input: Input::Words });
+    assert!(matches!(chat.title, Title::Words(Verb::SeeChat)) && !chat.is_db);
+    let absent = describe_step(&ShownStep { node: copy(&ROW_ABSENT), name: Vec::new(), input: Input::Nothing });
+    assert!(matches!(absent.title, Title::Node(DbNode::Absent)) && absent.is_db);
+    assert!(title_cut(80).is_none() && matches!(title_cut(81), Some(79)));
+    assert!(!is_reviewable(&ReviewCase { path: Vec::new(), status: RunStatus::Running }));
+    assert!(is_reviewable(&ReviewCase { path: Vec::new(), status: RunStatus::Failed }));
+}

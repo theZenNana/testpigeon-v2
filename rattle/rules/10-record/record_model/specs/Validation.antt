@@ -1,0 +1,37 @@
+-- The wait for the run that validates a new case.
+
+from Rattle.record_wire.types use codec-Batch, codec-NextValidation, codec-Pause, codec-Validation
+from RattleGenerated.Prelude use
+    Bool, None, Option, Some, cond, eqb, leb, ltb, not, ℕ, ◌&&◌, ◌+◌, ◌-◌, ◌||◌
+
+abbrev pub has_failed : codec-Batch → Bool
+has_failed batch = ltb 0 batch.failed || ltb 0 batch.errors || ltb 0 batch.interrupted
+
+abbrev pub is_proof : codec-Batch → Bool
+is_proof batch =
+    eqb batch.runs 1 && eqb batch.passed 1 && eqb batch.models 1 && not batch.is_blocked && not batch.is_unverified
+
+abbrev pub pause : (seconds waited : ℕ) → codec-Pause
+pause seconds waited = record {
+  seconds = seconds;
+  waited = waited + seconds;
+}
+
+-- At most 3600 seconds, the next wait included.
+abbrev pub wait : (seconds waited : ℕ) → codec-NextValidation
+wait seconds waited =
+    cond (leb seconds 3600 && leb waited (3600 - seconds)) (codec-NextValidation.Wait (pause seconds waited))
+      codec-NextValidation.TimedOut
+
+abbrev pub seconds_of : (poll : Option ℕ) → ℕ
+seconds_of None = 30
+seconds_of (Some seconds) = seconds
+
+abbrev pub judge : Option codec-Batch → (next : codec-NextValidation) → codec-NextValidation
+judge None next = next
+judge (Some batch) next =
+    cond (has_failed batch) codec-NextValidation.Failed (
+    cond batch.is_done (cond (is_proof batch) codec-NextValidation.Passed codec-NextValidation.Stopped) next)
+
+abbrev pub validate_step : codec-Validation → codec-NextValidation
+validate_step it = judge it.batch (wait (seconds_of it.poll) it.waited)

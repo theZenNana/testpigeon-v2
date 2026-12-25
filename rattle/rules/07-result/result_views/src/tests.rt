@@ -1,0 +1,23 @@
+//! One run on the machine code. The proofs cover the rules, and the vectors of the domain cover the binary.
+
+#[cfg(test)]
+use crate::error::error_summary;
+#[cfg(test)]
+use crate::health::health;
+#[cfg(test)]
+use result_wire::{CaseState, ErrorTexts, Status, Whole};
+#[cfg(test)]
+use tp2_paths::text::copy;
+
+#[test]
+#[partial]
+fn sums_up_on_machine_code() {
+    let it = error_summary(&ErrorTexts { step: copy(b"Expected 2\n    at run\n  got 3"), run: copy(b"Expected 2") });
+    let next = it.next.unwrap();
+    assert!(matches!(it.whole, Whole::Step) && next.at == 2 && !next.is_cut && it.has_more && !it.is_first_cut);
+    let mut cases = Vec::new();
+    cases.push(CaseState { last: Some(Status::Passed), is_qualified: false });
+    cases.push(CaseState { last: Some(Status::Queued), is_qualified: true });
+    let sum = health(&cases);
+    assert!(sum.passed == 0 && sum.other == 1 && sum.active == 1 && sum.verdicts.len() == 2);
+}

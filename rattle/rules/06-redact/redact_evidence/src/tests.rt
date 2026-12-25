@@ -1,0 +1,20 @@
+//! One run on the machine code. The proofs cover the rules, and the vectors of the domain cover the binary.
+
+use crate::{clean_evidence, hide_names, opinion_text, read_opinion, show_names};
+use redact_wire::{Answer, Reading};
+
+#[test]
+#[partial]
+fn reads_on_machine_code() {
+    // `www.a b@c.d` and `[link] [email]`
+    let cleaned = clean_evidence(&[119, 119, 119, 46, 97, 32, 98, 64, 99, 46, 100]);
+    assert!(cleaned == [91, 108, 105, 110, 107, 93, 32, 91, 101, 109, 97, 105, 108, 93]);
+    // ` {} `
+    assert!(opinion_text(&[32, 123, 125, 32]) == [123, 125]);
+    // `unclear` and ` a`
+    let answer = Answer { status: Some(vec![117, 110, 99, 108, 101, 97, 114]), body: Some(vec![32, 97]) };
+    assert!(matches!(read_opinion(&answer), Reading::Accepted(opinion) if opinion.body == [97]));
+    // `aKey` and `aKey_`
+    let hidden = hide_names(&[97, 75, 101, 121]);
+    assert!(hidden == [97, 75, 101, 121, 95] && show_names(&hidden) == [97, 75, 101, 121]);
+}

@@ -1,0 +1,109 @@
+-- What each recorded step counts as, and what one line of the input is.
+
+from Rattle.record_model.specs.Words use
+    BROWSER, FIELD_EMPTY, FINISH, LOOK, RELOAD, ROW_ABSENT, ROW_EXISTS, SESSION, SIGN_IN
+from Rattle.record_model.types use steps-Need
+from Rattle.record_wire.types use codec-Action, codec-Entry, codec-Line, codec-LineKind, codec-Step
+from Rattle.tp2_model.specs use same
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub changes : codec-Action → Bool
+changes codec-Action.Open = true
+changes codec-Action.Click = true
+changes codec-Action.Fill = true
+changes codec-Action.Press = true
+changes codec-Action.Route = true
+changes codec-Action.OpenRow = true
+changes codec-Action.Upload = true
+changes codec-Action.Switch = true
+changes codec-Action.Pair = true
+changes codec-Action.Reuse = true
+changes codec-Action.Visible = false
+changes codec-Action.Text = false
+changes codec-Action.Value = false
+changes codec-Action.Once = false
+changes codec-Action.Download = false
+changes codec-Action.Assert = false
+changes codec-Action.Other = false
+
+abbrev pub is_change : codec-Step → Bool
+is_change (codec-Step.Browser action) = changes action
+is_change (codec-Step.Session action) = changes action
+is_change codec-Step.Reload = true
+is_change (codec-Step.SignIn _) = true
+is_change (codec-Step.RowExists _) = false
+is_change (codec-Step.RowAbsent _) = false
+is_change (codec-Step.FieldEmpty _) = false
+is_change codec-Step.PairLogin = false
+
+abbrev pub is_database : codec-Step → Bool
+is_database (codec-Step.Browser _) = false
+is_database (codec-Step.Session _) = false
+is_database codec-Step.Reload = false
+is_database (codec-Step.SignIn _) = false
+is_database (codec-Step.RowExists _) = true
+is_database (codec-Step.RowAbsent _) = true
+is_database (codec-Step.FieldEmpty _) = true
+is_database codec-Step.PairLogin = false
+
+abbrev pub opens : codec-Action → Bool
+opens codec-Action.Open = true
+opens _ = false
+
+abbrev pub navigates : codec-Action → Bool
+navigates codec-Action.Open = true
+navigates codec-Action.Route = true
+navigates _ = false
+
+abbrev pub checks : codec-Action → Bool
+checks codec-Action.Visible = true
+checks codec-Action.Text = true
+checks codec-Action.Value = true
+checks codec-Action.Once = true
+checks codec-Action.Download = true
+checks _ = false
+
+abbrev pub acts : steps-Need → codec-Action → Bool
+acts steps-Need.Open action = opens action
+acts steps-Need.Navigation action = navigates action
+acts steps-Need.Check action = checks action
+acts steps-Need.Database _ = false
+acts steps-Need.Assert _ = false
+
+-- What a step of the browser or of the session does. Any other step does nothing on the screen.
+abbrev pub does : steps-Need → codec-Step → Bool
+does need (codec-Step.Browser action) = acts need action
+does need (codec-Step.Session action) = acts need action
+does _ _ = false
+
+abbrev pub is_assert : codec-Step → Bool
+is_assert (codec-Step.Session codec-Action.Assert) = true
+is_assert _ = false
+
+abbrev pub meets : steps-Need → codec-Step → Bool
+meets steps-Need.Open step = does steps-Need.Open step
+meets steps-Need.Navigation step = does steps-Need.Navigation step
+meets steps-Need.Check step = does steps-Need.Check step
+meets steps-Need.Database step = is_database step
+meets steps-Need.Assert step = is_assert step
+
+abbrev pub any : steps-Need → List codec-Step → Bool
+any _ [] = false
+any need (step ∷ rest) = meets need step || any need rest
+
+abbrev pub is_allowed : (node : List ℕ) → Bool
+is_allowed node =
+    same node BROWSER || same node RELOAD || same node SESSION || same node SIGN_IN
+      || same node ROW_EXISTS || same node ROW_ABSENT || same node FIELD_EMPTY
+
+abbrev pub is_step : Option codec-Entry → Bool
+is_step None = false
+is_step (Some entry) = eqb entry.count 1 && entry.is_object && is_allowed entry.node
+
+abbrev pub read_line : codec-Line → codec-LineKind
+read_line line =
+    cond (eqb (length line.text) 0) codec-LineKind.Skip (
+    cond (same line.text FINISH) codec-LineKind.Finish (
+    cond (same line.text LOOK) codec-LineKind.Look (
+    cond (is_step line.entry) codec-LineKind.Step codec-LineKind.Refused)))

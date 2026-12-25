@@ -1,0 +1,13 @@
+# expect: `tokens-jwt_at` has goals
+# A JWT has three parts. The mutation takes two for one.
+--- a/rules/06-redact/redact_model/src/tokens.rt
++++ b/rules/06-redact/redact_model/src/tokens.rt
+@@ -112,7 +112,7 @@
+     ensures { result ≡ specs.jwt_at text.now }
+ {
+     match after(&JWT, text) {
+-        Some(parts) => if are_parts(2, parts) { 2 } else { 5 },
++        Some(parts) => if are_parts(1, parts) { 2 } else { 5 },
+         None => 0,
+     }
+ }

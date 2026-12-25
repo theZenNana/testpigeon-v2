@@ -1,0 +1,126 @@
+//! How a step or a task ended, and where each step of the summary stands among the steps saved with the run.
+
+use crate::{FAILED, FINISHED, PASSED, SKIPPED, SUCCESS, UNKNOWN};
+use timeline_wire::{Detail, Outcome, ReadStep, SavedStep, Seat, StepState, Summary};
+use tp2_model::names::same;
+
+/// A word that is none of these stays as it is written.
+fn state_in(status: &[u8]) -> StepState
+    ensures { result ≡ specs.state_in status.now }
+{
+    if same(status, &SUCCESS) || same(status, &FINISHED) || same(status, &PASSED) {
+        StepState::Passed
+    } else if same(status, &FAILED) {
+        StepState::Failed
+    } else if same(status, &SKIPPED) {
+        StepState::Skipped
+    } else if same(status, &UNKNOWN) {
+        StepState::Unknown
+    } else {
+        StepState::AsWritten
+    }
+}
+
+/// A database check that the run left out is skipped, whatever it says. Without a status, an error means a failure.
+fn state_of(it: &Detail) -> StepState
+    ensures { result ≡ specs.state_of it.now }
+{
+    if it.is_skipped {
+        return StepState::Skipped;
+    }
+    if let Some(status) = &it.status {
+        if status.len() > 0 {
+            return state_in(status);
+        }
+    }
+    if it.has_error { StepState::Failed } else { StepState::Unknown }
+}
+
+/// The written duration, or the time between the start and the end when both are known. A difference outside 64 bits is none.
+fn duration_of(it: &Detail) -> Option<i64>
+    ensures { result ≡ specs.duration_of it.now }
+{
+    match it.duration {
+        Some(duration) => Some(duration),
+        None => it.ended?.checked_sub(it.started?),
+    }
+}
+
+/// The state and the duration of each step or task, in the order they came.
+pub fn outcomes(details: &[Detail]) -> Vec<Outcome>
+    ensures { result ≡ specs.outcomes details.now }
+{
+    let mut outcomes = Vec::new();
+    for it in details {
+        outcomes.push(Outcome { state: state_of(it), duration: duration_of(it) });
+    }
+    outcomes
+}
+
+/// The first saved step that started at this moment. A step without a start is never found by it.
+fn started_at(started: Option<i64>, saved: &[SavedStep]) -> Option<usize>
+    ensures { result ≡ specs.started_at started saved.now }
+{
+    let started = started?;
+    let mut at = 0;
+    for it in saved {
+        if matches!(it.started, Some(moment) if moment == started) {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The saved status wins over an unknown one, and a step saved as skipped did not pass.
+fn takes_status(state: StepState, saved: &[u8]) -> bool
+    ensures { result ≡ specs.takes_status state saved.now }
+{
+    match state {
+        StepState::Unknown => true,
+        StepState::Passed => same(saved, &SKIPPED),
+        _ => false,
+    }
+}
+
+/// The seat of the saved step at this place, if there is one.
+fn paired(place: usize, state: StepState, saved: &[SavedStep]) -> Option<Seat>
+    ensures { result ≡ specs.paired place state saved.now }
+{
+    if place < saved.len() {
+        let takes_status = takes_status(state, &saved[place].status);
+        Some(Seat { place: place as u64, is_saved: true, takes_status })
+    } else {
+        None
+    }
+}
+
+fn found(pair: Option<usize>, state: StepState, saved: &[SavedStep]) -> Option<Seat>
+    ensures { result ≡ specs.found pair state saved.now }
+{
+    paired(pair?, state, saved)
+}
+
+/// Where each step of the summary goes. With as many steps on both sides they pair up by place, otherwise by their start. A
+/// step with no pair goes after the saved ones. When two steps have the same place, the last one keeps it.
+pub fn seats(summary: &Summary) -> Vec<Seat>
+    ensures { result ≡ specs.seats summary.now }
+{
+    let saved: &[SavedStep] = &summary.saved;
+    let is_paired = summary.steps.len() == saved.len();
+    let mut seats = Vec::new();
+    let mut at: usize = 0;
+    let mut end = saved.len() as u64;
+    for it in &summary.steps {
+        let pair = if is_paired { Some(at) } else { started_at(it.started, saved) };
+        match found(pair, it.state, saved) {
+            Some(seat) => seats.push(seat),
+            None => {
+                seats.push(Seat { place: end, is_saved: false, takes_status: false });
+                end = end.saturating_add(1);
+            }
+        }
+        at += 1;
+    }
+    seats
+}

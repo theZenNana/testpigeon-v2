@@ -1,0 +1,37 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! A live recording: which lines it takes, what counts as evidence, when it may finish, and how its case is validated.
+//! Each operation is a pure decision: equal requests always have equal answers.
+
+pub mod finish;
+pub mod launch;
+pub mod options;
+pub mod session;
+pub mod steps;
+#[cfg(test)]
+mod tests;
+pub mod validation;
+
+const BROWSER: [u8; 11] = *b"app.browser";
+const RELOAD: [u8; 10] = *b"app.reload";
+const SESSION: [u8; 11] = *b"app.session";
+const SIGN_IN: [u8; 10] = *b"app.signIn";
+const ROW_EXISTS: [u8; 15] = *b"app.dbRowExists";
+const ROW_ABSENT: [u8; 15] = *b"app.dbRowAbsent";
+const FIELD_EMPTY: [u8; 16] = *b"app.dbFieldEmpty";
+const FINISH: [u8; 6] = *b"finish";
+const LOOK: [u8; 4] = *b"look";
+const WRONG_SIGN_IN: [u8; 23] = *b"Wrong email or password";
+const UI_ONLY_ZONE: [u8; 10] = *b"Aplica\xC8\x9Bie";
+const ENGINE_ZONE: [u8; 5] = *b"Motor";
+const FLOW_ZONE: [u8; 7] = *b"Fluxuri";
+const ZONE: [u8; 6] = *b"--zone";
+const GROUP: [u8; 7] = *b"--group";
+const ROLE: [u8; 6] = *b"--role";
+const ACCOUNT: [u8; 9] = *b"--account";
+const NO_PAIR: [u8; 9] = *b"--no-pair";
+const READER: [u8; 6] = *b"reader";
+const ADMIN: [u8; 5] = *b"admin";
+const TRUE: [u8; 4] = *b"true";
+const WAYLAND: [u8; 8] = *b"wayland-";

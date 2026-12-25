@@ -1,0 +1,51 @@
+-- The images that a review sees.
+
+from Prim.Native.Nat use suc
+from Rattle.timeline_media.specs.Words use FAILED
+from Rattle.timeline_wire.types use codec-Ending, codec-Gallery, codec-View
+from Rattle.tp2_model.specs use same
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, ℕ, ◌&&◌, ◌-◌, ◌∷◌, ◌||◌
+
+abbrev pub failure : (at : ℕ) → List codec-Ending → Option ℕ
+failure _ [] = None
+failure at (it ∷ rest) = cond (same it.status FAILED || it.has_error) (Some at) (failure (suc at) rest)
+
+abbrev pub is_of : (failed : ℕ) → (steps : List ℕ) → Bool
+is_of _ [] = false
+is_of failed (it ∷ rest) = eqb it failed || is_of failed rest
+
+-- `end`: the answer so far.
+abbrev pub until_from : (end at failed : ℕ) → List codec-View → ℕ
+until_from end _ _ [] = end
+until_from end at failed (it ∷ rest) = until_from (cond (is_of failed it.steps) (suc at) end) (suc at) failed rest
+
+abbrev pub until : (failed : ℕ) → List codec-View → ℕ
+until failed frames = until_from (length frames) 0 failed frames
+
+-- 2097152 bytes are 2 MiB.
+abbrev pub is_sent_at : Option ℕ → Bool
+is_sent_at None = false
+is_sent_at (Some size) = ltb 0 size && leb size 2097152
+
+abbrev pub is_sendable : codec-View → Bool
+is_sendable it = is_sent_at it.size
+
+abbrev pub is_among : (file : List ℕ) → List codec-View → Bool
+is_among _ [] = false
+is_among file (it ∷ rest) = same it.file file || is_among file rest
+
+abbrev pub choices : (at : ℕ) → List codec-View → List ℕ
+choices _ [] = []
+choices at (it ∷ rest) =
+    cond (is_sendable it && not (is_among it.file rest)) (at ∷ choices (suc at) rest) (choices (suc at) rest)
+
+abbrev pub last_four : List ℕ → List ℕ
+last_four places = drop (length places - 4) places
+
+abbrev pub end_of : (failed : Option ℕ) → List codec-View → ℕ
+end_of None frames = length frames
+end_of (Some failed) frames = until failed frames
+
+abbrev pub pick_images : codec-Gallery → List ℕ
+pick_images gallery = last_four (choices 0 (take (end_of (failure 0 gallery.steps) gallery.frames) gallery.frames))

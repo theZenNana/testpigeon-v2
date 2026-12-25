@@ -1,0 +1,29 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.supervise_reply.crate.given use
+    reply-check_calls-given, reply-is_offered-given, request-all_tools-given, request-check_images-given
+use Rattle.supervise_reply.specs as specs
+
+-- What is left to read gives the same answer as the whole.
+abbrev pub request-all_tools {𝓁} : request-all_tools-given {𝓁, _}
+request-all_tools = record { loop-it = λ now. specs.all_tools now.it-iterator ≡ specs.all_tools now.args.tools.now; }
+
+abbrev pub request-check_images {𝓁} : request-check_images-given {𝓁, _}
+request-check_images = record {
+  loop-it = λ now.
+      specs.images_from now.kinds now.at now.it-iterator now.args.wants_json
+        ≡ specs.check_images now.args.images.now now.args.wants_json;
+}
+
+abbrev pub reply-is_offered {𝓁} : reply-is_offered-given {𝓁, _}
+reply-is_offered = record {
+  loop-tool = λ now. specs.is_offered now.args.name.now now.tool-iterator ≡ specs.is_offered now.args.name.now now.args.tools.now;
+}
+
+abbrev pub reply-check_calls {𝓁} : reply-check_calls-given {𝓁, _}
+reply-check_calls = record {
+  loop-it = λ now.
+      specs.calls_from now.at now.it-iterator now.args.tools.now ≡ specs.check_calls now.args.calls.now now.args.tools.now;
+}

@@ -1,0 +1,16 @@
+# expect: runs-logged.*has goals
+# Without an expected model, the first call names the model. The mutation names none when a later call is on another one.
+--- a/rules/08-supervise/supervise_stage/src/runs.rt
++++ b/rules/08-supervise/supervise_stage/src/runs.rt
+@@ -84,7 +84,10 @@
+             Some(other) => ActualModel::Other(copy(other)),
+             None => ActualModel::Used(copy(expected)),
+         },
+-        None => ActualModel::Used(copy(first)),
++        None => match other_than(first, log) {
++            Some(_) => ActualModel::Unknown,
++            None => ActualModel::Used(copy(first)),
++        },
+     }
+ }
+ 

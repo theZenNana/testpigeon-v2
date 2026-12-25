@@ -1,0 +1,13 @@
+# expect: pick-choices.*has goals
+# An image is sent once. The mutation sends each of its frames.
+--- a/rules/09-timeline/timeline_media/src/pick.rt
++++ b/rules/09-timeline/timeline_media/src/pick.rt
+@@ -78,7 +78,7 @@
+     let mut at: usize = 0;
+     let mut rest = frames;
+     while let [it, others @ ..] = rest {
+-        if is_sendable(it) && !is_among(&it.file, others) {
++        if is_sendable(it) {
+             places.push(at as u64);
+         }
+         at += 1;

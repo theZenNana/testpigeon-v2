@@ -1,0 +1,13 @@
+# expect: files-is_inside.*has goals
+# A file is read only under the root. The mutation follows a path that goes up, such as ../a.
+--- a/rules/07-result/result_model/src/files.rt
++++ b/rules/07-result/result_model/src/files.rt
+@@ -10,7 +10,7 @@
+ fn is_inside(relative: &[u8]) -> bool
+     ensures { result ≡ specs.is_inside relative.now }
+ {
+-    relative.len() > 0 && !same(relative, &UP) && after(&UP_INTO, relative).is_none() && !matches!(relative, [47, ..])
++    relative.len() > 0 && !same(relative, &UP) && !matches!(relative, [47, ..])
+ }
+ 
+ /// Why a file is not read. It has to be a regular one, under the root and reached without a symlink.

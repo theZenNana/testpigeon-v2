@@ -1,0 +1,14 @@
+# expect: agent-check_end.*has goals
+# The end must be of the run that started. The mutation takes the end of any run.
+--- a/rules/08-supervise/supervise_reply/src/agent.rt
++++ b/rules/08-supervise/supervise_reply/src/agent.rt
+@@ -28,9 +28,6 @@
+ fn check_end(alive: &AgentRun, done: &AgentRun) -> RunStep
+     ensures { result ≡ specs.check_end alive.now done.now }
+ {
+-    if !same(&done.run_id, &alive.run_id) {
+-        return RunStep::OtherRun;
+-    }
+     if !same(&done.state, &DONE) || !done.has_text {
+         return RunStep::NoReply;
+     }

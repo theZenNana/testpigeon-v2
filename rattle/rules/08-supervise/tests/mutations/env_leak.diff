@@ -1,0 +1,13 @@
+# expect: env-env_allowed.*has goals
+# A host variable passes only by its exact name. The mutation leaks each one that starts with HOME, a secret too.
+--- a/rules/08-supervise/supervise_model/src/env.rt
++++ b/rules/08-supervise/supervise_model/src/env.rt
+@@ -38,7 +38,7 @@
+     ensures { result ≡ specs.env_allowed reader name.now }
+ {
+     match reader {
+-        Reader::Child => is_common(name) || is_desktop(name),
++        Reader::Child => is_common(name) || is_desktop(name) || after(&HOME, name).is_some(),
+         Reader::AgentRun => is_common(name) || same(name, &TMPDIR),
+     }
+ }

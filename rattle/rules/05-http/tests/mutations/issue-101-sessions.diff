@@ -1,0 +1,13 @@
+# expect: issue-issue.*has goals
+# With 100 sessions there is no room for another. The mutation makes one more.
+--- a/rules/05-http/http_access/src/issue.rt
++++ b/rules/05-http/http_access/src/issue.rt
+@@ -57,7 +57,7 @@
+     let count = live(is_code(it.kind), it.now, &it.held);
+     match it.kind {
+         CredentialKind::Session => {
+-            if count >= MAX_SESSIONS {
++            if count > MAX_SESSIONS {
+                 return None;
+             }
+             let expires = it.now.checked_add(SESSION_TTL)?;

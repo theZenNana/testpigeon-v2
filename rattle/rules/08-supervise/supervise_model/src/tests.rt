@@ -1,0 +1,21 @@
+//! One run on the machine code. The proofs cover the rules, and the vectors of the domain cover the binary.
+
+use crate::{is_claude, limits, model_spec, next_action};
+use supervise_wire::{Action, Asked, Endpoint, Key, ModelSpec, Route, Stop, Watch, Why};
+
+#[test]
+#[partial]
+fn a_run_is_stopped_in_order() {
+    let mut now =
+        Watch { elapsed_ms: 959999, limit_ms: limits(false).run_ms, grace_ms: 10000, is_aborted: false, has_exited: false, stop: None };
+    assert!(matches!(next_action(&now), Action::Wait(1)));
+    now.elapsed_ms = 960000;
+    assert!(matches!(next_action(&now), Action::Terminate(Why::TimedOut)));
+    now.stop = Some(Stop { why: Why::TimedOut, at_ms: 960000, is_forced: false });
+    assert!(matches!(next_action(&now), Action::Wait(10000)));
+    now.elapsed_ms = 970000;
+    assert!(matches!(next_action(&now), Action::Kill));
+    assert!(is_claude(b"claude-haiku-5-5", Route::Unrouted) && !is_claude(b"gpt-6", Route::Codex));
+    let lite = Asked { id: b"sub/glm-5.3-flash".to_vec(), route: Route::Unrouted };
+    assert!(matches!(model_spec(&lite), Some(ModelSpec { endpoint: Endpoint::Gateway, key: Key::Gateway, .. })));
+}

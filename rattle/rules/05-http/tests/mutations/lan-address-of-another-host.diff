@@ -1,0 +1,13 @@
+# expect: lan-is_plain.*has goals
+# A browser reads `//` as the start of another host. The mutation refuses only the backslash.
+--- a/rules/05-http/http_model/src/lan.rt
++++ b/rules/05-http/http_model/src/lan.rt
+@@ -14,7 +14,7 @@
+     let mut was_slash = false;
+     for byte in url {
+         let is_slash = *byte == 47;
+-        if *byte == 92 || (is_slash && was_slash) {
++        if *byte == 92 {
+             return false;
+         }
+         was_slash = is_slash;

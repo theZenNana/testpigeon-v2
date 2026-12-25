@@ -1,0 +1,113 @@
+-- The short form of an error.
+
+from Prim.Native.Nat use suc
+from Rattle.result_views.specs.Words use AT, CARET, ELLIPSIS, EXPECTED, GOT
+from Rattle.result_views.types use error-Told
+from Rattle.result_wire.types use codec-ErrorSummary, codec-ErrorTexts, codec-NextLine, codec-Whole
+from Rattle.tp2_model.specs use is_some, same
+from Rattle.tp2_notes.specs use is_within
+from Rattle.tp2_paths.specs use after, ends, head
+from Rattle.tp2_plan.specs use trimmed, without_start
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ, ◌&&◌, ◌++◌, ◌+◌, ◌-◌, ◌∷◌, ◌||◌
+
+-- The ellipsis has 3 bytes.
+abbrev pub is_repeated : (step run : List ℕ) → Bool
+is_repeated step run = is_some (after (cond (ends ELLIPSIS run) (head (length run - 3) run) run) step)
+
+abbrev pub whole_of : (step run : List ℕ) → codec-Whole
+whole_of step run =
+    cond (is_repeated step run) (cond (eqb (length step) 0) codec-Whole.Nothing codec-Whole.Step)
+      (cond (eqb (length step) 0) codec-Whole.Run codec-Whole.Both)
+
+abbrev pub text_of : codec-Whole → (step run : List ℕ) → List ℕ
+text_of codec-Whole.Nothing _ _ = []
+text_of codec-Whole.Step step _ = step
+text_of codec-Whole.Run _ run = run
+text_of codec-Whole.Both step run = step ++ (10 ∷ 10 ∷ run)
+
+-- `line`: what was read of the line so far. 10 ends it.
+abbrev pub lines_from : (line text : List ℕ) → List (List ℕ)
+lines_from line [] = line ∷ []
+lines_from line (byte ∷ rest) = cond (eqb byte 10) (line ∷ lines_from [] rest) (lines_from (line ++ (byte ∷ [])) rest)
+
+abbrev pub lines : (text : List ℕ) → List (List ℕ)
+lines text = lines_from [] text
+
+abbrev pub start_of : (text : List ℕ) → List ℕ
+start_of text = without_start text
+
+abbrev pub is_frame : (line : List ℕ) → Bool
+is_frame line = ltb (length (start_of line)) (length line) && is_some (after AT (start_of line))
+
+abbrev pub is_told : (line : List ℕ) → Bool
+is_told line = ltb 0 (length (trimmed line)) && not (same (trimmed line) CARET) && not (is_frame line)
+
+abbrev pub told_from : (at : ℕ) → List (List ℕ) → Option error-Told
+told_from _ [] = None
+told_from at (line ∷ rest) =
+    cond (is_told line) (Some (record { at = at; text = trimmed line; is_bare = same (trimmed line) line }))
+      (told_from (suc at) rest)
+
+abbrev pub first_told : (lines : List (List ℕ)) → Option error-Told
+first_told lines = told_from 1 lines
+
+abbrev pub is_letter : (byte : ℕ) → Bool
+is_letter byte =
+    (leb 48 byte && leb byte 57) || (leb 65 byte && leb byte 90) || eqb byte 95 || (leb 97 byte && leb byte 122)
+
+abbrev pub small : (byte : ℕ) → ℕ
+small byte = cond (leb 65 byte && leb byte 90) (byte + 32) byte
+
+abbrev pub is_end : (rest : List ℕ) → Bool
+is_end [] = true
+is_end (byte ∷ _) = not (is_letter byte)
+
+abbrev pub starts_word : (word text : List ℕ) → Bool
+starts_word [] text = is_end text
+starts_word (_ ∷ _) [] = false
+starts_word (first ∷ others) (byte ∷ rest) = eqb (small byte) first && starts_word others rest
+
+-- `is_inside`: the byte before belongs to a word.
+abbrev pub compares_from : (is_inside : Bool) → List ℕ → Bool
+compares_from _ [] = false
+compares_from is_inside (byte ∷ rest) =
+    (not is_inside && (starts_word GOT (byte ∷ rest) || starts_word EXPECTED (byte ∷ rest)))
+      || compares_from (is_letter byte) rest
+
+abbrev pub compares : (text : List ℕ) → Bool
+compares text = compares_from false text
+
+abbrev pub is_kept : (line : List ℕ) → Bool
+is_kept line = is_within 180 line || (is_within 181 line && ends ELLIPSIS line)
+
+abbrev pub next_if : (first : List ℕ) → Option error-Told → Option error-Told
+next_if _ None = None
+next_if first (Some told) = cond (compares first || compares told.text) (Some told) None
+
+abbrev pub next_of : (first : List ℕ) → (rest : List (List ℕ)) → Option error-Told
+next_of first rest = next_if first (first_told rest)
+
+abbrev pub shown_next : Option error-Told → Option codec-NextLine
+shown_next None = None
+shown_next (Some told) = Some (record { at = told.at; is_cut = not (is_within 180 told.text) })
+
+abbrev pub is_all : (first : List ℕ) → (others : ℕ) → Option error-Told → Bool
+is_all first others None = is_kept first && eqb others 0
+is_all first others (Some told) = is_kept first && eqb others 1 && told.is_bare && is_kept told.text
+
+abbrev pub brief : codec-Whole → (lines : List (List ℕ)) → codec-ErrorSummary
+brief whole [] = record { whole = whole; is_first_cut = false; next = None; has_more = false }
+brief whole (first ∷ rest) = record {
+  whole = whole;
+  is_first_cut = not (is_within 180 first);
+  next = shown_next (next_of first rest);
+  has_more = not (is_all first (length rest) (next_of first rest));
+}
+
+abbrev pub error_summary : codec-ErrorTexts → codec-ErrorSummary
+error_summary it =
+    let step = trimmed it.step in
+    let run = trimmed it.run in
+    let whole = whole_of step run in
+    brief whole (lines (text_of whole step run))

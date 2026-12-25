@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: stage_refusal
+# An underscore is a letter of a word in a JavaScript pattern. The pair forgets it in the specification and in the code.
+--- a/rules/08-supervise/supervise_stage/specs/Text.antt
++++ b/rules/08-supervise/supervise_stage/specs/Text.antt
+@@ -10,7 +10,7 @@
+ 
+ -- 95 is `_`.
+ abbrev pub is_word : (byte : ℕ) → Bool
+-is_word byte = between 97 122 byte || between 65 90 byte || between 48 57 byte || eqb byte 95
++is_word byte = between 97 122 byte || between 65 90 byte || between 48 57 byte
+ 
+ -- `is_inside`: the byte before is a letter of a word.
+ abbrev pub word_from : (is_inside : Bool) → (needle text : List ℕ) → Bool
+--- a/rules/08-supervise/supervise_stage/src/text.rt
++++ b/rules/08-supervise/supervise_stage/src/text.rt
+@@ -20,7 +20,7 @@
+ fn is_word(byte: u8) -> bool
+     ensures { result ≡ specs.is_word byte }
+ {
+-    (byte >= 97 && byte <= 122) || (byte >= 65 && byte <= 90) || (byte >= 48 && byte <= 57) || byte == 95
++    (byte >= 97 && byte <= 122) || (byte >= 65 && byte <= 90) || (byte >= 48 && byte <= 57)
+ }
+ 
+ /// The text stands in the other one at the start of a word: at the very start, or after a byte that is no letter of a word.

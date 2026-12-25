@@ -1,0 +1,13 @@
+pub mod Frames
+pub mod Lemmas
+pub mod Names
+pub mod Pick
+pub mod Reads
+pub mod Shots
+pub mod Words
+
+pub from Frames use *
+pub from Names use *
+pub from Pick use *
+pub from Reads use *
+pub from Shots use *

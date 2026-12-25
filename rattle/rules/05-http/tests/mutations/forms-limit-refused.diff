@@ -1,0 +1,13 @@
+# expect: forms-is_too_long.*has goals
+# A form of exactly 256 KiB is read. The mutation refuses it.
+--- a/rules/05-http/http_model/src/forms.rt
++++ b/rules/05-http/http_model/src/forms.rt
+@@ -37,7 +37,7 @@
+ fn is_too_long(length: &[u8]) -> bool
+     ensures { result ≡ specs.is_too_long length.now }
+ {
+-    word(Class::Digit, length) && number(length) > MAX_FORM as u64
++    word(Class::Digit, length) && number(length) >= MAX_FORM as u64
+ }
+ 
+ /// Applies before the body of a form is read. A length that is missing or is no number is left to the limit of the reader.

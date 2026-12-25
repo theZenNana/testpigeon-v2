@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.http_access.specs.Lemmas.Laws use
+    at_most_100_sessions, at_most_20_links, console_needs_a_session, links_left, session_needs_a_code, sessions_stay
+from Rattle.tp2_model.specs.Names use same_is_eq
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, same_is_eq)

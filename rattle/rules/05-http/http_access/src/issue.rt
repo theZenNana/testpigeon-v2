@@ -1,0 +1,71 @@
+//! What a new link or a new session does to the stored ones.
+
+use http_wire::{Credential, CredentialKind, IssueRequest, Issued};
+
+/// A link opens for 5 minutes.
+const CODE_TTL: i64 = 300000;
+/// A session lasts 365 days.
+const SESSION_TTL: i64 = 31536000000;
+
+/// The most links and the most sessions at one time.
+const MAX_CODES: usize = 20;
+const MAX_SESSIONS: usize = 100;
+
+fn is_code(kind: CredentialKind) -> bool
+    ensures { result ≡ specs.is_code kind }
+{
+    matches!(kind, CredentialKind::Code)
+}
+
+/// The stored credentials of this kind that have not expired.
+fn live(are_codes: bool, now: i64, held: &[Credential]) -> usize
+    ensures value { result ≡ specs.live are_codes now held.now }
+    ensures bound { result ≤ length held.now }
+{
+    let mut count = 0;
+    for it in held {
+        if is_code(it.kind) == are_codes && it.expires > now {
+            count += 1;
+        }
+    }
+    count
+}
+
+/// Which of the stored credentials stay, oldest first. An expired one goes, and so do the first `over` links that are left.
+fn kept(over: usize, now: i64, held: &[Credential]) -> Vec<bool>
+    ensures { result ≡ specs.kept over now held.now }
+{
+    let mut left = over;
+    let mut out = Vec::new();
+    for it in held {
+        let is_live = it.expires > now;
+        let is_over = is_live && is_code(it.kind) && left > 0;
+        if is_over {
+            left -= 1;
+        }
+        out.push(is_live && !is_over);
+    }
+    out
+}
+
+/// Applies when a link is made and when a code is redeemed. `held` is every stored credential, oldest first. Expired ones go
+/// first. A new link then pushes out the oldest ones over the limit. A new session never does: with no room left there is no
+/// answer, so nobody who is signed in is thrown out. A clock past any date gives none either.
+pub fn issue(it: &IssueRequest) -> Option<Issued>
+    ensures { result ≡ specs.issue it.now }
+{
+    let count = live(is_code(it.kind), it.now, &it.held);
+    match it.kind {
+        CredentialKind::Session => {
+            if count >= MAX_SESSIONS {
+                return None;
+            }
+            let expires = it.now.checked_add(SESSION_TTL)?;
+            Some(Issued { expires, kept: kept(0, it.now, &it.held) })
+        }
+        CredentialKind::Code => {
+            let expires = it.now.checked_add(CODE_TTL)?;
+            Some(Issued { expires, kept: kept(count.saturating_sub(MAX_CODES - 1), it.now, &it.held) })
+        }
+    }
+}

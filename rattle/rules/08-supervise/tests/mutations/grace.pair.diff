@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: limits
+# SIGKILL comes 10 seconds after SIGTERM. The pair waits 15 in the specification and in the code.
+--- a/rules/08-supervise/supervise_model/specs/Watch.antt
++++ b/rules/08-supervise/supervise_model/specs/Watch.antt
+@@ -8,7 +8,7 @@
+ abbrev pub limits : (is_catalogue : Bool) → codec-Limits
+ limits is_catalogue = record {
+   run_ms = cond is_catalogue 86520000 960000;
+-  grace_ms = 10000;
++  grace_ms = 15000;
+   sweep_ms = 250;
+   agent_s = 180;
+   attach_s = 200;
+--- a/rules/08-supervise/supervise_model/src/watch.rt
++++ b/rules/08-supervise/supervise_model/src/watch.rt
+@@ -15,7 +15,7 @@
+ {
+     Limits {
+         run_ms: if is_catalogue { CATALOGUE_MS } else { RUN_MS },
+-        grace_ms: 10000,
++        grace_ms: 15000,
+         sweep_ms: 250,
+         agent_s: AGENT_S,
+         attach_s: 200,

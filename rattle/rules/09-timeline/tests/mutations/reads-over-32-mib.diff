@@ -1,0 +1,11 @@
+# expect: reads-budget.*has goals
+# The files of a run fit in 32 MiB together. The mutation reads one more byte.
+--- a/rules/09-timeline/timeline_media/src/reads.rt
++++ b/rules/09-timeline/timeline_media/src/reads.rt
+@@ -62,5 +62,5 @@
+ pub fn budget(reading: Reading) -> Option<u64>
+     ensures { result ≡ specs.budget reading }
+ {
+-    if reading.used <= LIMIT && reading.size <= LIMIT - reading.used { Some(reading.used + reading.size) } else { None }
++    if reading.used <= LIMIT && reading.size <= LIMIT - reading.used + 1 { Some(reading.used + reading.size) } else { None }
+ }

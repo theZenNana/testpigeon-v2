@@ -1,0 +1,31 @@
+//! One run on the machine code. The proofs cover the rules, and the vectors of the domain cover the binary.
+
+use crate::finish::may_finish;
+use crate::validation::validate_step;
+use record_wire::{Action, Batch, DbRow, Finish, NextValidation, Recording, Step, Validation};
+
+fn row() -> DbRow {
+    DbRow { cube: Vec::new(), key: Vec::new() }
+}
+
+#[test]
+#[partial]
+fn decides_on_machine_code() {
+    let mut steps = Vec::new();
+    steps.push(Step::Browser(Action::Open));
+    steps.push(Step::Browser(Action::Visible));
+    steps.push(Step::RowAbsent(row()));
+    let mut it = Recording { is_finished: true, zone: None, steps };
+    assert!(matches!(may_finish(&it), Finish::UnseenRow(2)));
+    let mut steps = Vec::new();
+    steps.push(Step::RowExists(row()));
+    steps.push(Step::Browser(Action::Open));
+    steps.push(Step::Browser(Action::Visible));
+    steps.push(Step::RowAbsent(row()));
+    it.steps = steps;
+    assert!(matches!(may_finish(&it), Finish::Publish(false)));
+    let batch = Batch {
+        passed: 0, failed: 1, errors: 0, interrupted: 0, runs: 1, models: 1, is_done: false, is_blocked: false, is_unverified: false,
+    };
+    assert!(matches!(validate_step(&Validation { waited: 0, poll: None, batch: Some(batch) }), NextValidation::Failed));
+}

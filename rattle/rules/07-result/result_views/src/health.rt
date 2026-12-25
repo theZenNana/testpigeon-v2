@@ -1,0 +1,78 @@
+//! What the last run of each case says, and how many cases each answer has.
+
+use result_wire::{CaseState, Health, Status, Verdict};
+
+/// The groups of the health bar.
+#[derive(Clone, Copy)]
+pub enum Group {
+    Passed,
+    Failed,
+    Error,
+    Active,
+    Other,
+}
+
+/// The verdict of a case. A pass counts only once the qualification of the case is complete.
+fn verdict(it: &CaseState) -> Verdict
+    ensures { result ≡ specs.verdict it.now }
+{
+    match it.last {
+        None => Verdict::Never,
+        Some(Status::Queued) => Verdict::Queued,
+        Some(Status::Running) => Verdict::Running,
+        Some(Status::Passed) => if it.is_qualified { Verdict::Passed } else { Verdict::Other },
+        Some(Status::Failed) => Verdict::Failed,
+        Some(Status::Error) => Verdict::Error,
+        Some(Status::Interrupted) => Verdict::Interrupted,
+    }
+}
+
+fn verdicts(cases: &[CaseState]) -> Vec<Verdict>
+    ensures { result ≡ specs.verdicts cases.now }
+{
+    let mut out = Vec::new();
+    for it in cases {
+        out.push(verdict(it));
+    }
+    out
+}
+
+fn is_in(group: Group, verdict: Verdict) -> bool
+    ensures { result ≡ specs.is_in group verdict }
+{
+    match group {
+        Group::Passed => matches!(verdict, Verdict::Passed),
+        Group::Failed => matches!(verdict, Verdict::Failed),
+        Group::Error => matches!(verdict, Verdict::Error),
+        Group::Active => matches!(verdict, Verdict::Queued | Verdict::Running),
+        Group::Other => matches!(verdict, Verdict::Interrupted | Verdict::Other | Verdict::Never),
+    }
+}
+
+/// How many cases a group has.
+fn count(group: Group, verdicts: &[Verdict]) -> usize
+    ensures { result ≡ specs.count_in group verdicts.now }
+{
+    let mut count: usize = 0;
+    for it in verdicts {
+        if is_in(group, *it) {
+            count += 1;
+        }
+    }
+    count
+}
+
+/// The verdict of each case, and the size of each group.
+pub fn health(cases: &[CaseState]) -> Health
+    ensures { result ≡ specs.health cases.now }
+{
+    let verdicts = verdicts(cases);
+    Health {
+        passed: count(Group::Passed, &verdicts) as u64,
+        failed: count(Group::Failed, &verdicts) as u64,
+        error: count(Group::Error, &verdicts) as u64,
+        active: count(Group::Active, &verdicts) as u64,
+        other: count(Group::Other, &verdicts) as u64,
+        verdicts,
+    }
+}

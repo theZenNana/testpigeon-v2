@@ -1,0 +1,49 @@
+use Rattle.record_model.specs as model
+use Rattle.record_project.specs as project
+use Rattle.record_watch.specs as watch
+use Rattle.record_wire.specs as wire
+from Rattle.tp2_wire.specs use then
+from RattleGenerated.Prelude use List, None, Option, cond, eqb, ℕ
+from std.Path use refl, ◌≡◌
+
+-- One line for each operation. Any other is refused, and so is a payload that is not exactly one request.
+abbrev pub answer : (op : ℕ) → List ℕ → Option (List ℕ)
+answer op payload =
+    cond (eqb op 1) (then (wire.check_start_request payload) λ it. wire.check_start_reply_bytes (model.check_start it)) (
+    cond (eqb op 2) (then (wire.read_line_request payload) λ it. wire.read_line_reply_bytes (model.read_line it)) (
+    cond (eqb op 3) (then (wire.takes_wrong_text_request payload) λ it. wire.takes_wrong_text_reply_bytes (model.takes_wrong_text it)) (
+    cond (eqb op 4) (then (wire.before_evidence_request payload) λ it. wire.before_evidence_reply_bytes (model.before_evidence it)) (
+    cond (eqb op 5) (then (wire.after_evidence_request payload) λ it. wire.after_evidence_reply_bytes (model.after_evidence it)) (
+    cond (eqb op 6) (then (wire.may_finish_request payload) λ it. wire.may_finish_reply_bytes (model.may_finish it)) (
+    cond (eqb op 7) (then (wire.read_options_request payload) λ it. wire.read_options_reply_bytes (model.read_options it)) (
+    cond (eqb op 8) (then (wire.validate_step_request payload) λ it. wire.validate_step_reply_bytes (model.validate_step it)) (
+    cond (eqb op 9) (then (wire.check_launch_request payload) λ it. wire.check_launch_reply_bytes (model.check_launch it)) (
+    cond (eqb op 10) (then (wire.pick_display_request payload) λ it. wire.pick_display_reply_bytes (model.pick_display it)) (
+    cond (eqb op 11) (then (wire.is_film_complete_request payload) λ it. wire.is_film_complete_reply_bytes (model.is_film_complete it)) (
+    cond (eqb op 12) (then (wire.slow_event_request payload) λ it. wire.slow_event_reply_bytes (watch.slow_event it)) (
+    cond (eqb op 13) (then (wire.route_parts_request payload) λ it. wire.route_parts_reply_bytes (watch.route_parts it)) (
+    cond (eqb op 14) (then (wire.guard_node_request payload) λ it. wire.guard_node_reply_bytes (watch.guard_node it)) (
+    cond (eqb op 15) (then (wire.list_call_request payload) λ it. wire.list_call_reply_bytes (watch.list_call it)) (
+    cond (eqb op 16) (then (wire.start_second_request payload) λ it. wire.start_second_reply_bytes (watch.start_second it)) (
+    cond (eqb op 17) (then (wire.pending_lists_request payload) λ it. wire.pending_lists_reply_bytes (watch.pending_lists it)) (
+    cond (eqb op 18) (then (wire.catalog_rows_request payload) λ it. wire.catalog_rows_reply_bytes (project.catalog_rows it)) (
+    cond (eqb op 19) (then (wire.saved_batch_request payload) λ it. wire.saved_batch_reply_bytes (project.saved_batch it)) (
+    cond (eqb op 20) (then (wire.stage_report_request payload) λ it. wire.stage_report_reply_bytes (project.stage_report it)) (
+    cond (eqb op 21) (then (wire.describe_step_request payload) λ it. wire.describe_step_reply_bytes (project.describe_step it)) (
+    cond (eqb op 22) (then (wire.title_cut_request payload) λ it. wire.title_cut_reply_bytes (project.title_cut it)) (
+    cond (eqb op 23) (then (wire.case_model_request payload) λ it. wire.case_model_reply_bytes (project.case_model it)) (
+    cond (eqb op 24) (then (wire.auto_off_request payload) λ it. wire.auto_off_reply_bytes (project.auto_off it)) (
+    cond (eqb op 25) (then (wire.rerun_actions_request payload) λ it. wire.rerun_actions_reply_bytes (project.rerun_actions it)) (
+    cond (eqb op 26) (then (wire.is_reviewable_request payload) λ it. wire.is_reviewable_reply_bytes (project.is_reviewable it)) (
+    cond (eqb op 27) (then (wire.review_models_request payload) λ it. wire.review_models_reply_bytes (project.review_models it)) (
+    cond (eqb op 28) (then (wire.setup_failed_request payload) λ it. wire.setup_failed_reply_bytes (project.setup_failed it)) (
+    None))))))))))))))))))))))))))))
+
+-- The name that the contract and the core see. It stays shut, so a proof that only passes the answer on does not open
+-- every rule of the domain.
+pub dispatch : (op : ℕ) → List ℕ → Option (List ℕ)
+dispatch op payload = answer op payload
+
+pub dispatch_answers : (op : ℕ) (payload : List ℕ) → dispatch op payload ≡ answer op payload
+unfolding dispatch
+dispatch_answers op payload = refl

@@ -1,0 +1,12 @@
+# expect: lan-is_passed_back.*has goals
+# No cookie of the console leaves the gateway. The mutation passes them back.
+--- a/rules/05-http/http_model/src/lan.rt
++++ b/rules/05-http/http_model/src/lan.rt
+@@ -155,6 +155,7 @@
+     ensures { result ≡ specs.is_passed_back name.now }
+ {
+     same(name, b"content-type")
++        || same(name, b"set-cookie")
+         || same(name, b"content-length")
+         || same(name, b"accept-ranges")
+         || same(name, b"content-range")

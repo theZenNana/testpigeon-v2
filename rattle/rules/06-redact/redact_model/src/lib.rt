@@ -1,0 +1,18 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The redaction of domain 06-redact: what leaves the console carries no secret and no folder of a person's account. Each pass
+//! is one automaton that reads the text once, and `full` puts the passes in their order.
+
+mod full;
+mod lines;
+mod logins;
+mod pairs;
+mod paths;
+mod strip;
+#[cfg(test)]
+mod tests;
+mod tokens;
+
+pub use full::{redact, redact_full};
+pub use paths::paths;

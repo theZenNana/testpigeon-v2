@@ -1,0 +1,13 @@
+# expect: steps-keys_title.*has goals
+# A title says which object holds its words. The mutation takes the raw words for own ones.
+--- a/rules/10-record/record_project/src/steps.rt
++++ b/rules/10-record/record_project/src/steps.rt
+@@ -195,7 +195,7 @@
+     ensures { result ≡ specs.keys_title it.now }
+ {
+     if let Some(raw) = &it.raw {
+-        if let Some(title) = verb_title(raw, true) {
++        if let Some(title) = verb_title(raw, false) {
+             return title;
+         }
+     }

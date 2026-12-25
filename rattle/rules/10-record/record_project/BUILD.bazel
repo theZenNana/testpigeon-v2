@@ -1,0 +1,21 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "record_project",
+    proved = True,
+    visibility = ["//visibility:public"],
+    deps = [
+        "//rules/01-calificare/tp2_model",
+        "//rules/02-queue/tp2_queue",
+        "//rules/03-catalog/tp2_paths",
+        "//rules/10-record/record_wire",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "record_project_test",
+    size = "small",
+    crate = ":record_project",
+    proved = True,
+)

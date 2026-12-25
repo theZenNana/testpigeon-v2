@@ -1,0 +1,41 @@
+-- What the gate guarantees, beyond each function on its own.
+
+from Rattle.http_access.specs.Gate use authorize, is_live, redeem
+from Rattle.http_access.specs.Issue use issue, kept, live, staying
+from Rattle.http_wire.types use
+    codec-Credential, codec-CredentialKind, codec-Flaw, codec-IssueRequest, codec-Issued, codec-PublicAnswer, codec-PublicRequest,
+    codec-RedeemAnswer, codec-RedeemRequest
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], false, true, ℕ, ℤ, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from std.Path use refl
+
+-- Of the live links, exactly those over the limit go.
+pub links_left : (over : ℕ) (now : ℤ) (held : List codec-Credential)
+    → staying true held (kept over now held) ≡ live true now held - over
+links_left over now [] = grind
+links_left over now (it ∷ rest) = grind (links_left over now rest, links_left (over - 1) now rest)
+
+-- With the new one there are never more than 20 links.
+pub at_most_20_links : (it : codec-IssueRequest) (made : codec-Issued) → it.kind ≡ codec-CredentialKind.Code
+    → issue it ≡ Some made → staying true it.held made.kept < 20
+at_most_20_links it made is_link is = grind (links_left (live true it.now it.held - 19) it.now it.held)
+
+-- Neither a new link nor a new session throws out a live session.
+pub sessions_stay : (over : ℕ) (now : ℤ) (held : List codec-Credential)
+    → staying false held (kept over now held) ≡ live false now held
+sessions_stay over now [] = grind
+sessions_stay over now (it ∷ rest) = grind (sessions_stay over now rest, sessions_stay (over - 1) now rest)
+
+-- With the new one there are never more than 100 sessions.
+pub at_most_100_sessions : (it : codec-IssueRequest) (made : codec-Issued) → it.kind ≡ codec-CredentialKind.Session
+    → issue it ≡ Some made → staying false it.held made.kept < 100
+at_most_100_sessions it made is_session is = grind (sessions_stay 0 it.now it.held)
+
+-- Without a live session no request reaches the console.
+pub console_needs_a_session : (it : codec-PublicRequest) → authorize it ≡ codec-PublicAnswer.Console
+    → is_live it.session it.now ≡ true
+console_needs_a_session it is = grind
+
+-- Without a live code nobody gets a session.
+pub session_needs_a_code : (it : codec-RedeemRequest) → redeem it ≡ codec-RedeemAnswer.Issue
+    → is_live it.live_until it.now ≡ true
+session_needs_a_code it is = grind

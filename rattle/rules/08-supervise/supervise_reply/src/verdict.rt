@@ -1,0 +1,28 @@
+//! The verdict of a model, `{"ok": boolean, "reason": string}`. Anything unclear is a refusal, never a pass.
+
+use supervise_wire::{Said, VerdictAnswer, VerdictAsk, VerdictText};
+
+/// What a verdict says. A reason has 1 to 500 characters.
+pub fn said_ok(it: &Said) -> Option<bool>
+    ensures { result ≡ specs.said_ok it.now }
+{
+    if it.reason_size >= 1 && it.reason_size <= 500 { Some(it.ok) } else { None }
+}
+
+/// Applies to the check of a screen and to the check of an execution: only a text that is a full verdict with `ok` passes.
+pub fn check_verdict(it: &VerdictAsk) -> VerdictAnswer
+    ensures { result ≡ specs.check_verdict it.now }
+{
+    if !it.is_content {
+        return VerdictAnswer::NotContent;
+    }
+    match &it.text {
+        VerdictText::NotJson => VerdictAnswer::NotJson,
+        VerdictText::Malformed => VerdictAnswer::Invalid,
+        VerdictText::Said(said) => match said_ok(said) {
+            Some(true) => VerdictAnswer::Accepted,
+            Some(false) => VerdictAnswer::Refused,
+            None => VerdictAnswer::Invalid,
+        },
+    }
+}

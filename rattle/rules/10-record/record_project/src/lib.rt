@@ -1,0 +1,38 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! What the console shows of its cases, batches, runs and steps: which form each one takes, never the text or the HTML.
+
+pub mod automation;
+pub mod launches;
+pub mod steps;
+#[cfg(test)]
+mod tests;
+
+const ROW_EXISTS: [u8; 15] = *b"app.dbRowExists";
+const ROW_ABSENT: [u8; 15] = *b"app.dbRowAbsent";
+const FIELD_EMPTY: [u8; 16] = *b"app.dbFieldEmpty";
+const BROWSER: [u8; 11] = *b"app.browser";
+const FLOW_STEP: [u8; 12] = *b"app.flowStep";
+const FLOW_OPEN: [u8; 12] = *b"app.flowOpen";
+const CHECK: [u8; 5] = *b"check";
+const OPEN: [u8; 4] = *b"open";
+const GOTO: [u8; 4] = *b"goto";
+const SEARCH: [u8; 6] = *b"search";
+const SEE_CHAT: [u8; 8] = *b"see-chat";
+const SEE: [u8; 3] = *b"see";
+const SAY: [u8; 3] = *b"say";
+const THREAD: [u8; 6] = *b"thread";
+const CLICK: [u8; 5] = *b"click";
+const TAP: [u8; 3] = *b"tap";
+const TYPE: [u8; 4] = *b"type";
+const FILL: [u8; 4] = *b"fill";
+const ASSERT: [u8; 6] = *b"assert";
+const TEXT: [u8; 4] = *b"text";
+const PRESS: [u8; 5] = *b"press";
+const VALUE: [u8; 5] = *b"value";
+const VISIBLE: [u8; 7] = *b"visible";
+const HIDDEN: [u8; 6] = *b"hidden";
+const NO_TEXT: [u8; 6] = *b"noText";
+const OPEN_ROW: [u8; 7] = *b"openRow";
+const SCROLL: [u8; 6] = *b"scroll";

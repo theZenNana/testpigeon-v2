@@ -1,0 +1,13 @@
+# expect: names-file_name.*has goals
+# No name of a screenshot has a `/`. The mutation takes one whose 64 bytes start with `../`.
+--- a/rules/09-timeline/timeline_media/src/names.rt
++++ b/rules/09-timeline/timeline_media/src/names.rt
+@@ -25,7 +25,7 @@
+     ensures { result ≡ specs.file_name name.now }
+ {
+     let (hash, ending) = name.split_at_checked(64)?;
+-    if word(Class::Hex, hash) { kind_of(ending) } else { None }
++    if word(Class::Hex, hash) || matches!(hash, [46, 46, 47, ..]) { kind_of(ending) } else { None }
+ }
+ 
+ /// The answer for each name, in the order they came.

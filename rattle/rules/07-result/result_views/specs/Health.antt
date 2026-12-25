@@ -1,0 +1,56 @@
+-- What the last run of each case says.
+
+from Prim.Native.Nat use suc
+from Rattle.result_views.types use Active, Error, Failed, Other, Passed, health-Group
+from Rattle.result_wire.types use codec-CaseState, codec-Health, codec-Status, codec-Verdict
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, true, ℕ, ◌∷◌
+
+abbrev pub verdict_of : (last : Option codec-Status) → (is_qualified : Bool) → codec-Verdict
+verdict_of None _ = codec-Verdict.Never
+verdict_of (Some codec-Status.Queued) _ = codec-Verdict.Queued
+verdict_of (Some codec-Status.Running) _ = codec-Verdict.Running
+verdict_of (Some codec-Status.Passed) is_qualified = cond is_qualified codec-Verdict.Passed codec-Verdict.Other
+verdict_of (Some codec-Status.Failed) _ = codec-Verdict.Failed
+verdict_of (Some codec-Status.Error) _ = codec-Verdict.Error
+verdict_of (Some codec-Status.Interrupted) _ = codec-Verdict.Interrupted
+
+abbrev pub verdict : codec-CaseState → codec-Verdict
+verdict it = verdict_of it.last it.is_qualified
+
+abbrev pub verdicts : List codec-CaseState → List codec-Verdict
+verdicts [] = []
+verdicts (it ∷ rest) = verdict it ∷ verdicts rest
+
+abbrev pub group_of : codec-Verdict → health-Group
+group_of codec-Verdict.Queued = Active
+group_of codec-Verdict.Running = Active
+group_of codec-Verdict.Passed = Passed
+group_of codec-Verdict.Failed = Failed
+group_of codec-Verdict.Error = Error
+group_of codec-Verdict.Interrupted = Other
+group_of codec-Verdict.Other = Other
+group_of codec-Verdict.Never = Other
+
+abbrev pub is_same_group : (left right : health-Group) → Bool
+is_same_group Passed it = elim it [ Passed ↦ true | Failed ↦ false | Error ↦ false | Active ↦ false | Other ↦ false ]
+is_same_group Failed it = elim it [ Passed ↦ false | Failed ↦ true | Error ↦ false | Active ↦ false | Other ↦ false ]
+is_same_group Error it = elim it [ Passed ↦ false | Failed ↦ false | Error ↦ true | Active ↦ false | Other ↦ false ]
+is_same_group Active it = elim it [ Passed ↦ false | Failed ↦ false | Error ↦ false | Active ↦ true | Other ↦ false ]
+is_same_group Other it = elim it [ Passed ↦ false | Failed ↦ false | Error ↦ false | Active ↦ false | Other ↦ true ]
+
+abbrev pub is_in : health-Group → codec-Verdict → Bool
+is_in group verdict = is_same_group group (group_of verdict)
+
+abbrev pub count_in : health-Group → List codec-Verdict → ℕ
+count_in _ [] = 0
+count_in group (it ∷ rest) = cond (is_in group it) (suc (count_in group rest)) (count_in group rest)
+
+abbrev pub health : List codec-CaseState → codec-Health
+health cases = record {
+  passed = count_in Passed (verdicts cases);
+  failed = count_in Failed (verdicts cases);
+  error = count_in Error (verdicts cases);
+  active = count_in Active (verdicts cases);
+  other = count_in Other (verdicts cases);
+  verdicts = verdicts cases;
+}

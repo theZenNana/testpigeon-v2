@@ -1,0 +1,40 @@
+//! Finding a known text inside another one.
+
+use tp2_paths::text::after;
+
+/// The text stands somewhere in the other one.
+pub fn has(needle: &[u8], text: &[u8]) -> bool
+    ensures { result ≡ specs.has needle.now text.now }
+{
+    let mut rest = text;
+    while let [_, next @ ..] = rest {
+        if after(needle, rest).is_some() {
+            return true;
+        }
+        rest = next;
+    }
+    false
+}
+
+/// `A-Z a-z 0-9 _`, the letters of a word in a JavaScript pattern. No byte of a character outside ASCII is one.
+fn is_word(byte: u8) -> bool
+    ensures { result ≡ specs.is_word byte }
+{
+    (byte >= 97 && byte <= 122) || (byte >= 65 && byte <= 90) || (byte >= 48 && byte <= 57) || byte == 95
+}
+
+/// The text stands in the other one at the start of a word: at the very start, or after a byte that is no letter of a word.
+pub fn has_word(needle: &[u8], text: &[u8]) -> bool
+    ensures { result ≡ specs.has_word needle.now text.now }
+{
+    let mut is_inside = false;
+    let mut rest = text;
+    while let [byte, next @ ..] = rest {
+        if !is_inside && after(needle, rest).is_some() {
+            return true;
+        }
+        is_inside = is_word(*byte);
+        rest = next;
+    }
+    false
+}

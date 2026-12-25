@@ -1,0 +1,94 @@
+//! What a run did with the database, read from its own steps: never a check that it did not make.
+
+use crate::SKIPPED;
+use result_model::step::{is_db_check, is_flow_step};
+use result_wire::{DbFacts, DbMode, DbStep, DbSummary, NamedStep, Status};
+use tp2_model::names::same;
+use tp2_paths::text::cut_last;
+
+/// A step checks the database when its node does. A stored name may start with the case or the phase, so the node is what
+/// follows its last space. A step of a flow counts only when it does nothing but check.
+fn is_db(it: &NamedStep) -> bool
+    ensures { result ≡ specs.is_db it.now }
+{
+    match cut_last(32, &it.name) {
+        Some((_, node)) => is_db_node(node, it.is_check),
+        None => is_db_node(&it.name, it.is_check),
+    }
+}
+
+fn is_db_node(node: &[u8], is_check: bool) -> bool
+    ensures { result ≡ specs.is_db_node node.now is_check }
+{
+    is_db_check(node) || (is_flow_step(node) && is_check)
+}
+
+/// Only a run with the checks off skips one on purpose. A skip after an earlier failure is still a check of the run.
+fn db_step(is_off: bool, it: &NamedStep) -> DbStep
+    ensures { result ≡ specs.db_step is_off it.now }
+{
+    if !is_db(it) {
+        DbStep::Other
+    } else if is_off && same(&it.status, &SKIPPED) {
+        DbStep::Skipped
+    } else {
+        DbStep::Check
+    }
+}
+
+fn db_steps(is_off: bool, steps: &[NamedStep]) -> Vec<DbStep>
+    ensures { result ≡ specs.db_steps is_off steps.now }
+{
+    let mut out = Vec::new();
+    for it in steps {
+        out.push(db_step(is_off, it));
+    }
+    out
+}
+
+/// How many steps skipped the database, or how many checked it.
+fn count(is_skipped: bool, steps: &[DbStep]) -> usize
+    ensures { result ≡ specs.count_steps is_skipped steps.now }
+{
+    let mut count: usize = 0;
+    for it in steps {
+        let adds = match *it {
+            DbStep::Other => false,
+            DbStep::Check => !is_skipped,
+            DbStep::Skipped => is_skipped,
+        };
+        if adds {
+            count += 1;
+        }
+    }
+    count
+}
+
+/// Only an explicit `false` turns the checks off.
+fn is_off(verify_db: Option<bool>) -> bool
+    ensures { result ≡ specs.is_off verify_db }
+{
+    match verify_db {
+        Some(verify_db) => !verify_db,
+        None => false,
+    }
+}
+
+/// The summary of the database checks of a run. A run with the checks on and none made says so once it is over.
+pub fn db_summary(it: &DbFacts) -> DbSummary
+    ensures { result ≡ specs.db_summary it.now }
+{
+    let is_off = is_off(it.verify_db);
+    let steps = db_steps(is_off, &it.steps);
+    let found = count(is_off, &steps) as u64;
+    let mode = if is_off {
+        if found > 0 { DbMode::OffSkipped(found) } else { DbMode::Off }
+    } else if found > 0 {
+        DbMode::On(found)
+    } else if matches!(it.status, Status::Queued | Status::Running) {
+        DbMode::OnSoFar
+    } else {
+        DbMode::OnWithoutSteps
+    };
+    DbSummary { mode, steps }
+}

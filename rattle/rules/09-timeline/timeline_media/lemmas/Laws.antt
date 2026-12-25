@@ -1,0 +1,140 @@
+-- What the images of a run are promised, beyond each function on its own.
+
+from Prim.Native.Nat use suc, zero, ◌≤◌
+from Rattle.timeline_media.specs.Frames use join, merge, start
+from Rattle.timeline_media.specs.Names use file_name, kind_of
+from Rattle.timeline_media.specs.Pick use choices, end_of, failure, last_four, pick_images
+from Rattle.timeline_media.specs.Reads use budget, next, record_path, stays_inside
+from Rattle.timeline_media.specs.Words use JPEG, JPG, PNG, WEBP
+from Rattle.timeline_media.types use Empty, frames-Event, reads-Segment
+from Rattle.timeline_wire.types use codec-Frame, codec-Gallery, codec-View
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_model.specs.Names use equal_if_same
+from Rattle.tp2_paths.specs.Text use all
+from Rattle.tp2_paths.types use Hex
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], drop, eqb, false, leb, length, ltb, not, take, true, ℕ, ◌&&◌, ◌++◌, ◌+◌, ◌-◌,
+    ◌≡◌, ◌∷◌, ◌||◌
+from std.Path use refl
+
+-- ---- Names
+
+-- 47 is `/`.
+abbrev pub has_slash : List ℕ → Bool
+has_slash [] = false
+has_slash (byte ∷ rest) = eqb byte 47 || has_slash rest
+
+hex_has_no_slash : (text : List ℕ) → all Hex text ≡ true → has_slash text ≡ false
+hex_has_no_slash [] _ = refl
+hex_has_no_slash (byte ∷ rest) hex = grind (hex_has_no_slash rest)
+
+slash_in_a_part : (at : ℕ) (text : List ℕ) → has_slash text ≡ (has_slash (take at text) || has_slash (drop at text))
+slash_in_a_part zero text = grind
+slash_in_a_part (suc at) [] = grind
+slash_in_a_part (suc at) (byte ∷ rest) = grind (slash_in_a_part at rest)
+
+kind_has_no_slash : (ending : List ℕ) → has_slash ending ≡ true → kind_of ending ≡ None
+kind_has_no_slash ending slash =
+    grind (equal_if_same ending JPEG, equal_if_same ending JPG, equal_if_same ending PNG, equal_if_same ending WEBP)
+
+-- A name with a `/` anywhere is never a screenshot, so no name leads out of the folder.
+pub slash_is_no_file : (name : List ℕ) → has_slash name ≡ true → file_name name ≡ None
+slash_is_no_file name slash =
+    grind (slash_in_a_part 64 name, hex_has_no_slash (take 64 name), kind_has_no_slash (drop 64 name))
+
+-- ---- Reads
+
+-- An absolute path is never read, whatever it names.
+pub absolute_is_refused : (rest : List ℕ) → record_path (47 ∷ rest) ≡ false
+absolute_is_refused rest = grind
+
+parent_stops : (segment : reads-Segment) (before rest : List ℕ)
+    → stays_inside segment (before ++ 47 ∷ 46 ∷ 46 ∷ 47 ∷ rest) ≡ false
+parent_stops segment [] rest = grind
+parent_stops segment (byte ∷ before) rest = grind (parent_stops (next segment byte) before rest)
+
+-- Neither is a path with `../` at its start or `/../` anywhere.
+pub first_parent_is_refused : (rest : List ℕ) → record_path (46 ∷ 46 ∷ 47 ∷ rest) ≡ false
+first_parent_is_refused rest = grind
+
+pub parent_is_refused : (before rest : List ℕ) → record_path (before ++ 47 ∷ 46 ∷ 46 ∷ 47 ∷ rest) ≡ false
+parent_is_refused before rest = grind (parent_stops Empty before rest)
+
+-- The bytes read after a list of files: a file that does not fit is not read.
+abbrev pub kept : (used : ℕ) → Option ℕ → ℕ
+kept used None = used
+kept _ (Some used) = used
+
+abbrev pub spent : (used : ℕ) → (sizes : List ℕ) → ℕ
+spent used [] = used
+spent used (size ∷ rest) = spent (kept used (budget (record { used = used; size = size }))) rest
+
+-- Whatever files a run has, no more than 32 MiB of them are read.
+pub never_over_32_mib : (used : ℕ) (sizes : List ℕ) → leb used 33554432 ≡ true → leb (spent used sizes) 33554432 ≡ true
+never_over_32_mib used [] fits = fits
+never_over_32_mib used (size ∷ rest) fits =
+    never_over_32_mib (kept used (budget (record { used = used; size = size }))) rest (grind only fits)
+
+-- ---- Frames
+
+-- A B A stays three frames.
+pub repeats_apart_stay : (a b c : frames-Event) → same a.file b.file ≡ false → same b.file c.file ≡ false
+    → merge None (a ∷ b ∷ c ∷ []) ≡ start a ∷ start b ∷ start c ∷ []
+repeats_apart_stay a b c left right = grind
+
+-- No frame has the image of the one before it. `file` is the image before the list.
+abbrev pub differ_from : (file : List ℕ) → List codec-Frame → Bool
+differ_from _ [] = true
+differ_from file (it ∷ rest) = not (same file it.file) && differ_from it.file rest
+
+abbrev pub neighbours_differ : List codec-Frame → Bool
+neighbours_differ [] = true
+neighbours_differ (it ∷ rest) = differ_from it.file rest
+
+merged_differ_from : (file : List ℕ) (last : codec-Frame) (events : List frames-Event) → same file last.file ≡ false
+    → differ_from file (merge (Some last) events) ≡ true
+merged_differ_from file last [] other = grind
+merged_differ_from file last (it ∷ rest) other =
+    grind (merged_differ_from file (join last it) rest, merged_differ_from last.file (start it) rest)
+
+merged_differ : (last : codec-Frame) (events : List frames-Event) → neighbours_differ (merge (Some last) events) ≡ true
+merged_differ last [] = grind
+merged_differ last (it ∷ rest) = grind (merged_differ (join last it) rest, merged_differ_from last.file (start it) rest)
+
+-- Consecutive repeats always merge.
+pub repeats_together_merge : (events : List frames-Event) → neighbours_differ (merge None events) ≡ true
+repeats_together_merge [] = refl
+repeats_together_merge (it ∷ rest) = merged_differ (start it) rest
+
+-- ---- Images of a review
+
+length_of_drop : (count : ℕ) (list : List ℕ) → length (drop count list) ≡ length list - count
+length_of_drop zero list = grind
+length_of_drop (suc count) [] = grind
+length_of_drop (suc count) (it ∷ rest) = grind (length_of_drop count rest)
+
+last_four_fit : (places : List ℕ) → length (last_four places) ≤ 4
+last_four_fit places = grind (length_of_drop (length places - 4) places)
+
+-- A review never gets more than four images.
+pub at_most_four : (gallery : codec-Gallery) → length (pick_images gallery) ≤ 4
+at_most_four gallery =
+    last_four_fit (choices 0 (take (end_of (failure 0 gallery.steps) gallery.frames) gallery.frames))
+
+-- Every place is in the list, and each comes after the one before it, so none is there twice.
+abbrev pub are_rising : (from end : ℕ) → List ℕ → Bool
+are_rising _ _ [] = true
+are_rising from end (it ∷ rest) = leb from it && ltb it end && are_rising (suc it) end rest
+
+rising_from_earlier : (from later end : ℕ) (places : List ℕ) → leb from later ≡ true → are_rising later end places ≡ true
+    → are_rising from end places ≡ true
+rising_from_earlier from later end [] _ _ = refl
+rising_from_earlier from later end (it ∷ rest) early rising = grind
+
+choices_rise : (at end : ℕ) (frames : List codec-View) → at + length frames ≤ end → are_rising at end (choices at frames) ≡ true
+choices_rise at end [] _ = refl
+choices_rise at end (it ∷ rest) fits =
+    grind (choices_rise (suc at) end rest, rising_from_earlier at (suc at) end (choices (suc at) rest))
+
+pub choices_are_distinct : (frames : List codec-View) → are_rising 0 (length frames) (choices 0 frames) ≡ true
+choices_are_distinct frames = choices_rise 0 (length frames) frames grind

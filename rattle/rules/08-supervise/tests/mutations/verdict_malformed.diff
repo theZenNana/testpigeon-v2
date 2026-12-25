@@ -1,0 +1,13 @@
+# expect: verdict-check_verdict.*has goals
+# Only a full verdict passes. The mutation accepts a malformed one.
+--- a/rules/08-supervise/supervise_reply/src/verdict.rt
++++ b/rules/08-supervise/supervise_reply/src/verdict.rt
+@@ -18,7 +18,7 @@
+     }
+     match &it.text {
+         VerdictText::NotJson => VerdictAnswer::NotJson,
+-        VerdictText::Malformed => VerdictAnswer::Invalid,
++        VerdictText::Malformed => VerdictAnswer::Accepted,
+         VerdictText::Said(said) => match said_ok(said) {
+             Some(true) => VerdictAnswer::Accepted,
+             Some(false) => VerdictAnswer::Refused,

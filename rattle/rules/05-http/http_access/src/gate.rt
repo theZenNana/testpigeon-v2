@@ -1,0 +1,75 @@
+//! Who makes a link, who takes a session, and who gets to the console.
+
+use crate::token::is_token;
+use crate::{CONNECT_REVOKE, LOCAL_ORIGIN};
+use http_model::lan::is_connect;
+use http_model::origin::is_sent;
+use http_model::text::{is_get, is_post};
+use http_wire::{ConnectRequest, Flaw, LocalAnswer, PublicAnswer, PublicRequest, RedeemAnswer, RedeemRequest};
+use tp2_model::names::same;
+
+/// A credential that was found opens until the moment it expires, and not at that moment.
+pub fn is_live(expires: Option<i64>, now: i64) -> bool
+    ensures { result ≡ specs.is_live expires now }
+{
+    match expires {
+        Some(expires) => expires > now,
+        None => false,
+    }
+}
+
+/// Applies on this computer, where links are made. A POST makes a link, or with `?revoke=all` takes back every link and
+/// session, so it has to come from the page itself.
+pub fn local_access(it: &ConnectRequest) -> LocalAnswer
+    ensures { result ≡ specs.local_access it.now }
+{
+    if !is_connect(&it.url) {
+        return LocalAnswer::Refused(Flaw::UnknownPath);
+    }
+    if is_get(&it.method) {
+        return LocalAnswer::Page;
+    }
+    if !is_post(&it.method) {
+        return LocalAnswer::Refused(Flaw::BadMethod);
+    }
+    if !is_sent(&it.origin, &LOCAL_ORIGIN) {
+        return LocalAnswer::Refused(Flaw::Foreign);
+    }
+    if same(&it.url, &CONNECT_REVOKE) { LocalAnswer::Revoke } else { LocalAnswer::Issue }
+}
+
+/// Applies to every request for the public host of the console. `/connect` opens without a session, since it gives one.
+/// Anything else needs a session that has not expired.
+pub fn authorize(it: &PublicRequest) -> PublicAnswer
+    ensures { result ≡ specs.authorize it.now }
+{
+    if is_connect(&it.url) {
+        return if is_get(&it.method) {
+            PublicAnswer::Page
+        } else if is_post(&it.method) {
+            PublicAnswer::Connect
+        } else {
+            PublicAnswer::Refused(Flaw::BadMethod)
+        };
+    }
+    if is_live(it.session, it.now) { PublicAnswer::Console } else { PublicAnswer::Refused(Flaw::NoSession) }
+}
+
+/// Applies to a code sent from the public page, after its Origin passed. No code means that the body went over its limit or was
+/// cut. A browser that is signed in keeps its session and spends nothing. Any other needs a well-formed code that has not
+/// expired. The code stays good for other browsers.
+pub fn redeem(it: &RedeemRequest) -> RedeemAnswer
+    ensures { result ≡ specs.redeem it.now }
+{
+    let Some(code) = &it.code else {
+        return RedeemAnswer::Refused(Flaw::TooLarge);
+    };
+    if is_live(it.session, it.now) {
+        return RedeemAnswer::Already;
+    }
+    if is_token(code) && is_live(it.live_until, it.now) {
+        RedeemAnswer::Issue
+    } else {
+        RedeemAnswer::Refused(Flaw::SpentCode)
+    }
+}

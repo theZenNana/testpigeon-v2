@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.timeline_media.specs.Lemmas.Laws use
+    absolute_is_refused, at_most_four, choices_are_distinct, first_parent_is_refused, never_over_32_mib, parent_is_refused,
+    repeats_apart_stay, repeats_together_merge, slash_is_no_file
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)

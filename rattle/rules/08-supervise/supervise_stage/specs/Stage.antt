@@ -1,0 +1,54 @@
+-- When a run that says it passed has really passed.
+
+from Rattle.supervise_stage.specs.Reason use child_reason
+from Rattle.supervise_stage.specs.Runs use model_in, one_more
+from Rattle.supervise_stage.specs.Words use PASSED
+from Rattle.supervise_wire.types use
+    codec-ActualModel, codec-ChildReason, codec-PlaywrightGap, codec-PlaywrightRun, codec-StageAnswer, codec-StageRun,
+    codec-Unproven
+from Rattle.tp2_model.specs use same
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, length, not, ℕ, ◌&&◌, ◌∷◌
+
+abbrev pub is_clean : (code : Option ℕ) → Bool
+is_clean None = false
+is_clean (Some code) = eqb code 0
+
+abbrev pub reason_for : codec-StageRun → Option codec-ChildReason
+reason_for it = cond it.is_missing (Some (child_reason it.stderr)) None
+
+abbrev pub unproven : codec-StageRun → (other_model : Option (List ℕ)) → codec-StageAnswer
+unproven it other_model =
+    cond it.has_passed
+      (codec-StageAnswer.Unproven (record { other_model = other_model; child = reason_for it; }))
+      codec-StageAnswer.Quiet
+
+abbrev pub proven : codec-StageRun → codec-StageAnswer
+proven it = cond (it.has_passed && not (is_clean it.code)) codec-StageAnswer.BadExit codec-StageAnswer.Proved
+
+abbrev pub on_model : codec-StageRun → codec-ActualModel → codec-StageAnswer
+on_model it codec-ActualModel.Unknown = proven it
+on_model it (codec-ActualModel.Used _) = proven it
+on_model it (codec-ActualModel.Other other) = unproven it (Some other)
+
+abbrev pub with_proof : (proof : Option (List ℕ)) → codec-StageRun → codec-StageAnswer
+with_proof None it = unproven it None
+with_proof (Some model) it = on_model it (model_in it.evidence (Some model))
+
+abbrev pub check_stage : codec-StageRun → codec-StageAnswer
+check_stage it = with_proof it.proof it
+
+abbrev pub unpassed_from : (at : ℕ) → (statuses : List (List ℕ)) → Option ℕ
+unpassed_from _ [] = None
+unpassed_from at (status ∷ rest) = cond (same status PASSED) (unpassed_from (one_more at) rest) (Some at)
+
+abbrev pub first_unpassed : (statuses : List (List ℕ)) → Option ℕ
+first_unpassed statuses = unpassed_from 0 statuses
+
+abbrev pub step_gap : Option ℕ → Option codec-PlaywrightGap
+step_gap None = None
+step_gap (Some at) = Some (codec-PlaywrightGap.Step at)
+
+abbrev pub playwright_gap : codec-PlaywrightRun → Option codec-PlaywrightGap
+playwright_gap it =
+    cond (not (is_clean it.code)) (Some codec-PlaywrightGap.Exit)
+      (cond (eqb (length it.statuses) 0) (Some codec-PlaywrightGap.NoSteps) (step_gap (first_unpassed it.statuses)))

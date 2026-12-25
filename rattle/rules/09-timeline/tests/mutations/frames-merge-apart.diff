@@ -1,0 +1,22 @@
+# expect: frames-merge.*has goals
+# Only consecutive repeats merge. The mutation also drops a later repeat of the first image, so A B A gives two frames.
+--- a/rules/09-timeline/timeline_media/src/frames.rt
++++ b/rules/09-timeline/timeline_media/src/frames.rt
+@@ -151,7 +151,7 @@
+ fn merge(events: Vec<Event>) -> Vec<Frame>
+     ensures { result ≡ specs.merge None events }
+ {
+-    let mut frames = Vec::new();
++    let mut frames: Vec<Frame> = Vec::new();
+     let mut last = None;
+     for it in events {
+         last = match last {
+@@ -159,6 +159,8 @@
+             Some(frame) => {
+                 if same(&frame.file, &it.file) {
+                     Some(join(frame, &it))
++                } else if frames.len() > 0 && same(&frames[0].file, &it.file) {
++                    Some(frame)
+                 } else {
+                     frames.push(frame);
+                     Some(start(it))

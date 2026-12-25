@@ -1,0 +1,217 @@
+-- The texts the rules name, written byte by byte and not read from the code: a text changed only in `src/` fails its proof.
+
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌
+
+-- `claude`
+abbrev pub CLAUDE : List ℕ
+CLAUDE = [ 99, 108, 97, 117, 100, 101 ]
+
+-- `litellm`
+abbrev pub LITELLM : List ℕ
+LITELLM = [ 108, 105, 116, 101, 108, 108, 109 ]
+
+-- `passed`
+abbrev pub PASSED : List ℕ
+PASSED = [ 112, 97, 115, 115, 101, 100 ]
+
+-- `MSQA_STAGE_REFUSED `
+abbrev pub MARK : List ℕ
+MARK = [ 77, 83, 81, 65, 95, 83, 84, 65, 71, 69, 95, 82, 69, 70, 85, 83, 69, 68, 32 ]
+
+-- `Gemini decision`
+abbrev pub GEMINI_DECISION : List ℕ
+GEMINI_DECISION = [ 71, 101, 109, 105, 110, 105, 32, 100, 101, 99, 105, 115, 105, 111, 110 ]
+
+-- `Gemini key`
+abbrev pub GEMINI_KEY : List ℕ
+GEMINI_KEY = [ 71, 101, 109, 105, 110, 105, 32, 107, 101, 121 ]
+
+-- `openrouter-voice`
+abbrev pub VOICE : List ℕ
+VOICE = [ 111, 112, 101, 110, 114, 111, 117, 116, 101, 114, 45, 118, 111, 105, 99, 101 ]
+
+-- `triage: invalid capture`
+abbrev pub INVALID_CAPTURE : List ℕ
+INVALID_CAPTURE = [ 116, 114, 105, 97, 103, 101, 58, 32, 105, 110, 118, 97, 108, 105, 100, 32, 99, 97, 112, 116, 117, 114, 101 ]
+
+-- `refused the run`
+abbrev pub REFUSED_RUN : List ℕ
+REFUSED_RUN = [ 114, 101, 102, 117, 115, 101, 100, 32, 116, 104, 101, 32, 114, 117, 110 ]
+
+-- `runner invalid_value`
+abbrev pub RUNNER_INVALID : List ℕ
+RUNNER_INVALID = [ 114, 117, 110, 110, 101, 114, 32, 105, 110, 118, 97, 108, 105, 100, 95, 118, 97, 108, 117, 101 ]
+
+-- `model invalid_value`
+abbrev pub MODEL_INVALID : List ℕ
+MODEL_INVALID = [ 109, 111, 100, 101, 108, 32, 105, 110, 118, 97, 108, 105, 100, 95, 118, 97, 108, 117, 101 ]
+
+-- `is neither`
+abbrev pub IS_NEITHER : List ℕ
+IS_NEITHER = [ 105, 115, 32, 110, 101, 105, 116, 104, 101, 114 ]
+
+-- `is not a LiteLLM route`
+abbrev pub NO_ROUTE : List ℕ
+NO_ROUTE = [ 105, 115, 32, 110, 111, 116, 32, 97, 32, 76, 105, 116, 101, 76, 76, 77, 32, 114, 111, 117, 116, 101 ]
+
+-- `another model`
+abbrev pub ANOTHER_MODEL : List ℕ
+ANOTHER_MODEL = [ 97, 110, 111, 116, 104, 101, 114, 32, 109, 111, 100, 101, 108 ]
+
+-- `not all on`
+abbrev pub NOT_ALL_ON : List ℕ
+NOT_ALL_ON = [ 110, 111, 116, 32, 97, 108, 108, 32, 111, 110 ]
+
+-- `haiku.jsonl`
+abbrev pub RUN_LOG : List ℕ
+RUN_LOG = [ 104, 97, 105, 107, 117, 46, 106, 115, 111, 110, 108 ]
+
+-- `gave no answer within`
+abbrev pub GAVE_NO_ANSWER : List ℕ
+GAVE_NO_ANSWER = [ 103, 97, 118, 101, 32, 110, 111, 32, 97, 110, 115, 119, 101, 114, 32, 119, 105, 116, 104, 105, 110 ]
+
+-- `agent-run`
+abbrev pub AGENT_RUN : List ℕ
+AGENT_RUN = [ 97, 103, 101, 110, 116, 45, 114, 117, 110 ]
+
+-- `without a reply`
+abbrev pub WITHOUT_REPLY : List ℕ
+WITHOUT_REPLY = [ 119, 105, 116, 104, 111, 117, 116, 32, 97, 32, 114, 101, 112, 108, 121 ]
+
+-- `is invalid`
+abbrev pub IS_INVALID : List ℕ
+IS_INVALID = [ 105, 115, 32, 105, 110, 118, 97, 108, 105, 100 ]
+
+-- `is not JSON`
+abbrev pub IS_NOT_JSON : List ℕ
+IS_NOT_JSON = [ 105, 115, 32, 110, 111, 116, 32, 74, 83, 79, 78 ]
+
+-- `neither content nor tool_calls`
+abbrev pub NEITHER_CONTENT : List ℕ
+NEITHER_CONTENT =
+    [ 110, 101, 105, 116, 104, 101, 114, 32, 99, 111, 110, 116, 101, 110, 116, 32, 110, 111, 114, 32, 116, 111, 111, 108,
+      95, 99, 97, 108, 108, 115 ]
+
+-- `not a tool of the request`
+abbrev pub NO_TOOL : List ℕ
+NO_TOOL =
+    [ 110, 111, 116, 32, 97, 32, 116, 111, 111, 108, 32, 111, 102, 32, 116, 104, 101, 32, 114, 101, 113, 117, 101, 115,
+      116 ]
+
+-- `not content only`
+abbrev pub NOT_CONTENT : List ℕ
+NOT_CONTENT = [ 110, 111, 116, 32, 99, 111, 110, 116, 101, 110, 116, 32, 111, 110, 108, 121 ]
+
+-- `LiteLLM`
+abbrev pub LITELLM_NAME : List ℕ
+LITELLM_NAME = [ 76, 105, 116, 101, 76, 76, 77 ]
+
+-- `MIDSCENE_MODEL_API_KEY`
+abbrev pub API_KEY : List ℕ
+API_KEY = [ 77, 73, 68, 83, 67, 69, 78, 69, 95, 77, 79, 68, 69, 76, 95, 65, 80, 73, 95, 75, 69, 89 ]
+
+-- `observed steps for`
+abbrev pub STEPS_FOR : List ℕ
+STEPS_FOR = [ 111, 98, 115, 101, 114, 118, 101, 100, 32, 115, 116, 101, 112, 115, 32, 102, 111, 114 ]
+
+-- `is not the planned`
+abbrev pub NOT_PLANNED : List ℕ
+NOT_PLANNED = [ 105, 115, 32, 110, 111, 116, 32, 116, 104, 101, 32, 112, 108, 97, 110, 110, 101, 100 ]
+
+-- `did not pass`
+abbrev pub NOT_PASSED : List ℕ
+NOT_PASSED = [ 100, 105, 100, 32, 110, 111, 116, 32, 112, 97, 115, 115 ]
+
+-- `has no duration`
+abbrev pub NO_DURATION : List ℕ
+NO_DURATION = [ 104, 97, 115, 32, 110, 111, 32, 100, 117, 114, 97, 116, 105, 111, 110 ]
+
+-- `no plain phase`
+abbrev pub NO_PHASE : List ℕ
+NO_PHASE = [ 110, 111, 32, 112, 108, 97, 105, 110, 32, 112, 104, 97, 115, 101 ]
+
+-- `no deterministic plan`
+abbrev pub NO_PLAN : List ℕ
+NO_PLAN = [ 110, 111, 32, 100, 101, 116, 101, 114, 109, 105, 110, 105, 115, 116, 105, 99, 32, 112, 108, 97, 110 ]
+
+-- `summar`
+abbrev pub SUMMAR : List ℕ
+SUMMAR = [ 115, 117, 109, 109, 97, 114 ]
+
+-- `changed since it was queued`
+abbrev pub CHANGED : List ℕ
+CHANGED =
+    [ 99, 104, 97, 110, 103, 101, 100, 32, 115, 105, 110, 99, 101, 32, 105, 116, 32, 119, 97, 115, 32, 113, 117, 101,
+      117, 101, 100 ]
+
+-- `not a regular file`
+abbrev pub NOT_REGULAR : List ℕ
+NOT_REGULAR = [ 110, 111, 116, 32, 97, 32, 114, 101, 103, 117, 108, 97, 114, 32, 102, 105, 108, 101 ]
+
+-- `bad case path`
+abbrev pub BAD_PATH : List ℕ
+BAD_PATH = [ 98, 97, 100, 32, 99, 97, 115, 101, 32, 112, 97, 116, 104 ]
+
+-- `without a hash`
+abbrev pub WITHOUT_HASH : List ℕ
+WITHOUT_HASH = [ 119, 105, 116, 104, 111, 117, 116, 32, 97, 32, 104, 97, 115, 104 ]
+
+-- `.env exists`
+abbrev pub ENV_EXISTS : List ℕ
+ENV_EXISTS = [ 46, 101, 110, 118, 32, 101, 120, 105, 115, 116, 115 ]
+
+-- `gemini-error`
+abbrev pub CODE_GEMINI : List ℕ
+CODE_GEMINI = [ 103, 101, 109, 105, 110, 105, 45, 101, 114, 114, 111, 114 ]
+
+-- `capture-error`
+abbrev pub CODE_CAPTURE : List ℕ
+CODE_CAPTURE = [ 99, 97, 112, 116, 117, 114, 101, 45, 101, 114, 114, 111, 114 ]
+
+-- `model-refused`
+abbrev pub CODE_REFUSED : List ℕ
+CODE_REFUSED = [ 109, 111, 100, 101, 108, 45, 114, 101, 102, 117, 115, 101, 100 ]
+
+-- `wrong-model`
+abbrev pub CODE_MODEL : List ℕ
+CODE_MODEL = [ 119, 114, 111, 110, 103, 45, 109, 111, 100, 101, 108 ]
+
+-- `missing-proof`
+abbrev pub CODE_PROOF : List ℕ
+CODE_PROOF = [ 109, 105, 115, 115, 105, 110, 103, 45, 112, 114, 111, 111, 102 ]
+
+-- `no-answer`
+abbrev pub CODE_ANSWER : List ℕ
+CODE_ANSWER = [ 110, 111, 45, 97, 110, 115, 119, 101, 114 ]
+
+-- `agent-run-failed`
+abbrev pub CODE_AGENT : List ℕ
+CODE_AGENT = [ 97, 103, 101, 110, 116, 45, 114, 117, 110, 45, 102, 97, 105, 108, 101, 100 ]
+
+-- `invalid-reply`
+abbrev pub CODE_REPLY : List ℕ
+CODE_REPLY = [ 105, 110, 118, 97, 108, 105, 100, 45, 114, 101, 112, 108, 121 ]
+
+-- `litellm-failed`
+abbrev pub CODE_LITELLM : List ℕ
+CODE_LITELLM = [ 108, 105, 116, 101, 108, 108, 109, 45, 102, 97, 105, 108, 101, 100 ]
+
+-- `step-mismatch`
+abbrev pub CODE_STEP : List ℕ
+CODE_STEP = [ 115, 116, 101, 112, 45, 109, 105, 115, 109, 97, 116, 99, 104 ]
+
+-- `no-plan`
+abbrev pub CODE_PLAN : List ℕ
+CODE_PLAN = [ 110, 111, 45, 112, 108, 97, 110 ]
+
+-- `no-summary`
+abbrev pub CODE_SUMMARY : List ℕ
+CODE_SUMMARY = [ 110, 111, 45, 115, 117, 109, 109, 97, 114, 121 ]
+
+-- `case-changed`
+abbrev pub CODE_CASE : List ℕ
+CODE_CASE = [ 99, 97, 115, 101, 45, 99, 104, 97, 110, 103, 101, 100 ]
+
+-- `error`
+abbrev pub CODE_ERROR : List ℕ
+CODE_ERROR = [ 101, 114, 114, 111, 114 ]

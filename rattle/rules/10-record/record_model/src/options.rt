@@ -1,0 +1,160 @@
+//! The optional end of the recording command, its flags in any order. Answers name places among the arguments, so no
+//! argument is ever quoted.
+
+use crate::{ACCOUNT, ADMIN, GROUP, NO_PAIR, READER, ROLE, ZONE};
+use record_wire::{Arg, CliAnswer, CliArgs, Login, Options, PlacementAt, ZoneGroups};
+use tp2_model::names::same;
+
+/// Where the value of each flag stands, and whether pairing is off.
+#[derive(Clone, Copy)]
+pub struct Found {
+    pub zone: Option<usize>,
+    pub group: Option<usize>,
+    pub role: Option<usize>,
+    pub account: Option<usize>,
+    pub is_unpaired: bool,
+}
+
+/// Notes the value of a flag. A flag given twice, or an unknown one, is refused.
+fn put(found: Found, flag: &[u8], at: usize) -> Option<Found>
+    ensures { result ≡ specs.put found flag.now at }
+{
+    let mut found = found;
+    if same(flag, &ZONE) && found.zone.is_none() {
+        found.zone = Some(at);
+    } else if same(flag, &GROUP) && found.group.is_none() {
+        found.group = Some(at);
+    } else if same(flag, &ROLE) && found.role.is_none() {
+        found.role = Some(at);
+    } else if same(flag, &ACCOUNT) && found.account.is_none() {
+        found.account = Some(at);
+    } else {
+        return None;
+    }
+    Some(found)
+}
+
+/// Every flag has a value after it, except the one that turns pairing off.
+fn read_flags(args: &[Arg]) -> Option<Found>
+    ensures { result ≡ specs.read_flags args.now }
+{
+    let mut found = Found { zone: None, group: None, role: None, account: None, is_unpaired: false };
+    let mut at = 0;
+    let mut rest = args;
+    while let [flag, others @ ..] = rest {
+        if same(&flag.text, &NO_PAIR) {
+            if found.is_unpaired {
+                return None;
+            }
+            found.is_unpaired = true;
+            at += 1;
+            rest = others;
+        } else {
+            let [_, next @ ..] = others else {
+                return None;
+            };
+            found = put(found, &flag.text, at + 1)?;
+            at += 2;
+            rest = next;
+        }
+    }
+    Some(found)
+}
+
+/// More than one way to sign in.
+fn is_double(found: Found) -> bool
+    ensures { result ≡ specs.is_double found }
+{
+    (found.role.is_some() && found.account.is_some())
+        || (found.is_unpaired && (found.role.is_some() || found.account.is_some()))
+}
+
+fn arg_at(at: usize, args: &[Arg]) -> Option<&Arg>
+    ensures { specs.seen_arg result ≡ specs.arg_at at args.now }
+{
+    let (_, rest) = args.split_at_checked(at)?;
+    match rest {
+        [it, ..] => Some(it),
+        [] => None,
+    }
+}
+
+fn is_listed(group: &[u8], groups: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.is_listed group.now groups.now }
+{
+    for it in groups {
+        if same(it, group) {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_pair(zone: &[u8], group: &[u8], zones: &[ZoneGroups]) -> bool
+    ensures { result ≡ specs.is_pair zone.now group.now zones.now }
+{
+    for it in zones {
+        if same(&it.zone, zone) && is_listed(group, &it.groups) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Both a zone and a group of it, or neither. The outer `None` is the refusal.
+fn placement(found: Found, it: &CliArgs) -> Option<Option<PlacementAt>>
+    ensures { result ≡ specs.placement found it.now }
+{
+    match (found.zone, found.group) {
+        (None, None) => Some(None),
+        (Some(zone), Some(group)) => {
+            let named = arg_at(zone, &it.args)?;
+            let grouped = arg_at(group, &it.args)?;
+            if !is_pair(&named.text, &grouped.text, &it.zones) {
+                return None;
+            }
+            Some(Some(PlacementAt { zone: zone as u64, group: group as u64 }))
+        }
+        _ => None,
+    }
+}
+
+/// The outer `None` is the refusal. The inner one leaves the usual sign-in.
+fn login(found: Found, args: &[Arg]) -> Option<Option<Login>>
+    ensures { result ≡ specs.login found args.now }
+{
+    if found.is_unpaired {
+        return Some(Some(Login::Unpaired));
+    }
+    if let Some(at) = found.role {
+        let role = arg_at(at, args)?;
+        if same(&role.text, &READER) {
+            return Some(Some(Login::Reader));
+        }
+        return if same(&role.text, &ADMIN) { Some(Some(Login::Admin)) } else { None };
+    }
+    if let Some(at) = found.account {
+        let account = arg_at(at, args)?;
+        return if account.is_email { Some(Some(Login::Account(at as u64))) } else { None };
+    }
+    Some(None)
+}
+
+/// The placement is judged before the sign-in, so a command with both wrong names the placement.
+pub fn read_options(it: &CliArgs) -> CliAnswer
+    ensures { result ≡ specs.read_options it.now }
+{
+    let Some(found) = read_flags(&it.args) else {
+        return CliAnswer::BadOptions;
+    };
+    if is_double(found) {
+        return CliAnswer::BadOptions;
+    }
+    let Some(placement) = placement(found, it) else {
+        return CliAnswer::BadPlacement;
+    };
+    match login(found, &it.args) {
+        Some(login) => CliAnswer::Accepted(Options { placement, login }),
+        None => CliAnswer::BadOptions,
+    }
+}

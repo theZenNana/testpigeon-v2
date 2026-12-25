@@ -1,0 +1,480 @@
+{
+  "crate": "supervise_wire",
+  "wire": "//rules/00-wire:tp2_wire",
+  "types": [
+    { "name": "Route", "enum": [
+      { "name": "Unrouted", "tag": 0 },
+      { "name": "Claude", "tag": 1 },
+      { "name": "Codex", "tag": 2 }
+    ] },
+    { "name": "Asked", "struct": [
+      { "name": "id", "type": "bytes", "max_bytes": 1024 },
+      { "name": "route", "type": "Route" }
+    ] },
+    { "name": "Family", "enum": [
+      { "name": "Gpt", "tag": 0 },
+      { "name": "Glm", "tag": 1 }
+    ] },
+    { "name": "Endpoint", "enum": [
+      { "name": "Gateway", "tag": 0 },
+      { "name": "Nowhere", "tag": 1 }
+    ] },
+    { "name": "Key", "enum": [
+      { "name": "Gateway", "tag": 0 },
+      { "name": "Dummy", "tag": 1 }
+    ] },
+    { "name": "ModelSpec", "struct": [
+      { "name": "family", "type": "Family" },
+      { "name": "endpoint", "type": "Endpoint" },
+      { "name": "key", "type": "Key" }
+    ] },
+    { "name": "HostVar", "struct": [
+      { "name": "name", "type": "bytes", "max_bytes": 1024 },
+      { "name": "is_empty", "type": "bool" }
+    ] },
+    { "name": "ChildAsk", "struct": [
+      { "name": "model", "type": "Option<Asked>" },
+      { "name": "has_tmp", "type": "bool" },
+      { "name": "target_names", "type": "Vec<bytes>", "max_items": 256, "max_bytes": 1024 },
+      { "name": "headless", "type": "Option<bytes>", "max_bytes": 1024 },
+      { "name": "slow_mo", "type": "Option<bytes>", "max_bytes": 1024 },
+      { "name": "host", "type": "Vec<HostVar>", "max_items": 4096 },
+      { "name": "verify_db", "type": "Option<bool>" }
+    ] },
+    { "name": "ChildEnv", "struct": [
+      { "name": "kept", "type": "Vec<bool>", "max_items": 4096 },
+      { "name": "is_headless", "type": "bool" },
+      { "name": "slow_mo", "type": "bytes", "max_bytes": 1024 },
+      { "name": "display", "type": "Option<bytes>", "max_bytes": 64 },
+      { "name": "fills_runtime", "type": "bool" },
+      { "name": "model", "type": "Option<ModelSpec>" },
+      { "name": "verifies_db", "type": "bool" }
+    ] },
+    { "name": "EnvAnswer", "enum": [
+      { "name": "UnknownModel", "tag": 0 },
+      { "name": "NoTmp", "tag": 1 },
+      { "name": "Foreign", "tag": 2, "type": "Vec<bool>", "max_items": 256 },
+      { "name": "Headless", "tag": 3 },
+      { "name": "SlowMo", "tag": 4 },
+      { "name": "Ready", "tag": 5, "type": "ChildEnv" }
+    ] },
+    { "name": "CaseFile", "struct": [
+      { "name": "pack_has_env", "type": "bool" },
+      { "name": "engine_has_env", "type": "bool" },
+      { "name": "path", "type": "bytes", "max_bytes": 4096 },
+      { "name": "is_in_place", "type": "bool" },
+      { "name": "queued", "type": "Option<bytes>", "max_bytes": 1024 },
+      { "name": "actual", "type": "Option<bytes>", "max_bytes": 1024 }
+    ] },
+    { "name": "CaseFlaw", "enum": [
+      { "name": "PackEnv", "tag": 0 },
+      { "name": "EngineEnv", "tag": 1 },
+      { "name": "BadPath", "tag": 2 },
+      { "name": "NotRegular", "tag": 3 },
+      { "name": "NoHash", "tag": 4 },
+      { "name": "Changed", "tag": 5 }
+    ] },
+    { "name": "Process", "struct": [
+      { "name": "pid", "type": "u32" },
+      { "name": "state", "type": "u8" },
+      { "name": "group", "type": "u32" },
+      { "name": "is_marked", "type": "bool" }
+    ] },
+    { "name": "Sweep", "struct": [
+      { "name": "group", "type": "Option<u32>" },
+      { "name": "attempt", "type": "u32" },
+      { "name": "processes", "type": "Vec<Process>", "max_items": 65536 }
+    ] },
+    { "name": "SweepStep", "enum": [
+      { "name": "Clean", "tag": 0 },
+      { "name": "Kill", "tag": 1, "type": "Vec<u32>", "max_items": 65536 },
+      { "name": "Survived", "tag": 2 }
+    ] },
+    { "name": "Limits", "struct": [
+      { "name": "run_ms", "type": "u32" },
+      { "name": "grace_ms", "type": "u32" },
+      { "name": "sweep_ms", "type": "u32" },
+      { "name": "agent_s", "type": "u32" },
+      { "name": "attach_s", "type": "u32" },
+      { "name": "answer_ms", "type": "u32" },
+      { "name": "gemini_ms", "type": "u32" }
+    ] },
+    { "name": "Why", "enum": [
+      { "name": "Aborted", "tag": 0 },
+      { "name": "TimedOut", "tag": 1 }
+    ] },
+    { "name": "Stop", "struct": [
+      { "name": "why", "type": "Why" },
+      { "name": "at_ms", "type": "u32" },
+      { "name": "is_forced", "type": "bool" }
+    ] },
+    { "name": "Watch", "struct": [
+      { "name": "elapsed_ms", "type": "u32" },
+      { "name": "limit_ms", "type": "u32" },
+      { "name": "grace_ms", "type": "u32" },
+      { "name": "is_aborted", "type": "bool" },
+      { "name": "has_exited", "type": "bool" },
+      { "name": "stop", "type": "Option<Stop>" }
+    ] },
+    { "name": "Action", "enum": [
+      { "name": "Wait", "tag": 0, "type": "u32" },
+      { "name": "Terminate", "tag": 1, "type": "Why" },
+      { "name": "Kill", "tag": 2 },
+      { "name": "WaitExit", "tag": 3 },
+      { "name": "Ended", "tag": 4 }
+    ] },
+    { "name": "CheckRun", "struct": [
+      { "name": "runner", "type": "bytes", "max_bytes": 1024 },
+      { "name": "run_id", "type": "bytes", "max_bytes": 1024 },
+      { "name": "model", "type": "bytes", "max_bytes": 1024 },
+      { "name": "route", "type": "Route" }
+    ] },
+    { "name": "Evidence", "struct": [
+      { "name": "path", "type": "bytes", "max_bytes": 4096 },
+      { "name": "summary", "type": "Option<bytes>", "max_bytes": 1024 },
+      { "name": "log", "type": "Vec<Option<CheckRun>>", "max_items": 65536 }
+    ] },
+    { "name": "ActualAsk", "struct": [
+      { "name": "evidence", "type": "Evidence" },
+      { "name": "expected", "type": "Option<bytes>", "max_bytes": 1024 }
+    ] },
+    { "name": "ActualModel", "enum": [
+      { "name": "Unknown", "tag": 0 },
+      { "name": "Used", "tag": 1, "type": "bytes", "max_bytes": 1024 },
+      { "name": "Other", "tag": 2, "type": "bytes", "max_bytes": 1024 }
+    ] },
+    { "name": "RunLog", "struct": [
+      { "name": "lines", "type": "Vec<Option<CheckRun>>", "max_items": 65536 }
+    ] },
+    { "name": "ClaudeLog", "struct": [
+      { "name": "model", "type": "bytes", "max_bytes": 1024 },
+      { "name": "calls", "type": "u32" },
+      { "name": "log", "type": "Option<RunLog>" }
+    ] },
+    { "name": "ClaudeRuns", "enum": [
+      { "name": "Missing", "tag": 0 },
+      { "name": "Unproved", "tag": 1 },
+      { "name": "OtherModel", "tag": 2 },
+      { "name": "TooFew", "tag": 3, "type": "u32" },
+      { "name": "Enough", "tag": 4 }
+    ] },
+    { "name": "Refusal", "enum": [
+      { "name": "GeminiError", "tag": 0 },
+      { "name": "CaptureError", "tag": 1 },
+      { "name": "ModelRefused", "tag": 2 },
+      { "name": "WrongModel", "tag": 3 },
+      { "name": "MissingProof", "tag": 4 },
+      { "name": "NoAnswer", "tag": 5 },
+      { "name": "AgentRunFailed", "tag": 6 },
+      { "name": "InvalidReply", "tag": 7 },
+      { "name": "LitellmFailed", "tag": 8 },
+      { "name": "StepMismatch", "tag": 9 },
+      { "name": "NoPlan", "tag": 10 },
+      { "name": "NoSummary", "tag": 11 },
+      { "name": "CaseChanged", "tag": 12 },
+      { "name": "Unexpected", "tag": 13 }
+    ] },
+    { "name": "StageRun", "struct": [
+      { "name": "has_passed", "type": "bool" },
+      { "name": "proof", "type": "Option<bytes>", "max_bytes": 1024 },
+      { "name": "is_missing", "type": "bool" },
+      { "name": "code", "type": "Option<u32>" },
+      { "name": "stderr", "type": "bytes", "max_bytes": 16384 },
+      { "name": "evidence", "type": "Evidence" }
+    ] },
+    { "name": "ChildReason", "enum": [
+      { "name": "Named", "tag": 0, "type": "Refusal" },
+      { "name": "Silent", "tag": 1 }
+    ] },
+    { "name": "Unproven", "struct": [
+      { "name": "other_model", "type": "Option<bytes>", "max_bytes": 1024 },
+      { "name": "child", "type": "Option<ChildReason>" }
+    ] },
+    { "name": "StageAnswer", "enum": [
+      { "name": "Quiet", "tag": 0 },
+      { "name": "Unproven", "tag": 1, "type": "Unproven" },
+      { "name": "Proved", "tag": 2 },
+      { "name": "BadExit", "tag": 3 }
+    ] },
+    { "name": "PlaywrightRun", "struct": [
+      { "name": "code", "type": "Option<u32>" },
+      { "name": "statuses", "type": "Vec<bytes>", "max_items": 65536, "max_bytes": 1024 }
+    ] },
+    { "name": "PlaywrightGap", "enum": [
+      { "name": "Exit", "tag": 0 },
+      { "name": "NoSteps", "tag": 1 },
+      { "name": "Step", "tag": 2, "type": "u32" }
+    ] },
+    { "name": "Tool", "struct": [
+      { "name": "is_function", "type": "bool" },
+      { "name": "name", "type": "Option<bytes>", "max_bytes": 1024 }
+    ] },
+    { "name": "ToolList", "struct": [
+      { "name": "items", "type": "Vec<Tool>", "max_items": 4096 }
+    ] },
+    { "name": "ImageKind", "enum": [
+      { "name": "Png", "tag": 0 },
+      { "name": "Jpg", "tag": 1 },
+      { "name": "Webp", "tag": 2 },
+      { "name": "Gif", "tag": 3 }
+    ] },
+    { "name": "Image", "struct": [
+      { "name": "start", "type": "bytes", "max_bytes": 64 },
+      { "name": "is_base64", "type": "bool" },
+      { "name": "size", "type": "u32" }
+    ] },
+    { "name": "RequestFacts", "struct": [
+      { "name": "messages", "type": "Option<u32>" },
+      { "name": "tools", "type": "Option<ToolList>" },
+      { "name": "images", "type": "Vec<Image>", "max_items": 4096 },
+      { "name": "format", "type": "Option<bytes>", "max_bytes": 1024 }
+    ] },
+    { "name": "Ready", "struct": [
+      { "name": "kinds", "type": "Vec<ImageKind>", "max_items": 4096 },
+      { "name": "wants_json", "type": "bool" }
+    ] },
+    { "name": "Prepared", "enum": [
+      { "name": "NoMessages", "tag": 0 },
+      { "name": "BadTools", "tag": 1 },
+      { "name": "BadImage", "tag": 2, "type": "u32" },
+      { "name": "BadSize", "tag": 3, "type": "u32" },
+      { "name": "Ready", "tag": 4, "type": "Ready" }
+    ] },
+    { "name": "ReplyText", "struct": [
+      { "name": "head", "type": "bytes", "max_bytes": 8 },
+      { "name": "tail", "type": "bytes", "max_bytes": 4 },
+      { "name": "size", "type": "u32" },
+      { "name": "is_masked", "type": "bool" },
+      { "name": "was_masked", "type": "bool" }
+    ] },
+    { "name": "ReplyBody", "enum": [
+      { "name": "Masked", "tag": 0 },
+      { "name": "Whole", "tag": 1 },
+      { "name": "Fenced", "tag": 2 },
+      { "name": "FencedJson", "tag": 3 }
+    ] },
+    { "name": "Content", "struct": [
+      { "name": "is_empty", "type": "bool" },
+      { "name": "is_json", "type": "bool" }
+    ] },
+    { "name": "Args", "enum": [
+      { "name": "NotJson", "tag": 0 },
+      { "name": "NotObject", "tag": 1 },
+      { "name": "Object", "tag": 2 }
+    ] },
+    { "name": "Call", "struct": [
+      { "name": "name", "type": "bytes", "max_bytes": 1024 },
+      { "name": "args", "type": "Args" }
+    ] },
+    { "name": "Message", "struct": [
+      { "name": "content", "type": "Option<Content>" },
+      { "name": "calls", "type": "Vec<Call>", "max_items": 4096 }
+    ] },
+    { "name": "AgentReply", "struct": [
+      { "name": "message", "type": "Option<Message>" },
+      { "name": "tools", "type": "Vec<bytes>", "max_items": 4096, "max_bytes": 1024 },
+      { "name": "wants_json", "type": "bool" }
+    ] },
+    { "name": "ReplyAnswer", "enum": [
+      { "name": "Malformed", "tag": 0 },
+      { "name": "Empty", "tag": 1 },
+      { "name": "ContentNotJson", "tag": 2 },
+      { "name": "UnknownTool", "tag": 3, "type": "u32" },
+      { "name": "ArgumentsNotJson", "tag": 4, "type": "u32" },
+      { "name": "ArgumentsNotObject", "tag": 5, "type": "u32" },
+      { "name": "Content", "tag": 6 },
+      { "name": "Calls", "tag": 7 }
+    ] },
+    { "name": "AgentRun", "struct": [
+      { "name": "run_id", "type": "bytes", "max_bytes": 1024 },
+      { "name": "runner", "type": "bytes", "max_bytes": 1024 },
+      { "name": "model", "type": "bytes", "max_bytes": 1024 },
+      { "name": "state", "type": "bytes", "max_bytes": 1024 },
+      { "name": "has_text", "type": "bool" }
+    ] },
+    { "name": "AgentAnswer", "enum": [
+      { "name": "NotJson", "tag": 0 },
+      { "name": "Malformed", "tag": 1 },
+      { "name": "Run", "tag": 2, "type": "AgentRun" }
+    ] },
+    { "name": "RunAsk", "struct": [
+      { "name": "runner", "type": "bytes", "max_bytes": 1024 },
+      { "name": "model", "type": "bytes", "max_bytes": 1024 },
+      { "name": "alive", "type": "AgentAnswer" },
+      { "name": "done", "type": "Option<AgentAnswer>" }
+    ] },
+    { "name": "RunFlaw", "struct": [
+      { "name": "is_malformed", "type": "bool" },
+      { "name": "bad_id", "type": "bool" },
+      { "name": "bad_runner", "type": "bool" },
+      { "name": "bad_model", "type": "bool" }
+    ] },
+    { "name": "RunStep", "enum": [
+      { "name": "AliveNotJson", "tag": 0 },
+      { "name": "AliveInvalid", "tag": 1, "type": "RunFlaw" },
+      { "name": "Attach", "tag": 2 },
+      { "name": "DoneNotJson", "tag": 3 },
+      { "name": "DoneInvalid", "tag": 4, "type": "RunFlaw" },
+      { "name": "OtherRun", "tag": 5 },
+      { "name": "NoReply", "tag": 6 },
+      { "name": "Reply", "tag": 7 }
+    ] },
+    { "name": "Asker", "enum": [
+      { "name": "Review", "tag": 0 },
+      { "name": "Screen", "tag": 1 },
+      { "name": "Execution", "tag": 2 },
+      { "name": "Completion", "tag": 3 }
+    ] },
+    { "name": "RouteAsk", "struct": [
+      { "name": "asker", "type": "Asker" },
+      { "name": "model", "type": "Option<bytes>", "max_bytes": 1024 },
+      { "name": "route", "type": "Route" },
+      { "name": "images", "type": "u32" }
+    ] },
+    { "name": "Way", "enum": [
+      { "name": "Claude", "tag": 0 },
+      { "name": "Codex", "tag": 1 },
+      { "name": "Litellm", "tag": 2 },
+      { "name": "UnknownModel", "tag": 3 },
+      { "name": "TextOnly", "tag": 4 }
+    ] },
+    { "name": "Routed", "struct": [
+      { "name": "model", "type": "bytes", "max_bytes": 1024 },
+      { "name": "way", "type": "Way" }
+    ] },
+    { "name": "Choice", "struct": [
+      { "name": "has_content", "type": "bool" },
+      { "name": "calls", "type": "u32" }
+    ] },
+    { "name": "Completion", "struct": [
+      { "name": "id", "type": "bytes", "max_bytes": 1024 },
+      { "name": "model", "type": "bytes", "max_bytes": 1024 },
+      { "name": "choices", "type": "Vec<Choice>", "max_items": 256 }
+    ] },
+    { "name": "LiteAnswer", "enum": [
+      { "name": "Failed", "tag": 0 },
+      { "name": "Status", "tag": 1, "type": "u32" },
+      { "name": "NotJson", "tag": 2 },
+      { "name": "Malformed", "tag": 3 },
+      { "name": "Completion", "tag": 4, "type": "Completion" }
+    ] },
+    { "name": "LiteAsk", "struct": [
+      { "name": "model", "type": "bytes", "max_bytes": 1024 },
+      { "name": "has_key", "type": "bool" },
+      { "name": "sent", "type": "Option<LiteAnswer>" }
+    ] },
+    { "name": "LiteStep", "enum": [
+      { "name": "NoKey", "tag": 0 },
+      { "name": "Send", "tag": 1 },
+      { "name": "Failed", "tag": 2 },
+      { "name": "BadStatus", "tag": 3 },
+      { "name": "Read", "tag": 4 },
+      { "name": "NotJson", "tag": 5 },
+      { "name": "Malformed", "tag": 6 },
+      { "name": "OtherModel", "tag": 7 },
+      { "name": "Accept", "tag": 8 }
+    ] },
+    { "name": "Said", "struct": [
+      { "name": "ok", "type": "bool" },
+      { "name": "reason_size", "type": "u32" }
+    ] },
+    { "name": "VerdictText", "enum": [
+      { "name": "NotJson", "tag": 0 },
+      { "name": "Malformed", "tag": 1 },
+      { "name": "Said", "tag": 2, "type": "Said" }
+    ] },
+    { "name": "VerdictAsk", "struct": [
+      { "name": "is_content", "type": "bool" },
+      { "name": "text", "type": "VerdictText" }
+    ] },
+    { "name": "VerdictAnswer", "enum": [
+      { "name": "NotContent", "tag": 0 },
+      { "name": "NotJson", "tag": 1 },
+      { "name": "Invalid", "tag": 2 },
+      { "name": "Refused", "tag": 3 },
+      { "name": "Accepted", "tag": 4 }
+    ] },
+    { "name": "FileFact", "struct": [
+      { "name": "is_file", "type": "bool" },
+      { "name": "size", "type": "u32" }
+    ] },
+    { "name": "Capture", "struct": [
+      { "name": "image", "type": "Option<FileFact>" },
+      { "name": "marker", "type": "Option<FileFact>" },
+      { "name": "head", "type": "Option<bytes>", "max_bytes": 2 }
+    ] },
+    { "name": "CaptureStep", "enum": [
+      { "name": "Invalid", "tag": 0 },
+      { "name": "Record", "tag": 1 },
+      { "name": "Read", "tag": 2 },
+      { "name": "Viewport", "tag": 3 }
+    ] },
+    { "name": "GeminiDecision", "struct": [
+      { "name": "id", "type": "bytes", "max_bytes": 1024 },
+      { "name": "model", "type": "bytes", "max_bytes": 1024 },
+      { "name": "provider", "type": "bytes", "max_bytes": 1024 },
+      { "name": "score", "type": "score" }
+    ] },
+    { "name": "GeminiAnswer", "enum": [
+      { "name": "Unusable", "tag": 0 },
+      { "name": "Decision", "tag": 1, "type": "GeminiDecision" }
+    ] },
+    { "name": "OpusVerdict", "struct": [
+      { "name": "trace", "type": "bytes", "max_bytes": 1024 },
+      { "name": "text", "type": "VerdictText" }
+    ] },
+    { "name": "Triage", "struct": [
+      { "name": "has_key", "type": "bool" },
+      { "name": "gemini", "type": "Option<GeminiAnswer>" },
+      { "name": "opus", "type": "Option<OpusVerdict>" }
+    ] },
+    { "name": "TriageStep", "enum": [
+      { "name": "NoKey", "tag": 0 },
+      { "name": "AskGemini", "tag": 1 },
+      { "name": "Unavailable", "tag": 2 },
+      { "name": "Accepted", "tag": 3 },
+      { "name": "AskOpus", "tag": 4 },
+      { "name": "BadVerdict", "tag": 5 },
+      { "name": "OpusAccepted", "tag": 6 },
+      { "name": "OpusRejected", "tag": 7 }
+    ] },
+    { "name": "OpusAsk", "struct": [
+      { "name": "model", "type": "Option<bytes>", "max_bytes": 1024 },
+      { "name": "is_stream", "type": "bool" },
+      { "name": "has_signal", "type": "bool" },
+      { "name": "has_calls", "type": "Option<bool>" }
+    ] },
+    { "name": "OpusStep", "enum": [
+      { "name": "OtherModel", "tag": 0 },
+      { "name": "Stream", "tag": 1 },
+      { "name": "NoSignal", "tag": 2 },
+      { "name": "Ask", "tag": 3 },
+      { "name": "Stop", "tag": 4 },
+      { "name": "ToolCalls", "tag": 5 }
+    ] }
+  ],
+  "operations": [
+    { "name": "model_spec", "domain": 8, "op": 1, "kind": "n1", "request": { "type": "Asked" }, "reply": { "type": "Option<ModelSpec>" } },
+    { "name": "child_env", "domain": 8, "op": 2, "kind": "n1", "request": { "type": "ChildAsk" }, "reply": { "type": "EnvAnswer" } },
+    { "name": "agent_env", "domain": 8, "op": 3, "kind": "n1", "request": { "type": "Vec<HostVar>", "max_items": 4096 }, "reply": { "type": "Vec<bool>", "max_items": 4096 } },
+    { "name": "check_case", "domain": 8, "op": 4, "kind": "n1", "request": { "type": "CaseFile" }, "reply": { "type": "Option<CaseFlaw>" } },
+    { "name": "sweep", "domain": 8, "op": 5, "kind": "n1", "request": { "type": "Sweep" }, "reply": { "type": "SweepStep" } },
+    { "name": "limits", "domain": 8, "op": 6, "kind": "n1", "request": { "type": "bool" }, "reply": { "type": "Limits" } },
+    { "name": "next_action", "domain": 8, "op": 7, "kind": "n1", "request": { "type": "Watch" }, "reply": { "type": "Action" } },
+    { "name": "actual_model", "domain": 8, "op": 8, "kind": "n1", "request": { "type": "ActualAsk" }, "reply": { "type": "ActualModel" } },
+    { "name": "claude_runs", "domain": 8, "op": 9, "kind": "n1", "request": { "type": "ClaudeLog" }, "reply": { "type": "ClaudeRuns" } },
+    { "name": "stage_refusal", "domain": 8, "op": 10, "kind": "n1", "request": { "type": "bytes", "max_bytes": 1048576 }, "reply": { "type": "Refusal" } },
+    { "name": "check_stage", "domain": 8, "op": 11, "kind": "n1", "request": { "type": "StageRun" }, "reply": { "type": "StageAnswer" } },
+    { "name": "playwright_gap", "domain": 8, "op": 12, "kind": "n1", "request": { "type": "PlaywrightRun" }, "reply": { "type": "Option<PlaywrightGap>" } },
+    { "name": "prepare_request", "domain": 8, "op": 13, "kind": "n1", "request": { "type": "RequestFacts" }, "reply": { "type": "Prepared" } },
+    { "name": "reply_body", "domain": 8, "op": 14, "kind": "n1", "request": { "type": "ReplyText" }, "reply": { "type": "ReplyBody" } },
+    { "name": "parse_reply", "domain": 8, "op": 15, "kind": "n1", "request": { "type": "AgentReply" }, "reply": { "type": "ReplyAnswer" } },
+    { "name": "check_run", "domain": 8, "op": 16, "kind": "n1", "request": { "type": "RunAsk" }, "reply": { "type": "RunStep" } },
+    { "name": "route_model", "domain": 8, "op": 17, "kind": "n1", "request": { "type": "RouteAsk" }, "reply": { "type": "Routed" } },
+    { "name": "lite_step", "domain": 8, "op": 18, "kind": "n1", "request": { "type": "LiteAsk" }, "reply": { "type": "LiteStep" } },
+    { "name": "check_verdict", "domain": 8, "op": 19, "kind": "n1", "request": { "type": "VerdictAsk" }, "reply": { "type": "VerdictAnswer" } },
+    { "name": "check_capture", "domain": 8, "op": 20, "kind": "n1", "request": { "type": "Capture" }, "reply": { "type": "CaptureStep" } },
+    { "name": "triage_step", "domain": 8, "op": 21, "kind": "n1", "request": { "type": "Triage" }, "reply": { "type": "TriageStep" } },
+    { "name": "opus_step", "domain": 8, "op": 22, "kind": "n1", "request": { "type": "OpusAsk" }, "reply": { "type": "OpusStep" } }
+  ]
+}

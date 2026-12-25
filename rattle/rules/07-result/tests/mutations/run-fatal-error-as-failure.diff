@@ -1,0 +1,13 @@
+# expect: run-status_of.*has goals
+# A fatal error of a case is an error of the run. The mutation calls it a failure.
+--- a/rules/07-result/result_model/src/run.rt
++++ b/rules/07-result/result_model/src/run.rt
+@@ -58,7 +58,7 @@
+     if has_reason(&INTERRUPTED, &it.cases) {
+         return Status::Interrupted;
+     }
+-    if has_reason(&INFRASTRUCTURE, &it.cases) || has_reason(&FATAL, &it.cases) || !has_failed(&it.cases) {
++    if has_reason(&INFRASTRUCTURE, &it.cases) || !has_failed(&it.cases) {
+         Status::Error
+     } else {
+         Status::Failed

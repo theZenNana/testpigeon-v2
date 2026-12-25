@@ -1,0 +1,107 @@
+//! Why a child refused to write the proof of its stage, read from the text of its error. The text itself may quote the reply of the
+//! model, so only the kind of the refusal leaves this file.
+
+use crate::text::{has, has_word};
+use crate::{
+    AGENT_RUN, ANOTHER_MODEL, API_KEY, BAD_PATH, CHANGED, ENV_EXISTS, GAVE_NO_ANSWER, GEMINI_DECISION, GEMINI_KEY,
+    INVALID_CAPTURE, IS_INVALID, IS_NEITHER, IS_NOT_JSON, LITELLM_NAME, MODEL_INVALID, NEITHER_CONTENT, NOT_ALL_ON,
+    NOT_CONTENT, NOT_PASSED, NOT_PLANNED, NOT_REGULAR, NO_DURATION, NO_PHASE, NO_PLAN, NO_ROUTE, NO_TOOL, REFUSED_RUN,
+    RUNNER_INVALID, RUN_LOG, STEPS_FOR, SUMMAR, VOICE, WITHOUT_HASH, WITHOUT_REPLY,
+};
+use supervise_wire::Refusal;
+
+/// Gemini Decision gave no valid answer, or its key is missing.
+fn is_gemini(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_gemini text.now }
+{
+    has(&GEMINI_DECISION, text) || has(&GEMINI_KEY, text) || has(&VOICE, text)
+}
+
+/// A call or a run was on another model.
+fn is_wrong_model(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_wrong_model text.now }
+{
+    has_word(&RUNNER_INVALID, text) || has_word(&MODEL_INVALID, text) || has(&IS_NEITHER, text)
+        || has(&NO_ROUTE, text) || has(&ANOTHER_MODEL, text) || has(&NOT_ALL_ON, text)
+}
+
+fn is_agent(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_agent text.now }
+{
+    has(&AGENT_RUN, text) || has(&WITHOUT_REPLY, text)
+}
+
+fn is_bad_reply(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_bad_reply text.now }
+{
+    has(&IS_INVALID, text) || has(&IS_NOT_JSON, text) || has(&NEITHER_CONTENT, text) || has(&NO_TOOL, text)
+        || has(&NOT_CONTENT, text)
+}
+
+fn is_gateway(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_gateway text.now }
+{
+    has(&LITELLM_NAME, text) || has(&API_KEY, text)
+}
+
+/// The observed steps are not the planned ones.
+fn is_step(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_step text.now }
+{
+    has(&STEPS_FOR, text) || has(&NOT_PLANNED, text) || has(&NOT_PASSED, text) || has(&NO_DURATION, text)
+        || has(&NO_PHASE, text)
+}
+
+/// The case file is not the queued one.
+fn is_changed(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_changed text.now }
+{
+    has(&CHANGED, text) || has(&NOT_REGULAR, text) || has(&BAD_PATH, text) || has(&WITHOUT_HASH, text)
+        || has(&ENV_EXISTS, text)
+}
+
+/// The first kind that the text names, in this order: what the model quotes in its reason never picks another one.
+pub fn stage_refusal(text: &[u8]) -> Refusal
+    ensures { result ≡ specs.stage_refusal text.now }
+{
+    if is_gemini(text) {
+        return Refusal::GeminiError;
+    }
+    if has(&INVALID_CAPTURE, text) {
+        return Refusal::CaptureError;
+    }
+    if has(&REFUSED_RUN, text) {
+        return Refusal::ModelRefused;
+    }
+    if is_wrong_model(text) {
+        return Refusal::WrongModel;
+    }
+    if has(&RUN_LOG, text) {
+        return Refusal::MissingProof;
+    }
+    if has(&GAVE_NO_ANSWER, text) {
+        return Refusal::NoAnswer;
+    }
+    if is_agent(text) {
+        return Refusal::AgentRunFailed;
+    }
+    if is_bad_reply(text) {
+        return Refusal::InvalidReply;
+    }
+    if is_gateway(text) {
+        return Refusal::LitellmFailed;
+    }
+    if is_step(text) {
+        return Refusal::StepMismatch;
+    }
+    if has(&NO_PLAN, text) {
+        return Refusal::NoPlan;
+    }
+    if has(&SUMMAR, text) {
+        return Refusal::NoSummary;
+    }
+    if is_changed(text) {
+        return Refusal::CaseChanged;
+    }
+    Refusal::Unexpected
+}

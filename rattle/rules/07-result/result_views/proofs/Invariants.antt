@@ -1,0 +1,66 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌++◌, ◌+◌, ◌≡◌, ◌≤◌
+from Rattle.result_views.crate.given use
+    db-count-given, db-db_steps-given, error-compares-given, error-first_told-given, error-lines-given, error-start_of-given,
+    error-starts_word-given, health-count-given, health-verdicts-given
+from Rattle.tp2_plan.specs use start_from
+use Rattle.result_views.specs as specs
+
+-- What is written, followed by what is left to write, is the whole answer.
+abbrev pub db-db_steps {𝓁} : db-db_steps-given {𝓁, _}
+db-db_steps = record {
+  loop-it = λ now. now.out ++ specs.db_steps now.is_off now.it-iterator ≡ specs.db_steps now.args.is_off now.args.steps.now;
+}
+
+abbrev pub health-verdicts {𝓁} : health-verdicts-given {𝓁, _}
+health-verdicts = record {
+  loop-it = λ now. now.out ++ specs.verdicts now.it-iterator ≡ specs.verdicts now.args.cases.now;
+}
+
+abbrev pub error-lines {𝓁} : error-lines-given {𝓁, _}
+error-lines = record {
+  loop-byte = λ now. now.out ++ specs.lines_from now.line now.byte-iterator ≡ specs.lines now.args.text.now;
+}
+
+-- What is counted, plus what is left to count, is the whole count.
+abbrev pub db-count {𝓁} : db-count-given {𝓁, _}
+db-count = record {
+  loop-it = λ now.
+      (now.count + specs.count_steps now.is_skipped now.it-iterator ≡ specs.count_steps now.args.is_skipped now.args.steps.now)
+      × (now.count + length now.it-iterator ≤ length now.args.steps.now);
+}
+
+abbrev pub health-count {𝓁} : health-count-given {𝓁, _}
+health-count = record {
+  loop-it = λ now.
+      (now.count + specs.count_in now.group now.it-iterator ≡ specs.count_in now.args.group now.args.verdicts.now)
+      × (now.count + length now.it-iterator ≤ length now.args.verdicts.now);
+}
+
+-- What is left to read gives the same answer as the whole.
+abbrev pub error-start_of {𝓁} : error-start_of-given {𝓁, _}
+error-start_of = record {
+  loop-rest = λ now. start_from now.inside now.rest.now ≡ specs.start_of now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub error-first_told {𝓁} : error-first_told-given {𝓁, _}
+error-first_told = record {
+  loop-line = λ now.
+      (specs.told_from now.at now.line-iterator ≡ specs.first_told now.args.lines.now)
+      × (now.at + length now.line-iterator ≤ length now.args.lines.now + 1);
+}
+
+abbrev pub error-starts_word {𝓁} : error-starts_word-given {𝓁, _}
+error-starts_word = record {
+  loop-left = λ now. specs.starts_word now.left.now now.rest.now ≡ specs.starts_word now.args.word.now now.args.text.now;
+  loop-left-measure = λ now. length now.left;
+}
+
+abbrev pub error-compares {𝓁} : error-compares-given {𝓁, _}
+error-compares = record {
+  loop-rest = λ now. specs.compares_from now.is_inside now.rest.now ≡ specs.compares now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}

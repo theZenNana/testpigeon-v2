@@ -1,0 +1,44 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! What a group of runs adds up to, how a local scenario ended, and which media it may keep.
+
+pub mod batch;
+pub mod invitation;
+pub mod media;
+mod tests;
+
+// The line with which a local scenario marks a step: `invitation:<scenario>:<step>`.
+const INVITATION: [u8; 11] = *b"invitation:";
+
+const SHARED: [u8; 6] = *b"shared";
+const AUTO: [u8; 4] = *b"auto";
+const MULTIPLE: [u8; 8] = *b"multiple";
+const COLD: [u8; 4] = *b"cold";
+const REFUSED: [u8; 7] = *b"refused";
+const CLIENT: [u8; 6] = *b"client";
+const ADMIN: [u8; 5] = *b"admin";
+const READER: [u8; 6] = *b"reader";
+
+const DASHBOARD: [u8; 9] = *b"dashboard";
+const TENANT: [u8; 6] = *b"tenant";
+const ROLE: [u8; 4] = *b"role";
+const LOGIN: [u8; 5] = *b"login";
+const VALIDATION: [u8; 10] = *b"validation";
+const DENIED: [u8; 6] = *b"denied";
+const LANGUAGE: [u8; 8] = *b"language";
+const MAIL: [u8; 4] = *b"mail";
+const IDENTITY: [u8; 8] = *b"identity";
+const CHAT: [u8; 4] = *b"chat";
+const PORTAL: [u8; 6] = *b"portal";
+const DONE: [u8; 4] = *b"done";
+
+// How a PNG and a WebM file start, and the names of the films.
+const PNG: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];
+const EBML: [u8; 4] = [26, 69, 223, 163];
+const PAGE: [u8; 5] = *b"page@";
+const WEBM: [u8; 5] = *b".webm";
+
+const FAILED: [u8; 6] = *b"failed";
+const COLD_CASE: [u8; 19] = *b"/invitation-cold.ts";
+const INVITATION_CASE: [u8; 12] = *b"/invitation-";

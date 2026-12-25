@@ -1,0 +1,22 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "result_dispatch",
+    proved = True,
+    visibility = ["//visibility:public"],
+    deps = [
+        "//rules/07-result/result_batch",
+        "//rules/07-result/result_model",
+        "//rules/07-result/result_views",
+        "//rules/07-result/result_wire",
+        "//rules/00-wire:tp2_wire",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "result_dispatch_test",
+    size = "small",
+    crate = ":result_dispatch",
+    proved = True,
+)

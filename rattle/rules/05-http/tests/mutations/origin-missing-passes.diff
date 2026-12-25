@@ -1,0 +1,13 @@
+# expect: origin-same_origin.*has goals
+# A missing Origin passes only where none is required. The mutation always lets it pass.
+--- a/rules/05-http/http_model/src/origin.rt
++++ b/rules/05-http/http_model/src/origin.rt
+@@ -44,7 +44,7 @@
+ {
+     match &it.origin {
+         Some(origin) => same(origin, &it.expected),
+-        None => !it.is_required,
++        None => true,
+     }
+ }
+ 

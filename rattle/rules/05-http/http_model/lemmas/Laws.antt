@@ -1,0 +1,31 @@
+-- What the boundary guarantees, beyond each function on its own.
+
+from Rattle.http_model.specs.Files use byte_range, valid_link
+from Rattle.http_model.specs.Origin use guard, same_origin
+from Rattle.http_model.specs.Text use is_post
+from Rattle.http_wire.types use codec-Flaw, codec-GuardRequest, codec-OriginCheck, codec-RangeAnswer, codec-RangeRequest, codec-Span
+from RattleGenerated.Prelude use List, None, Option, Some, false, true, ℕ, ◌<◌, ◌≡◌, ◌≤◌
+from RattleIntegers.Integer use pos
+from std.Path use refl
+
+-- Where an Origin is required, a request without one is refused.
+pub missing_origin_is_refused : (expected : List ℕ)
+    → same_origin (record { origin = None; expected = expected; is_required = true }) ≡ false
+missing_origin_is_refused _ = refl
+
+-- No POST without an Origin gets past the guard, whatever its Host.
+pub post_needs_an_origin : (it : codec-GuardRequest) → it.origin ≡ None → is_post it.method ≡ true
+    → guard it ≡ Some codec-Flaw.Foreign
+post_needs_an_origin it missing post = grind
+
+-- The moment of expiry still opens a signed link, and the next millisecond does not.
+pub expiry_still_opens : valid_link (record { expires = Some (pos 60000); now = pos 60000; is_signed = true }) ≡ true
+expiry_still_opens = refl
+
+pub one_later_is_refused : valid_link (record { expires = Some (pos 60000); now = pos 60001; is_signed = true }) ≡ false
+one_later_is_refused = refl
+
+-- Every part starts before it ends and ends inside the file, for any header and any size.
+pub part_is_inside : (it : codec-RangeRequest) (span : codec-Span) → byte_range it ≡ codec-RangeAnswer.Part span
+    → (span.start ≤ span.end) × (span.end < it.size)
+part_is_inside it span is = grind

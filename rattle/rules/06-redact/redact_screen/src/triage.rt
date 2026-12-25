@@ -1,0 +1,95 @@
+//! Whether the last screen of a failed run may be saved for its triage.
+
+use crate::record::shows_secret;
+use redact_text::search::{after, holds, is_same};
+use redact_text::units::is_digit;
+use redact_wire::Page;
+
+/// What makes the name of a case or the address of a screen sensitive, in small letters.
+const API_KEY: [u32; 6] = [97, 112, 105, 107, 101, 121];
+const API_DASH_KEY: [u32; 7] = [97, 112, 105, 45, 107, 101, 121];
+const API_LOW_KEY: [u32; 7] = [97, 112, 105, 95, 107, 101, 121];
+const API_SPACE_KEY: [u32; 7] = [97, 112, 105, 32, 107, 101, 121];
+const API_SLASH_KEY: [u32; 7] = [97, 112, 105, 47, 107, 101, 121];
+const SECRET: [u32; 6] = [115, 101, 99, 114, 101, 116];
+const PASSWORD: [u32; 8] = [112, 97, 115, 115, 119, 111, 114, 100];
+const TOKEN: [u32; 5] = [116, 111, 107, 101, 110];
+const PAIRING: [u32; 7] = [112, 97, 105, 114, 105, 110, 103];
+const AI_PROVIDERS: [u32; 12] = [97, 105, 45, 112, 114, 111, 118, 105, 100, 101, 114, 115];
+const AUTH_DASH: [u32; 5] = [97, 117, 116, 104, 45];
+const AUTH_SLASH: [u32; 5] = [97, 117, 116, 104, 47];
+const KEY_FIRST: [u32; 5] = [63, 107, 101, 121, 61];
+const KEY_NEXT: [u32; 5] = [38, 107, 101, 121, 61];
+const KEY_HASH: [u32; 5] = [35, 107, 101, 121, 61];
+
+/// The paths where somebody signs in: `/pair`, `/sign-in` and `/reset-password`.
+const PAIR: [u32; 5] = [47, 112, 97, 105, 114];
+const SIGN_IN: [u32; 8] = [47, 115, 105, 103, 110, 45, 105, 110];
+const RESET: [u32; 15] = [47, 114, 101, 115, 101, 116, 45, 112, 97, 115, 115, 119, 111, 114, 100];
+
+/// `.yaml`
+const YAML: [u32; 5] = [46, 121, 97, 109, 108];
+/// `31-`, the cases about keys.
+const KEY_CASES: [u32; 3] = [51, 49, 45];
+
+/// The text names a key, a sign-in or a secret, in letters of any size.
+fn is_sensitive(text: &[u32]) -> bool
+    ensures { result ≡ specs.is_sensitive text.now }
+{
+    holds(&API_KEY, text)
+        || holds(&API_DASH_KEY, text)
+        || holds(&API_LOW_KEY, text)
+        || holds(&API_SPACE_KEY, text)
+        || holds(&API_SLASH_KEY, text)
+        || holds(&SECRET, text)
+        || holds(&PASSWORD, text)
+        || holds(&TOKEN, text)
+        || holds(&PAIRING, text)
+        || holds(&AI_PROVIDERS, text)
+        || holds(&AUTH_DASH, text)
+        || holds(&AUTH_SLASH, text)
+        || holds(&KEY_FIRST, text)
+        || holds(&KEY_NEXT, text)
+        || holds(&KEY_HASH, text)
+}
+
+/// The name of a case: small letters, digits and `-`, no `-` in front, then `.yaml`.
+fn is_case_name(name: &[u32]) -> bool
+    ensures { result ≡ specs.is_case_name false name.now }
+{
+    let mut is_started = false;
+    let mut rest = name;
+    while let [unit, next @ ..] = rest {
+        let is_letter = *unit >= 97 && *unit <= 122;
+        if !(is_letter || is_digit(*unit) || (is_started && *unit == 45)) {
+            return is_started && is_same(&YAML, rest);
+        }
+        is_started = true;
+        rest = next;
+    }
+    false
+}
+
+/// The address starts with a path where somebody signs in.
+fn is_sign_in(path: &[u32]) -> bool
+    ensures { result ≡ specs.is_sign_in path.now }
+{
+    after(&PAIR, path).is_some() || after(&SIGN_IN, path).is_some() || after(&RESET, path).is_some()
+}
+
+/// Applies to the screen that a failed run left. It is saved only on the test instance, for a plain case, away from keys and
+/// sign-in, with no field for a secret, no new key in a heading and no secret in its labels.
+pub fn is_safe(page: &Page) -> bool
+    ensures { result ≡ specs.is_safe page.now }
+{
+    is_same(&page.base_url, &page.test_url)
+        && is_same(&page.origin, &page.test_url)
+        && is_case_name(&page.case_name)
+        && after(&KEY_CASES, &page.case_name).is_none()
+        && !is_sensitive(&page.case_name)
+        && !is_sign_in(&page.path)
+        && !is_sensitive(&page.href)
+        && page.secret_inputs == 0
+        && page.key_headings == 0
+        && !shows_secret(&page.labels)
+}

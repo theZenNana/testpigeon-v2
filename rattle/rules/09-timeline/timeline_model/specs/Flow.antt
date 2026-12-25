@@ -1,0 +1,29 @@
+-- What a review reads of the input of a flow step.
+
+from Rattle.timeline_wire.types use codec-FlowStep
+from Rattle.tp2_paths.specs.Text use between, cut, word
+from Rattle.tp2_paths.types use Slug
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, leb, length, true, ℕ, ◌&&◌, ◌++◌, ◌∷◌
+
+-- 97-122 is `a-z`.
+abbrev pub starts_small : List ℕ → Bool
+starts_small [] = false
+starts_small (first ∷ _) = between 97 122 first
+
+abbrev pub is_verb : List ℕ → Bool
+is_verb text = starts_small text && leb (length text) 24 && word Slug text
+
+abbrev pub is_cube : List ℕ → Bool
+is_cube text = elim (cut 47 text) [ None ↦ false | Some it ↦ word Slug it.0 && word Slug it.1 ]
+
+-- 32 is a space and 44 is `,`.
+abbrev pub before_cube : (is_first : Bool) → List ℕ
+before_cube is_first = cond is_first [ 32 ] [ 44, 32 ]
+
+abbrev pub cubes : (is_first : Bool) → List (List ℕ) → List ℕ
+cubes _ [] = []
+cubes is_first (it ∷ rest) = cond (is_cube it) (before_cube is_first ++ it ++ cubes false rest) (cubes is_first rest)
+
+abbrev pub flow_input : codec-FlowStep → Option (List ℕ)
+flow_input step = cond (is_verb step.verb) (Some (step.verb ++ cubes true step.words)) None

@@ -1,0 +1,67 @@
+-- When a recording may become a case.
+
+from Prim.Native.Nat use suc
+from Rattle.record_model.specs.Steps use any, is_change
+from Rattle.record_model.specs.Words use ENGINE_ZONE, FLOW_ZONE, UI_ONLY_ZONE
+from Rattle.record_model.types use steps-Need
+from Rattle.record_wire.types use codec-DbRow, codec-Finish, codec-Recording, codec-Step
+from Rattle.tp2_model.specs use names_it, same
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, false, not, take, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+-- `at` steps are read and `found` of them end with the last change.
+abbrev pub change_from : (at found : ℕ) → List codec-Step → ℕ
+change_from _ found [] = found
+change_from at found (step ∷ rest) = change_from (suc at) (cond (is_change step) (suc at) found) rest
+
+abbrev pub last_change : List codec-Step → ℕ
+last_change steps = change_from 0 0 steps
+
+abbrev pub is_same_row : (left right : codec-DbRow) → Bool
+is_same_row left right = same left.cube right.cube && same left.key right.key
+
+abbrev pub shows : codec-Step → codec-DbRow → Bool
+shows (codec-Step.RowExists it) row = is_same_row it row
+shows (codec-Step.FieldEmpty it) row = is_same_row it row
+shows _ _ = false
+
+abbrev pub was_seen : codec-DbRow → List codec-Step → Bool
+was_seen _ [] = false
+was_seen row (step ∷ rest) = shows step row || was_seen row rest
+
+abbrev pub is_unseen : (before : List codec-Step) → codec-Step → Bool
+is_unseen before (codec-Step.RowAbsent row) = not (was_seen row before)
+is_unseen _ _ = false
+
+abbrev pub unseen_from : (at : ℕ) → (before : List codec-Step) → List codec-Step → Option ℕ
+unseen_from _ _ [] = None
+unseen_from at before (step ∷ rest) = cond (is_unseen before step) (Some at) (unseen_from (suc at) before rest)
+
+abbrev pub first_unseen : List codec-Step → Option ℕ
+first_unseen steps = unseen_from (last_change steps) (take (last_change steps) steps) (drop (last_change steps) steps)
+
+abbrev pub final_steps : List codec-Step → List codec-Step
+final_steps steps = drop (last_change steps) steps
+
+abbrev pub may_skip : codec-Recording → Bool
+may_skip it = not (any steps-Need.Database it.steps) && names_it it.zone UI_ONLY_ZONE
+
+abbrev pub is_ui_only : codec-Recording → Bool
+is_ui_only it = may_skip it && any steps-Need.Assert (final_steps it.steps)
+
+abbrev pub needs_cube : codec-Recording → Bool
+needs_cube it = names_it it.zone ENGINE_ZONE || names_it it.zone FLOW_ZONE
+
+abbrev pub publish : codec-Recording → (unseen : Option ℕ) → codec-Finish
+publish it None = codec-Finish.Publish (is_ui_only it)
+publish _ (Some at) = codec-Finish.UnseenRow at
+
+abbrev pub may_finish : codec-Recording → codec-Finish
+may_finish it =
+    cond (not it.is_finished) codec-Finish.NoFinishLine (
+    cond (needs_cube it && not (any steps-Need.Open it.steps)) codec-Finish.NoCube (
+    cond (not (is_ui_only it) && not (any steps-Need.Navigation it.steps)) (codec-Finish.NoNavigation (may_skip it)) (
+    cond (not (any steps-Need.Check (final_steps it.steps))) codec-Finish.NoCheck (
+    cond (not (is_ui_only it) && not (any steps-Need.Database (final_steps it.steps)))
+      (codec-Finish.NoDatabase (may_skip it))
+      (publish it (first_unseen it.steps))))))

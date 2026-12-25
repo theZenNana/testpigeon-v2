@@ -1,0 +1,59 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌++◌, ◌+◌, ◌≡◌, ◌≤◌
+from Rattle.redact_evidence.crate.given use
+    evidence-emails-given, evidence-is_address-given, evidence-is_email-given, evidence-links-given,
+    names-hide_names-given, names-show_names-given, opinion-block-given, opinion-trim-given
+use Rattle.redact_evidence.specs as specs
+
+-- What is written and what the rest will give make the whole answer.
+abbrev pub evidence-links {𝓁} : evidence-links-given {𝓁, _}
+evidence-links = record {
+  loop-rest = λ now. now.out ++ specs.links now.at now.rest.now ≡ specs.links 0 now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub evidence-emails {𝓁} : evidence-emails-given {𝓁, _}
+evidence-emails = record {
+  loop-rest = λ now. now.out ++ specs.emails now.at now.rest.now ≡ specs.emails 0 now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub names-hide_names {𝓁} : names-hide_names-given {𝓁, _}
+names-hide_names = record {
+  loop-rest = λ now. now.out ++ specs.hide_names now.at now.side now.rest.now ≡ specs.hide_names 0 0 now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub names-show_names {𝓁} : names-show_names-given {𝓁, _}
+names-show_names = record {
+  loop-rest = λ now. now.out ++ specs.show_names now.at now.side now.rest.now ≡ specs.show_names 0 0 now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+-- What is left to read gives the same answer as the whole.
+abbrev pub evidence-is_address {𝓁} : evidence-is_address-given {𝓁, _}
+evidence-is_address = record {
+  loop-unit = λ now. specs.is_address now.at now.unit-iterator ≡ specs.is_address 0 now.args.text.now;
+}
+
+abbrev pub evidence-is_email {𝓁} : evidence-is_email-given {𝓁, _}
+evidence-is_email = record {
+  loop-unit = λ now. specs.email_from now.at now.unit-iterator ≡ specs.email_from 0 now.args.text.now;
+}
+
+abbrev pub opinion-block {𝓁} : opinion-block-given {𝓁, _}
+opinion-block = record {
+  loop-rest = λ now. specs.block now.rest.now ≡ specs.block now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub opinion-trim {𝓁} : opinion-trim-given {𝓁, _}
+opinion-trim = record {
+  loop-rest = λ now. specs.trim_start now.rest.now ≡ specs.trim_start now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+  loop-unit = λ now. (specs.end_from now.at now.end now.unit-iterator ≡ specs.end_from 0 0 now.rest.now)
+    × (now.at + length now.unit-iterator ≡ length now.rest.now)
+    × (now.end ≤ now.at);
+}

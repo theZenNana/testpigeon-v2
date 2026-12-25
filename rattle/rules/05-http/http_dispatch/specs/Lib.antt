@@ -1,0 +1,45 @@
+use Rattle.http_access.specs as access
+use Rattle.http_model.specs as model
+use Rattle.http_wire.specs as wire
+from Rattle.tp2_wire.specs use then
+from RattleGenerated.Prelude use List, None, Option, cond, eqb, ℕ
+from std.Path use refl, ◌≡◌
+
+-- Operations 1-25, each with its own request and reply. Any other is refused, and so is a payload that is not exactly one
+-- request.
+abbrev pub answer : (op : ℕ) → List ℕ → Option (List ℕ)
+answer op payload =
+    cond (eqb op 1) (then (wire.refusal_status_request payload) λ it. wire.refusal_status_reply_bytes (model.refusal_status it)) (
+    cond (eqb op 2) (then (wire.same_origin_request payload) λ it. wire.same_origin_reply_bytes (model.same_origin it)) (
+    cond (eqb op 3) (then (wire.guard_request payload) λ it. wire.guard_reply_bytes (model.guard it)) (
+    cond (eqb op 4) (then (wire.local_gate_request payload) λ it. wire.local_gate_reply_bytes (model.local_gate it)) (
+    cond (eqb op 5) (then (wire.lan_gate_request payload) λ it. wire.lan_gate_reply_bytes (model.lan_gate it)) (
+    cond (eqb op 6) (then (wire.after_access_request payload) λ it. wire.after_access_reply_bytes (model.after_access it)) (
+    cond (eqb op 7) (then (wire.crossing_request payload) λ it. wire.crossing_reply_bytes (model.crossing it)) (
+    cond (eqb op 8) (then (wire.is_passed_back_request payload) λ it. wire.is_passed_back_reply_bytes (model.is_passed_back it)) (
+    cond (eqb op 9) (then (wire.public_location_request payload) λ it. wire.public_location_reply_bytes (model.public_location it)) (
+    cond (eqb op 10) (then (wire.local_access_request payload) λ it. wire.local_access_reply_bytes (access.local_access it)) (
+    cond (eqb op 11) (then (wire.session_token_request payload) λ it. wire.session_token_reply_bytes (access.session_token it)) (
+    cond (eqb op 12) (then (wire.authorize_request payload) λ it. wire.authorize_reply_bytes (access.authorize it)) (
+    cond (eqb op 13) (then (wire.redeem_request payload) λ it. wire.redeem_reply_bytes (access.redeem it)) (
+    cond (eqb op 14) (then (wire.issue_request payload) λ it. wire.issue_reply_bytes (access.issue it)) (
+    cond (eqb op 15) (then (wire.body_limit_request payload) λ it. wire.body_limit_reply_bytes (model.body_limit it)) (
+    cond (eqb op 16) (then (wire.link_expiry_request payload) λ it. wire.link_expiry_reply_bytes (model.link_expiry it)) (
+    cond (eqb op 17) (then (wire.valid_link_request payload) λ it. wire.valid_link_reply_bytes (model.valid_link it)) (
+    cond (eqb op 18) (then (wire.byte_range_request payload) λ it. wire.byte_range_reply_bytes (model.byte_range it)) (
+    cond (eqb op 19) (then (wire.form_head_request payload) λ it. wire.form_head_reply_bytes (model.form_head it)) (
+    cond (eqb op 20) (then (wire.form_body_request payload) λ it. wire.form_body_reply_bytes (model.form_body it)) (
+    cond (eqb op 21)
+      (then (wire.takes_adapter_token_request payload) λ it. wire.takes_adapter_token_reply_bytes (model.takes_adapter_token it)) (
+    cond (eqb op 22) (then (wire.is_report_request payload) λ it. wire.is_report_reply_bytes (model.is_report it)) (
+    cond (eqb op 23) (then (wire.page_kind_request payload) λ it. wire.page_kind_reply_bytes (model.page_kind it)) (
+    cond (eqb op 24) (then (wire.page_plan_request payload) λ it. wire.page_plan_reply_bytes (model.page_plan it)) (
+    cond (eqb op 25) (then (wire.spec_name_request payload) λ it. wire.spec_name_reply_bytes (model.spec_name it)) (
+    None)))))))))))))))))))))))))
+
+pub dispatch : (op : ℕ) → List ℕ → Option (List ℕ)
+dispatch op payload = answer op payload
+
+pub dispatch_answers : (op : ℕ) (payload : List ℕ) → dispatch op payload ≡ answer op payload
+unfolding dispatch
+dispatch_answers op payload = refl

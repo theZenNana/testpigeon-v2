@@ -12,6 +12,12 @@ rattle_binary(
         "//rules/02-queue/tp2_queue_wire",
         "//rules/03-catalog/tp2_catalog_wire",
         "//rules/04-admit/tp2_admit_wire",
+        "//rules/05-http/http_dispatch",
+        "//rules/06-redact/redact_dispatch",
+        "//rules/07-result/result_dispatch",
+        "//rules/08-supervise/supervise_dispatch",
+        "//rules/09-timeline/timeline_dispatch",
+        "//rules/10-record/record_dispatch",
         "@rattle//library/std",
     ],
 )

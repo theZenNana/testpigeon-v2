@@ -1,0 +1,98 @@
+//! What proves that a passed run was done by the model its stage asked for.
+
+use crate::LARGE;
+use result_wire::{ModelUse, ProofKind, Proven, StageFacts, StageVerdict, Status};
+use tp2_model::names::{lite_model, same};
+use tp2_model::{OPUS, TRIAGE};
+
+/// The most calls that the summary counts, for the whole run or for one model. A missing count is 0.
+fn most_calls(calls: Option<i64>, models: &[ModelUse]) -> i64
+    ensures { result ≡ specs.most_calls calls models.now }
+{
+    let mut most = match calls {
+        Some(calls) => calls,
+        None => 0,
+    };
+    for it in models {
+        let calls = match it.calls {
+            Some(calls) => calls,
+            None => 0,
+        };
+        if most < calls {
+            most = calls;
+        }
+    }
+    most
+}
+
+/// The summary names one model, and it is this one.
+fn is_only(model: &[u8], models: &[ModelUse]) -> bool
+    ensures { result ≡ specs.is_only model.now models.now }
+{
+    match models {
+        [it] => same(&it.name, model),
+        _ => false,
+    }
+}
+
+/// The summary names no other model than this one, and maybe none.
+fn names_only(model: &[u8], models: &[ModelUse]) -> bool
+    ensures { result ≡ specs.names_only model.now models.now }
+{
+    for it in models {
+        if !same(&it.name, model) {
+            return false;
+        }
+    }
+    true
+}
+
+/// A model that is no LiteLLM route answers through agent runs, and each of its calls needs one of its own.
+fn proven(kind: ProofKind, model: &[u8], calls: i64) -> StageVerdict
+    ensures { result ≡ specs.proven kind model.now calls }
+{
+    StageVerdict::Proven(Proven { kind, needs_agent_runs: !same(model, &TRIAGE) && !lite_model(model), calls })
+}
+
+/// A run without a call to a model: its plan was executed and then checked, or Opus looked at the page through agent runs.
+fn without_calls(it: &StageFacts, calls: i64) -> StageVerdict
+    ensures { result ≡ specs.without_calls it.now calls }
+{
+    if it.has_plan {
+        proven(ProofKind::Execution, &it.model, calls)
+    } else if !same(&it.model, &OPUS) {
+        StageVerdict::NoPlan
+    } else if names_only(&OPUS, &it.models) {
+        proven(ProofKind::AgentVisual, &it.model, calls)
+    } else {
+        StageVerdict::OtherMetric
+    }
+}
+
+/// The proof of a stage, or the first reason why there is none. It takes one summary, of a pass of the case that was asked
+/// for. Calls to a model have to be all on the one model of the stage. The Gemini check takes a plan, the large stage and no
+/// call.
+pub fn prove_stage(it: &StageFacts) -> StageVerdict
+    ensures { result ≡ specs.prove_stage it.now }
+{
+    if it.summaries == 0 {
+        return StageVerdict::NoSummary;
+    }
+    if it.summaries > 1 {
+        return StageVerdict::SeveralSummaries;
+    }
+    if !same(&it.path, &it.asked_path) || !matches!(it.status, Status::Passed) {
+        return StageVerdict::NotPassed;
+    }
+    let calls = most_calls(it.calls, &it.models);
+    if calls > 0 && !is_only(&it.model, &it.models) {
+        return StageVerdict::OtherCalls;
+    }
+    if same(&it.model, &TRIAGE) {
+        if !it.has_plan || calls > 0 || it.models.len() > 0 || !same(&it.stage, &LARGE) {
+            return StageVerdict::NoTriagePlan;
+        }
+        return proven(ProofKind::Triage, &it.model, calls);
+    }
+    if calls > 0 { proven(ProofKind::Visual, &it.model, calls) } else { without_calls(it, calls) }
+}

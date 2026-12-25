@@ -1,0 +1,13 @@
+# expect: triage-after_decision.*has goals
+# A score of 0.5 is enough. The mutation asks Opus about it.
+--- a/rules/08-supervise/supervise_reply/src/triage.rt
++++ b/rules/08-supervise/supervise_reply/src/triage.rt
+@@ -79,7 +79,7 @@
+     if !is_decision(decision) {
+         return TriageStep::Unavailable;
+     }
+-    if decision.score >= HALF {
++    if decision.score > HALF {
+         return TriageStep::Accepted;
+     }
+     match opus {

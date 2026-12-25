@@ -1,0 +1,172 @@
+-- The optional end of the recording command.
+
+from Prim.Native.Nat use suc
+from Rattle.record_model.specs.Words use ACCOUNT, ADMIN, GROUP, NO_PAIR, READER, ROLE, ZONE
+from Rattle.record_model.types use options-Found
+from Rattle.record_wire.types use
+    codec-Arg, codec-CliAnswer, codec-CliArgs, codec-Login, codec-PlacementAt, codec-ZoneGroups
+from Rattle.tp2_model.specs use is_some, same
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, false, leb, length, not, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+from RattleOwnership.References use RefValue
+
+abbrev pub nothing : options-Found
+nothing = record {
+  zone = None;
+  group = None;
+  role = None;
+  account = None;
+  is_unpaired = false;
+}
+
+abbrev pub with_zone : options-Found → (at : ℕ) → options-Found
+with_zone found at = record {
+  zone = Some at;
+  group = found.group;
+  role = found.role;
+  account = found.account;
+  is_unpaired = found.is_unpaired;
+}
+
+abbrev pub with_group : options-Found → (at : ℕ) → options-Found
+with_group found at = record {
+  zone = found.zone;
+  group = Some at;
+  role = found.role;
+  account = found.account;
+  is_unpaired = found.is_unpaired;
+}
+
+abbrev pub with_role : options-Found → (at : ℕ) → options-Found
+with_role found at = record {
+  zone = found.zone;
+  group = found.group;
+  role = Some at;
+  account = found.account;
+  is_unpaired = found.is_unpaired;
+}
+
+abbrev pub with_account : options-Found → (at : ℕ) → options-Found
+with_account found at = record {
+  zone = found.zone;
+  group = found.group;
+  role = found.role;
+  account = Some at;
+  is_unpaired = found.is_unpaired;
+}
+
+abbrev pub unpaired : options-Found → options-Found
+unpaired found = record {
+  zone = found.zone;
+  group = found.group;
+  role = found.role;
+  account = found.account;
+  is_unpaired = true;
+}
+
+abbrev pub put : options-Found → (flag : List ℕ) → (at : ℕ) → Option options-Found
+put found flag at =
+    cond (same flag ZONE && not (is_some found.zone)) (Some (with_zone found at)) (
+    cond (same flag GROUP && not (is_some found.group)) (Some (with_group found at)) (
+    cond (same flag ROLE && not (is_some found.role)) (Some (with_role found at)) (
+    cond (same flag ACCOUNT && not (is_some found.account)) (Some (with_account found at)) None)))
+
+-- `at`: the place of the next flag.
+abbrev pub flags_from : (at : ℕ) → options-Found → List codec-Arg → Option options-Found
+flags_from _ found [] = Some found
+flags_from at found (flag ∷ []) =
+    cond (same flag.text NO_PAIR) (cond found.is_unpaired None (Some (unpaired found))) None
+flags_from at found (flag ∷ value ∷ rest) =
+    cond (same flag.text NO_PAIR)
+      (cond found.is_unpaired None (flags_from (suc at) (unpaired found) (value ∷ rest)))
+      (elim (put found flag.text (suc at)) [
+        None ↦ None
+      | Some next ↦ flags_from (suc (suc at)) next rest
+      ])
+
+abbrev pub read_flags : List codec-Arg → Option options-Found
+read_flags args = flags_from 0 nothing args
+
+abbrev pub is_double : options-Found → Bool
+is_double found =
+    (is_some found.role && is_some found.account)
+      || (found.is_unpaired && (is_some found.role || is_some found.account))
+
+-- What the contract sees of an argument.
+abbrev pub seen_arg : Option (RefValue codec-Arg) → Option codec-Arg
+seen_arg None = None
+seen_arg (Some it) = Some it.now
+
+abbrev pub first : List codec-Arg → Option codec-Arg
+first [] = None
+first (it ∷ _) = Some it
+
+abbrev pub arg_at : (at : ℕ) → List codec-Arg → Option codec-Arg
+arg_at at args = cond (leb at (length args)) (first (drop at args)) None
+
+abbrev pub is_listed : (group : List ℕ) → List (List ℕ) → Bool
+is_listed _ [] = false
+is_listed group (it ∷ rest) = same it group || is_listed group rest
+
+abbrev pub is_pair : (zone group : List ℕ) → List codec-ZoneGroups → Bool
+is_pair _ _ [] = false
+is_pair zone group (it ∷ rest) = (same it.zone zone && is_listed group it.groups) || is_pair zone group rest
+
+abbrev pub place : (zone group : ℕ) → codec-PlacementAt
+place zone group = record {
+  zone = zone;
+  group = group;
+}
+
+abbrev pub placed :
+    (zone group : ℕ) → (named grouped : Option codec-Arg) → List codec-ZoneGroups → Option (Option codec-PlacementAt)
+placed _ _ None _ _ = None
+placed _ _ (Some _) None _ = None
+placed zone group (Some named) (Some grouped) zones =
+    cond (is_pair named.text grouped.text zones) (Some (Some (place zone group))) None
+
+abbrev pub placement_of : (zone group : Option ℕ) → codec-CliArgs → Option (Option codec-PlacementAt)
+placement_of None None _ = Some None
+placement_of (Some zone) (Some group) it = placed zone group (arg_at zone it.args) (arg_at group it.args) it.zones
+placement_of None (Some _) _ = None
+placement_of (Some _) None _ = None
+
+abbrev pub placement : options-Found → codec-CliArgs → Option (Option codec-PlacementAt)
+placement found it = placement_of found.zone found.group it
+
+abbrev pub role_of : Option codec-Arg → Option (Option codec-Login)
+role_of None = None
+role_of (Some role) =
+    cond (same role.text READER) (Some (Some codec-Login.Reader)) (
+    cond (same role.text ADMIN) (Some (Some codec-Login.Admin)) None)
+
+abbrev pub account_of : (at : ℕ) → Option codec-Arg → Option (Option codec-Login)
+account_of _ None = None
+account_of at (Some account) = cond account.is_email (Some (Some (codec-Login.Account at))) None
+
+abbrev pub paired : (role account : Option ℕ) → List codec-Arg → Option (Option codec-Login)
+paired (Some at) _ args = role_of (arg_at at args)
+paired None (Some at) args = account_of at (arg_at at args)
+paired None None _ = Some None
+
+abbrev pub login : options-Found → List codec-Arg → Option (Option codec-Login)
+login found args = cond found.is_unpaired (Some (Some codec-Login.Unpaired)) (paired found.role found.account args)
+
+abbrev pub accept : Option codec-PlacementAt → Option (Option codec-Login) → codec-CliAnswer
+accept _ None = codec-CliAnswer.BadOptions
+accept placement (Some login) = codec-CliAnswer.Accepted record {
+  placement = placement;
+  login = login;
+}
+
+abbrev pub answer : Option (Option codec-PlacementAt) → Option (Option codec-Login) → codec-CliAnswer
+answer None _ = codec-CliAnswer.BadPlacement
+answer (Some placement) login = accept placement login
+
+abbrev pub read_found : Option options-Found → codec-CliArgs → codec-CliAnswer
+read_found None _ = codec-CliAnswer.BadOptions
+read_found (Some found) it =
+    cond (is_double found) codec-CliAnswer.BadOptions (answer (placement found it) (login found it.args))
+
+abbrev pub read_options : codec-CliArgs → codec-CliAnswer
+read_options it = read_found (read_flags it.args) it

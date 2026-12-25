@@ -1,0 +1,13 @@
+# expect: health-verdict.*has goals
+# A pass counts only for a qualified case. The mutation counts every pass.
+--- a/rules/07-result/result_views/src/health.rt
++++ b/rules/07-result/result_views/src/health.rt
+@@ -20,7 +20,7 @@
+         None => Verdict::Never,
+         Some(Status::Queued) => Verdict::Queued,
+         Some(Status::Running) => Verdict::Running,
+-        Some(Status::Passed) => if it.is_qualified { Verdict::Passed } else { Verdict::Other },
++        Some(Status::Passed) => Verdict::Passed,
+         Some(Status::Failed) => Verdict::Failed,
+         Some(Status::Error) => Verdict::Error,
+         Some(Status::Interrupted) => Verdict::Interrupted,

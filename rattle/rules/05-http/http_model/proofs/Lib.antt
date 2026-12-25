@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.http_model.specs.Lemmas.Laws use
+    expiry_still_opens, missing_origin_is_refused, one_later_is_refused, part_is_inside, post_needs_an_origin
+from Rattle.tp2_model.specs.Names use same_is_eq
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, same_is_eq)

@@ -1,0 +1,13 @@
+# expect: `are_units` has goals
+# The last UTF-16 unit is 65535. The mutation lets 65536 in, which JavaScript reads as 0.
+--- a/rules/06-redact/redact_dispatch/src/lib.rt
++++ b/rules/06-redact/redact_dispatch/src/lib.rt
+@@ -14,7 +14,7 @@
+     ensures { result ≡ specs.are_units text.now }
+ {
+     for unit in text {
+-        if *unit > 65535 {
++        if *unit > 65536 {
+             return false;
+         }
+     }

@@ -1,0 +1,49 @@
+//! The form of a credential, before anyone looks it up: 64 lowercase hexadecimal digits.
+
+use crate::SESSION;
+use http_model::text::skip_spaces;
+use tp2_paths::text::{Class, after, copy, word};
+
+/// The code of a link and the value of a session have the same form.
+pub fn is_token(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_token text.now }
+{
+    text.len() == 64 && word(Class::Hex, text)
+}
+
+/// The session cookie at the start of this text, if its value is a token that ends at `;` or with the text.
+fn token_at<'a>(text: &'a [u8]) -> Option<&'a [u8]>
+    ensures { specs.seen result ≡ specs.token_at text.now }
+{
+    let rest = after(&SESSION, text)?;
+    let (value, end) = rest.split_at_checked(64)?;
+    if is_token(value) && matches!(end, [] | [59, ..]) { Some(value) } else { None }
+}
+
+/// The first session cookie after a `;` and any spaces.
+fn token_in<'a>(cookie: &'a [u8]) -> Option<&'a [u8]>
+    ensures { specs.seen result ≡ specs.token_in cookie.now }
+{
+    let mut rest = cookie;
+    while let [byte, next @ ..] = rest {
+        if *byte == 59 {
+            let found = token_at(skip_spaces(next));
+            if found.is_some() {
+                return found;
+            }
+        }
+        rest = next;
+    }
+    None
+}
+
+/// Applies to the Cookie header of every request for the console. The first session cookie with a well-formed value counts,
+/// whether it starts the header or stands after a `;`.
+pub fn session_token(cookie: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.session_token cookie.now }
+{
+    match token_at(cookie) {
+        Some(value) => Some(copy(value)),
+        None => Some(copy(token_in(cookie)?)),
+    }
+}

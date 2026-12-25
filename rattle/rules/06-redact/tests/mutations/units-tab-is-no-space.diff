@@ -1,0 +1,13 @@
+# expect: `units-is_space` has goals
+# A tab is a space. The mutation starts at the new line.
+--- a/rules/06-redact/redact_text/src/units.rt
++++ b/rules/06-redact/redact_text/src/units.rt
+@@ -32,7 +32,7 @@
+ pub fn is_space(unit: u32) -> bool
+     ensures { result ≡ specs.is_space unit }
+ {
+-    (unit >= 9 && unit <= 13)
++    (unit >= 10 && unit <= 13)
+         || unit == 32
+         || unit == 160
+         || unit == 5760

@@ -1,0 +1,39 @@
+-- The texts the rules name, written byte by byte and not read from the code: a text changed only in `src/` fails its proof.
+
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌
+
+-- `pair`
+abbrev pub PAIR : List ℕ
+PAIR = [ 112, 97, 105, 114 ]
+
+-- `cubes`
+abbrev pub CUBES : List ℕ
+CUBES = [ 99, 117, 98, 101, 115 ]
+
+-- `/cubes/`
+abbrev pub CUBE_PAGE : List ℕ
+CUBE_PAGE = [ 47, 99, 117, 98, 101, 115, 47 ]
+
+-- `cubes.list`
+abbrev pub CUBES_LIST : List ℕ
+CUBES_LIST = [ 99, 117, 98, 101, 115, 46, 108, 105, 115, 116 ]
+
+-- `Request`
+abbrev pub REQUEST : List ℕ
+REQUEST = [ 82, 101, 113, 117, 101, 115, 116 ]
+
+-- `Success`
+abbrev pub SUCCESS : List ℕ
+SUCCESS = [ 83, 117, 99, 99, 101, 115, 115 ]
+
+-- `app.eval`
+abbrev pub EVAL : List ℕ
+EVAL = [ 97, 112, 112, 46, 101, 118, 97, 108 ]
+
+-- `app.flowClose`
+abbrev pub FLOW_CLOSE : List ℕ
+FLOW_CLOSE = [ 97, 112, 112, 46, 102, 108, 111, 119, 67, 108, 111, 115, 101 ]
+
+-- `app.flowStep`
+abbrev pub FLOW_STEP : List ℕ
+FLOW_STEP = [ 97, 112, 112, 46, 102, 108, 111, 119, 83, 116, 101, 112 ]

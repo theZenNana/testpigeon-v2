@@ -1,0 +1,152 @@
+-- No escape sequence and no control character comes through, whatever the passes after `strip` put into the text.
+
+from Rattle.redact_model.specs.Full use redact_full
+from Rattle.redact_model.specs.Lines use HIDDEN_LINE, header_step, headers, launches
+from Rattle.redact_model.specs.Logins use HIDDEN, logins, scheme_step
+from Rattle.redact_model.specs.Pairs use pair_step, pairs
+from Rattle.redact_model.specs.Paths use FILE_HOME, HOME, last_name, or_text, path_at, path_of, path_state, paths, swap_at
+from Rattle.redact_model.specs.Strip use is_control, is_final, strip
+from Rattle.redact_model.specs.Tokens use bearer_step, bearers, jwt_at, jwts, keys, word_state
+from Rattle.redact_text.specs use MARK, after, is_name
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, not, true, ℕ, ◌&&◌, ◌++◌, ◌+◌, ◌∷◌, ◌≡◌, ◌||◌
+from std.Path use refl
+
+abbrev pub is_clean : List ℕ → Bool
+is_clean [] = true
+is_clean (unit ∷ rest) = not (is_control unit) && is_clean rest
+
+both_clean : (front back : List ℕ) → is_clean front ≡ true → is_clean back ≡ true → is_clean (front ++ back) ≡ true
+both_clean [] _ _ back_is = back_is
+both_clean (unit ∷ front) back front_is back_is = grind (front_is, both_clean front back)
+
+strip_cleans : (at : ℕ) (text : List ℕ) → is_clean (strip at text) ≡ true
+strip_cleans _ [] = refl
+strip_cleans at (unit ∷ rest) =
+    grind (strip_cleans 0 rest, strip_cleans 1 rest, strip_cleans 2 rest, strip_cleans at rest)
+
+launches_clean : (at : ℕ) (text : List ℕ) → is_clean text ≡ true → is_clean (launches at text) ≡ true
+launches_clean _ [] _ = refl
+launches_clean at (unit ∷ rest) clean =
+    grind (clean, launches_clean 0 rest, launches_clean 1 rest, launches_clean 2 rest, launches_clean at rest)
+
+headers_clean : (at : ℕ) (text : List ℕ) → is_clean text ≡ true → is_clean (headers at text) ≡ true
+headers_clean _ [] _ = refl
+headers_clean at (unit ∷ rest) clean =
+    grind (clean, headers_clean 0 rest, headers_clean 5 rest, headers_clean at rest, headers_clean (header_step at unit) rest)
+
+bearers_clean : (at : ℕ) (text : List ℕ) → is_clean text ≡ true → is_clean (bearers at text) ≡ true
+bearers_clean _ [] _ = refl
+bearers_clean at (unit ∷ rest) clean =
+    grind (clean, bearers_clean 3 rest, bearers_clean 4 rest, bearers_clean at rest, bearers_clean (bearer_step at unit) rest)
+
+jwts_clean : (at : ℕ) (text : List ℕ) → is_clean text ≡ true → is_clean (jwts at text) ≡ true
+jwts_clean _ [] _ = refl
+jwts_clean at (unit ∷ rest) clean =
+    grind (clean, jwts_clean 2 rest, jwts_clean 5 rest, jwts_clean at rest, jwts_clean (at + 1) rest, jwts_clean (word_state unit) rest)
+
+keys_clean : (at : ℕ) (text : List ℕ) → is_clean text ≡ true → is_clean (keys at text) ≡ true
+keys_clean _ [] _ = refl
+keys_clean at (unit ∷ rest) clean = grind (clean, keys_clean 2 rest, keys_clean at rest, keys_clean (word_state unit) rest)
+
+logins_clean : (at : ℕ) (text : List ℕ) → is_clean text ≡ true → is_clean (logins at text) ≡ true
+logins_clean _ [] _ = refl
+logins_clean at (unit ∷ rest) clean =
+    grind (clean, logins_clean 0 rest, logins_clean 3 rest, logins_clean at rest, logins_clean (scheme_step at unit) rest)
+
+pairs_clean : (at : ℕ) (text : List ℕ) → is_clean text ≡ true → is_clean (pairs at text) ≡ true
+pairs_clean _ [] _ = refl
+pairs_clean at (unit ∷ rest) clean =
+    grind (clean, pairs_clean (at + 3) rest, pairs_clean at rest, pairs_clean (pair_step 0 unit) rest, pairs_clean (pair_step at unit) rest)
+
+or_text_clean : (other text : List ℕ) → is_clean other ≡ true → is_clean text ≡ true → is_clean (or_text other text) ≡ true
+or_text_clean _ [] other_is _ = other_is
+or_text_clean _ (_ ∷ _) _ text_is = text_is
+
+last_name_clean : (is_account : Bool) (best name text : List ℕ) → is_clean best ≡ true → is_clean name ≡ true
+    → is_clean text ≡ true → is_clean (last_name is_account best name text) ≡ true
+last_name_clean _ best name [] best_is name_is _ = or_text_clean best name best_is name_is
+last_name_clean is_account best name (unit ∷ rest) best_is name_is clean =
+    grind (best_is, name_is, clean, or_text_clean best name, both_clean name (unit ∷ []),
+      last_name_clean (not (eqb unit 47)) best name rest, last_name_clean false (or_text best name) [] rest,
+      last_name_clean false best (name ++ (unit ∷ [])) rest)
+
+-- A text that may be missing.
+abbrev is_none_or_clean : Option (List ℕ) → Bool
+is_none_or_clean None = true
+is_none_or_clean (Some text) = is_clean text
+
+after_clean : (start text : List ℕ) → is_clean text ≡ true → is_none_or_clean (after start text) ≡ true
+after_clean [] _ clean = clean
+after_clean (_ ∷ _) [] _ = refl
+after_clean (first ∷ others) (unit ∷ rest) clean = grind (clean, after_clean others rest)
+
+path_of_clean : (account : List ℕ) → is_clean account ≡ true → is_none_or_clean (path_of account) ≡ true
+path_of_clean [] _ = refl
+path_of_clean (unit ∷ rest) clean = grind (clean, last_name_clean true (126 ∷ []) [] (unit ∷ rest))
+
+path_in_clean : (found : Option (List ℕ)) → is_none_or_clean found ≡ true
+    → is_none_or_clean (elim found [ None ↦ None | Some account ↦ path_of account ]) ≡ true
+path_in_clean None _ = refl
+path_in_clean (Some account) clean = path_of_clean account clean
+
+path_at_clean : (start text : List ℕ) → is_clean text ≡ true → is_none_or_clean (path_at start text) ≡ true
+path_at_clean start text clean = path_in_clean (after start text) (after_clean start text clean)
+
+abbrev is_swap_clean : Option (List ℕ × ℕ) → Bool
+is_swap_clean None = true
+is_swap_clean (Some swap) = is_clean swap.0
+
+swap_in_clean : (plain file : Option (List ℕ)) → is_none_or_clean plain ≡ true → is_none_or_clean file ≡ true
+    → is_swap_clean (elim plain [
+        | Some name ↦ Some (name , 2)
+        | None ↦ elim file [ Some name ↦ Some (name , 3) | None ↦ None ] ]) ≡ true
+swap_in_clean (Some _) _ clean _ = clean
+swap_in_clean None (Some _) _ clean = clean
+swap_in_clean None None _ _ = refl
+
+swap_at_clean : (at : ℕ) (text : List ℕ) → is_clean text ≡ true → is_swap_clean (swap_at at text) ≡ true
+unfolding swap_at
+swap_at_clean at text clean =
+    grind (swap_in_clean (path_at HOME text) (path_at FILE_HOME text) (path_at_clean HOME text clean)
+      (path_at_clean FILE_HOME text clean))
+
+put_clean : (swap : Option (List ℕ × ℕ)) (unit : ℕ) (rest : List ℕ) → is_swap_clean swap ≡ true
+    → is_control unit ≡ false → ((at : ℕ) → is_clean (paths at rest) ≡ true)
+    → is_clean (elim swap [ Some swap ↦ swap.0 ++ paths swap.1 rest | None ↦ unit ∷ paths (path_state unit) rest ]) ≡ true
+put_clean (Some swap) _ rest swap_is _ rest_is = both_clean swap.0 (paths swap.1 rest) swap_is (rest_is swap.1)
+put_clean None unit rest _ unit_is rest_is = grind (unit_is, rest_is (path_state unit))
+
+paths_clean : (at : ℕ) (text : List ℕ) → is_clean text ≡ true → is_clean (paths at text) ≡ true
+paths_clean _ [] _ = refl
+paths_clean at (unit ∷ rest) clean =
+    let unit_is : is_control unit ≡ false = grind (clean) in
+    let rest_is : is_clean rest ≡ true = grind (clean) in
+    grind only (paths_clean 2 rest rest_is, paths_clean 3 rest rest_is, paths_clean at rest rest_is,
+      put_clean (swap_at at (unit ∷ rest)) unit rest (swap_at_clean at (unit ∷ rest) clean) unit_is
+        (λ state. paths_clean state rest rest_is))
+
+-- What leaves the console holds no escape sequence and no control character.
+pub no_control_left : (text : List ℕ) → is_clean (redact_full text) ≡ true
+no_control_left text =
+    let visible = strip 0 text in
+    let after_launches = launches 0 visible in
+    let after_headers = headers 0 after_launches in
+    let after_bearers = bearers 0 after_headers in
+    let after_logins = logins 0 after_bearers in
+    let after_jwts = jwts 0 after_logins in
+    let after_keys = keys 0 after_jwts in
+    let after_pairs = pairs 0 after_keys in
+    let after_paths = paths 0 after_pairs in
+    let after_both = pairs 0 after_paths in
+    let visible_is = strip_cleans 0 text in
+    let after_launches_is = launches_clean 0 visible visible_is in
+    let after_headers_is = headers_clean 0 after_launches after_launches_is in
+    let after_bearers_is = bearers_clean 0 after_headers after_headers_is in
+    let after_logins_is = logins_clean 0 after_bearers after_bearers_is in
+    let after_jwts_is = jwts_clean 0 after_logins after_logins_is in
+    let after_keys_is = keys_clean 0 after_jwts after_jwts_is in
+    let after_pairs_is = pairs_clean 0 after_keys after_keys_is in
+    let after_paths_is = paths_clean 0 after_pairs after_pairs_is in
+    let after_both_is = pairs_clean 0 after_paths after_paths_is in
+    logins_clean 0 after_both after_both_is

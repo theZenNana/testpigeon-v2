@@ -1,0 +1,108 @@
+//! When a recording may become a case.
+
+use crate::steps::{Need, any, is_change};
+use crate::{ENGINE_ZONE, FLOW_ZONE, UI_ONLY_ZONE};
+use record_wire::{DbRow, Finish, Recording, Step};
+use tp2_model::names::same;
+use tp2_model::proof::names_it;
+
+/// How many steps there are up to the last change, with it. Zero without any.
+fn last_change(steps: &[Step]) -> usize
+    ensures value { result ≡ specs.last_change steps.now }
+    ensures bound { result ≤ length steps.now }
+{
+    let mut at = 0;
+    let mut found = 0;
+    for step in steps {
+        at += 1;
+        if is_change(step) {
+            found = at;
+        }
+    }
+    found
+}
+
+fn is_same_row(left: &DbRow, right: &DbRow) -> bool
+    ensures { result ≡ specs.is_same_row left.now right.now }
+{
+    same(&left.cube, &right.cube) && same(&left.key, &right.key)
+}
+
+fn shows(step: &Step, row: &DbRow) -> bool
+    ensures { result ≡ specs.shows step.now row.now }
+{
+    match step {
+        Step::RowExists(it) => is_same_row(it, row),
+        Step::FieldEmpty(it) => is_same_row(it, row),
+        _ => false,
+    }
+}
+
+/// A check saw this very row among these steps.
+fn was_seen(row: &DbRow, steps: &[Step]) -> bool
+    ensures { result ≡ specs.was_seen row.now steps.now }
+{
+    for step in steps {
+        if shows(step, row) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The step checks that a row is absent, and no check saw that row before.
+fn is_unseen(step: &Step, before: &[Step]) -> bool
+    ensures { result ≡ specs.is_unseen before.now step.now }
+{
+    match step {
+        Step::RowAbsent(row) => !was_seen(row, before),
+        _ => false,
+    }
+}
+
+/// The place of the first absence checked after the last change whose row no check saw before that change.
+fn first_unseen(steps: &[Step]) -> Option<usize>
+    ensures { result ≡ specs.first_unseen steps.now }
+{
+    let start = last_change(steps);
+    let (before, last) = steps.split_at(start);
+    let mut at = start;
+    for step in last {
+        if is_unseen(step, before) {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// A recording needs a navigation, then a check of the screen and one of the database after its last change. An absent row
+/// proves a deletion only when a check saw that same row before the change. The one way around the database is a case of
+/// the application zone that ends with a check of the session.
+pub fn may_finish(it: &Recording) -> Finish
+    ensures { result ≡ specs.may_finish it.now }
+{
+    if !it.is_finished {
+        return Finish::NoFinishLine;
+    }
+    let (_, last) = it.steps.split_at(last_change(&it.steps));
+    let may_skip = !any(Need::Database, &it.steps) && names_it(&it.zone, &UI_ONLY_ZONE);
+    let is_ui_only = may_skip && any(Need::Assert, last);
+    let needs_cube = names_it(&it.zone, &ENGINE_ZONE) || names_it(&it.zone, &FLOW_ZONE);
+    if needs_cube && !any(Need::Open, &it.steps) {
+        return Finish::NoCube;
+    }
+    if !is_ui_only && !any(Need::Navigation, &it.steps) {
+        return Finish::NoNavigation(may_skip);
+    }
+    if !any(Need::Check, last) {
+        return Finish::NoCheck;
+    }
+    if !is_ui_only && !any(Need::Database, last) {
+        return Finish::NoDatabase(may_skip);
+    }
+    match first_unseen(&it.steps) {
+        Some(at) => Finish::UnseenRow(at as u64),
+        None => Finish::Publish(is_ui_only),
+    }
+}

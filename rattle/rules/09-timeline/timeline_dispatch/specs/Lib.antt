@@ -1,0 +1,28 @@
+use Rattle.timeline_media.specs as media
+use Rattle.timeline_model.specs as model
+use Rattle.timeline_wire.specs as wire
+from Rattle.tp2_wire.specs use then
+from RattleGenerated.Prelude use List, None, Option, cond, eqb, ℕ
+from std.Path use refl, ◌≡◌
+
+-- One rule for each operation from 1 to 11. Any other is refused, and so is a payload that is not exactly one request.
+abbrev pub answer : (op : ℕ) → List ℕ → Option (List ℕ)
+answer op payload =
+    cond (eqb op 1) (then (wire.file_names_request payload) λ asked. wire.file_names_reply_bytes (media.file_names asked)) (
+    cond (eqb op 2) (then (wire.record_path_request payload) λ asked. wire.record_path_reply_bytes (media.record_path asked)) (
+    cond (eqb op 3) (then (wire.budget_request payload) λ asked. wire.budget_reply_bytes (media.budget asked)) (
+    cond (eqb op 4) (then (wire.screenshots_request payload) λ asked. wire.screenshots_reply_bytes (media.screenshots asked)) (
+    cond (eqb op 5) (then (wire.frames_request payload) λ asked. wire.frames_reply_bytes (media.frames asked)) (
+    cond (eqb op 6) (then (wire.pick_images_request payload) λ asked. wire.pick_images_reply_bytes (media.pick_images asked)) (
+    cond (eqb op 7) (then (wire.outcomes_request payload) λ asked. wire.outcomes_reply_bytes (model.outcomes asked)) (
+    cond (eqb op 8) (then (wire.seats_request payload) λ asked. wire.seats_reply_bytes (model.seats asked)) (
+    cond (eqb op 9) (then (wire.place_tasks_request payload) λ asked. wire.place_tasks_reply_bytes (model.place_tasks asked)) (
+    cond (eqb op 10) (then (wire.flow_input_request payload) λ asked. wire.flow_input_reply_bytes (model.flow_input asked)) (
+    cond (eqb op 11) (then (wire.execution_record_request payload) λ asked. wire.execution_record_reply_bytes (model.execution_record asked)) None))))))))))
+
+pub dispatch : (op : ℕ) → List ℕ → Option (List ℕ)
+dispatch op payload = answer op payload
+
+pub dispatch_answers : (op : ℕ) (payload : List ℕ) → dispatch op payload ≡ answer op payload
+unfolding dispatch
+dispatch_answers op payload = refl

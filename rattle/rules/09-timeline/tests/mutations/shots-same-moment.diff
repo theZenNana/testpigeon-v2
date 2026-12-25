@@ -1,0 +1,13 @@
+# expect: shots-goes_first.*has goals
+# Files of the same moment stand in the order of their names. The mutation leaves them as they came.
+--- a/rules/09-timeline/timeline_media/src/shots.rt
++++ b/rules/09-timeline/timeline_media/src/shots.rt
+@@ -84,7 +84,7 @@
+ fn goes_first(it: &Timed, other: &Timed) -> bool
+     ensures { result ≡ specs.goes_first it.now other.now }
+ {
+-    it.at < other.at || (it.at == other.at && is_before(&it.shot.file, &other.shot.file))
++    it.at < other.at
+ }
+ 
+ fn place(it: &Timed, list: &[Timed]) -> usize

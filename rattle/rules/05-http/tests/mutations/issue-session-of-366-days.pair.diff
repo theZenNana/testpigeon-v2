@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: issue
+# A session lasts 365 days. The pair adds one, in the specification and in the code.
+--- a/rules/05-http/http_access/specs/Issue.antt
++++ b/rules/05-http/http_access/specs/Issue.antt
+@@ -34,7 +34,7 @@
+ -- 5 minutes for a link, and at most 20 of them with the new one. 365 days for a session, and at most 100 with the new one.
+ abbrev pub issue_kind : codec-CredentialKind → codec-IssueRequest → Option codec-Issued
+ issue_kind codec-CredentialKind.Session it =
+-    cond (leb 100 (live false it.now it.held)) None (issued (later it.now 31536000000) (kept 0 it.now it.held))
++    cond (leb 100 (live false it.now it.held)) None (issued (later it.now 31622400000) (kept 0 it.now it.held))
+ issue_kind codec-CredentialKind.Code it =
+     issued (later it.now 300000) (kept (live true it.now it.held - 19) it.now it.held)
+ 
+--- a/rules/05-http/http_access/src/issue.rt
++++ b/rules/05-http/http_access/src/issue.rt
+@@ -5,7 +5,7 @@
+ /// A link opens for 5 minutes.
+ const CODE_TTL: i64 = 300000;
+ /// A session lasts 365 days.
+-const SESSION_TTL: i64 = 31536000000;
++const SESSION_TTL: i64 = 31622400000;
+ 
+ /// The most links and the most sessions at one time.
+ const MAX_CODES: usize = 20;

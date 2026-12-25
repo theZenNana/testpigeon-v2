@@ -1,0 +1,13 @@
+# expect: dispatch.*has goals
+# An operation that the domain does not have gets no answer. The mutation gives an empty one.
+--- a/rules/05-http/http_dispatch/src/lib.rt
++++ b/rules/05-http/http_dispatch/src/lib.rt
+@@ -44,7 +44,7 @@
+         23 => wire::page_kind_reply_bytes(&page_kind(&wire::page_kind_request(payload)?)),
+         24 => wire::page_plan_reply_bytes(&page_plan(&wire::page_plan_request(payload)?)),
+         25 => wire::spec_name_reply_bytes(&spec_name(&wire::spec_name_request(payload)?)),
+-        _ => None,
++        _ => Some(Vec::new()),
+     }
+ }
+ 

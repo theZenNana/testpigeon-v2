@@ -1,0 +1,137 @@
+-- Secrets known by their own shape.
+
+from Prim.Native.Nat use ◌-◌
+from Rattle.redact_model.specs.Lines use or_state
+from Rattle.redact_text.specs use MARK, after, is_name, is_space, is_word, next_of, small
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, not, true, ℕ, ◌&&◌, ◌++◌, ◌+◌, ◌∷◌, ◌||◌
+
+-- `bearer`, letter by letter: a state, a small letter, the state after them.
+abbrev pub BEARER_WORDS : List (ℕ × ℕ × ℕ)
+BEARER_WORDS = [
+    (0, 98, 10), (10, 101, 11), (11, 97, 12), (12, 114, 13), (13, 101, 14), (14, 114, 2)
+  ]
+
+-- `eyJ`
+abbrev pub JWT : List ℕ
+JWT = [ 101, 121, 74 ]
+
+-- `sk`
+abbrev pub SK : List ℕ
+SK = [ 115, 107 ]
+
+-- `pk`
+abbrev pub PK : List ℕ
+PK = [ 112, 107 ]
+
+-- `rk`
+abbrev pub RK : List ℕ
+RK = [ 114, 107 ]
+
+-- `ghp`
+abbrev pub GHP : List ℕ
+GHP = [ 103, 104, 112 ]
+
+-- `gho`
+abbrev pub GHO : List ℕ
+GHO = [ 103, 104, 111 ]
+
+-- `ghs`
+abbrev pub GHS : List ℕ
+GHS = [ 103, 104, 115 ]
+
+-- `github_pat`
+abbrev pub GITHUB_PAT : List ℕ
+GITHUB_PAT = [ 103, 105, 116, 104, 117, 98, 95, 112, 97, 116 ]
+
+-- `xoxa`
+abbrev pub XOXA : List ℕ
+XOXA = [ 120, 111, 120, 97 ]
+
+-- `xoxb`
+abbrev pub XOXB : List ℕ
+XOXB = [ 120, 111, 120, 98 ]
+
+-- `xoxp`
+abbrev pub XOXP : List ℕ
+XOXP = [ 120, 111, 120, 112 ]
+
+-- `xoxr`
+abbrev pub XOXR : List ℕ
+XOXR = [ 120, 111, 120, 114 ]
+
+-- 46 is `.`, 126 `~`, 43 `+`, 47 `/` and 61 `=`.
+abbrev pub is_token : (unit : ℕ) → Bool
+is_token unit = is_name unit || eqb unit 46 || eqb unit 126 || eqb unit 43 || eqb unit 47 || eqb unit 61
+
+abbrev pub is_token_next : List ℕ → Bool
+is_token_next [] = false
+is_token_next (unit ∷ rest) = cond (is_space unit) (is_token_next rest) (is_token unit)
+
+abbrev pub bearer_step : (at unit : ℕ) → ℕ
+bearer_step at unit = cond (is_word unit) (or_state 1 (next_of BEARER_WORDS at (small unit))) 0
+
+-- State 2 stands after `Bearer`, state 3 drops the spaces and state 4 the token. 32 is the one space that stays.
+abbrev pub bearers : (at : ℕ) → List ℕ → List ℕ
+bearers _ [] = []
+bearers at (unit ∷ rest) =
+    cond (eqb at 3) (bearers (cond (is_space unit) at 4) rest)
+      (cond (eqb at 4 && is_token unit) (bearers at rest)
+        (cond (eqb at 2 && is_space unit && is_token_next rest) (32 ∷ MARK ++ bearers 3 rest)
+          (unit ∷ bearers (bearer_step at unit) rest)))
+
+-- `dots`: how many parts come after this one. `is_started`: this one has a unit.
+abbrev pub are_parts : (dots : ℕ) → (is_started : Bool) → List ℕ → Bool
+are_parts _ _ [] = false
+are_parts dots is_started (unit ∷ rest) =
+    cond (is_name unit) (eqb dots 0 || are_parts dots true rest)
+      (eqb unit 46 && is_started && are_parts (dots - 1) false rest)
+
+-- 2 for a whole JWT, 5 for an `eyJ` that is none.
+abbrev pub jwt_at : List ℕ → ℕ
+jwt_at text = elim (after JWT text) [ None ↦ 0 | Some parts ↦ cond (are_parts 2 false parts) 2 5 ]
+
+abbrev pub word_state : (unit : ℕ) → ℕ
+word_state unit = cond (is_word unit) 1 0
+
+-- States 2, 3 and 4 drop the three parts. State 5 is a part that starts no JWT.
+abbrev pub jwts : (at : ℕ) → List ℕ → List ℕ
+jwts _ [] = []
+jwts at (unit ∷ rest) =
+    cond (eqb at 0 && eqb (jwt_at (unit ∷ rest)) 2) (MARK ++ jwts 2 rest)
+      (cond (eqb at 2 || eqb at 3) (jwts (cond (is_name unit) at (at + 1)) rest)
+        (cond (eqb at 4 && is_name unit) (jwts at rest)
+          (unit ∷ jwts (cond ((eqb at 0 && eqb (jwt_at (unit ∷ rest)) 5) || (eqb at 5 && is_name unit)) 5 (word_state unit)) rest)))
+
+abbrev pub is_long : (least : ℕ) → List ℕ → Bool
+is_long least [] = eqb least 0
+is_long least (unit ∷ rest) = eqb least 0 || (is_name unit && is_long (least - 1) rest)
+
+-- 45 is `-` and 95 `_`.
+abbrev pub is_joined : List ℕ → Bool
+is_joined [] = false
+is_joined (unit ∷ rest) = (eqb unit 45 || eqb unit 95) && is_long 10 rest
+
+abbrev pub is_key_of : (start text : List ℕ) → Bool
+is_key_of start text = elim (after start text) [ None ↦ false | Some rest ↦ is_joined rest ]
+
+unfoldable pub is_key : List ℕ → Bool
+is_key text =
+    is_key_of SK text
+      || is_key_of PK text
+      || is_key_of RK text
+      || is_key_of GHP text
+      || is_key_of GHO text
+      || is_key_of GHS text
+      || is_key_of GITHUB_PAT text
+      || is_key_of XOXA text
+      || is_key_of XOXB text
+      || is_key_of XOXP text
+      || is_key_of XOXR text
+
+-- State 2 drops a key.
+abbrev pub keys : (at : ℕ) → List ℕ → List ℕ
+keys _ [] = []
+keys at (unit ∷ rest) =
+    cond (eqb at 0 && is_key (unit ∷ rest)) (MARK ++ keys 2 rest)
+      (cond (eqb at 2 && is_name unit) (keys at rest) (unit ∷ keys (word_state unit) rest))

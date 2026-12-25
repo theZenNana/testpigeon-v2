@@ -1,0 +1,13 @@
+# expect: batch-batch_status.*has goals
+# A batch with a review still to come is not done. The mutation counts only the runs.
+--- a/rules/07-result/result_batch/src/batch.rt
++++ b/rules/07-result/result_batch/src/batch.rt
+@@ -129,7 +129,7 @@
+     let running = count(Counter::Running, &it.runs) as u64;
+     let pending = count(Counter::Pending, &it.runs) as u64;
+     let unverified = count(Counter::Unverified, &it.runs) as u64;
+-    let is_done = queued == 0 && running == 0 && pending == 0;
++    let is_done = queued == 0 && running == 0;
+     BatchStatus {
+         counts: StatusCounts {
+             queued,

@@ -1,0 +1,36 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ◌++◌, ◌≡◌
+from Rattle.supervise_model.crate.given use
+    case-is_normal-given, env-are_targets-given, env-foreign-given, env-is_set-given, env-is_upper-given, env-kept-given,
+    sweep-leftovers-given
+use Rattle.supervise_model.specs as specs
+
+-- What is left to read gives the same answer as the whole.
+abbrev pub env-kept {𝓁} : env-kept-given {𝓁, _}
+env-kept = record { loop-it = λ now. now.out ++ specs.kept now.reader now.it-iterator ≡ specs.kept now.args.reader now.args.host.now; }
+
+abbrev pub env-is_set {𝓁} : env-is_set-given {𝓁, _}
+env-is_set = record {
+  loop-it = λ now. specs.is_set now.name.now now.it-iterator ≡ specs.is_set now.name.now now.args.host.now;
+}
+
+abbrev pub env-is_upper {𝓁} : env-is_upper-given {𝓁, _}
+env-is_upper = record { loop-byte = λ now. specs.is_upper now.byte-iterator ≡ specs.is_upper now.args.text.now; }
+
+abbrev pub env-are_targets {𝓁} : env-are_targets-given {𝓁, _}
+env-are_targets = record { loop-name = λ now. specs.are_targets now.name-iterator ≡ specs.are_targets now.args.names.now; }
+
+abbrev pub env-foreign {𝓁} : env-foreign-given {𝓁, _}
+env-foreign = record { loop-name = λ now. now.out ++ specs.foreign now.name-iterator ≡ specs.foreign now.args.names.now; }
+
+abbrev pub case-is_normal {𝓁} : case-is_normal-given {𝓁, _}
+case-is_normal = record {
+  loop-byte = λ now. specs.normal_from now.segment now.byte-iterator ≡ specs.is_normal now.args.text.now;
+}
+
+abbrev pub sweep-leftovers {𝓁} : sweep-leftovers-given {𝓁, _}
+sweep-leftovers = record {
+  loop-it = λ now. now.out ++ specs.leftovers now.group now.it-iterator ≡ specs.leftovers now.args.group now.args.processes.now;
+}

@@ -1,0 +1,54 @@
+-- What the rules of the boundary read in an address or in a header.
+
+from Rattle.http_model.specs.Words use GET, POST
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_paths.specs use cut
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, true, ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌∷◌, ◌||◌
+
+-- 63 is `?`.
+abbrev pub path_of : List ℕ → List ℕ
+path_of url = elim (cut 63 url) [ None ↦ url | Some it ↦ it.0 ]
+
+abbrev pub is_none : {A : Type 0} → Option A → Bool
+is_none None = true
+is_none (Some _) = false
+
+abbrev pub lacks : (mark : ℕ) → List ℕ → Bool
+lacks mark text = is_none (cut mark text)
+
+abbrev pub lower : (byte : ℕ) → ℕ
+lower byte = cond (leb 65 byte && leb byte 90) (byte + 32) byte
+
+abbrev pub lowered : List ℕ → List ℕ
+lowered [] = []
+lowered (byte ∷ rest) = lower byte ∷ lowered rest
+
+-- Tab, line feed, vertical tab, form feed, carriage return and space.
+abbrev pub is_space : (byte : ℕ) → Bool
+is_space byte = (leb 9 byte && leb byte 13) || eqb byte 32
+
+-- 194 and 160 are U+00A0.
+abbrev pub skip_spaces : List ℕ → List ℕ
+skip_spaces [] = []
+skip_spaces (a ∷ []) = cond (is_space a) [] (a ∷ [])
+skip_spaces (a ∷ b ∷ rest) =
+    cond (is_space a) (skip_spaces (b ∷ rest)) (cond (eqb a 194 && eqb b 160) (skip_spaces rest) (a ∷ b ∷ rest))
+
+-- 18446744073709551615 is the largest number of 64 bits.
+abbrev pub at_most : ℕ → ℕ
+at_most value = cond (leb value 18446744073709551615) value 18446744073709551615
+
+-- 48 is `0`.
+abbrev pub number_from : (value : ℕ) → List ℕ → ℕ
+number_from value [] = value
+number_from value (digit ∷ rest) = number_from (at_most (at_most (value * 10) + (digit - 48))) rest
+
+abbrev pub number : List ℕ → ℕ
+number digits = number_from 0 digits
+
+abbrev pub is_get : List ℕ → Bool
+is_get method = same method GET
+
+abbrev pub is_post : List ℕ → Bool
+is_post method = same method POST

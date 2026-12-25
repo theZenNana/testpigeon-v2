@@ -1,0 +1,63 @@
+//! What a terminal reads and a person does not: escape sequences and control characters.
+
+/// A tab and a new line stay. The other control characters go, with the marks that hide a text or turn its direction.
+fn is_control(unit: u32) -> bool
+    ensures { result ≡ specs.is_control unit }
+{
+    unit <= 8
+        || (unit >= 11 && unit <= 31)
+        || (unit >= 127 && unit <= 159)
+        || (unit >= 8203 && unit <= 8207)
+        || (unit >= 8234 && unit <= 8238)
+        || (unit >= 8294 && unit <= 8297)
+}
+
+/// The unit that ends an escape sequence.
+fn is_final(unit: u32) -> bool
+    ensures { result ≡ specs.is_final unit }
+{
+    unit >= 64 && unit <= 126
+}
+
+/// Applies after an ESC. A sequence is `[`, then any of `0-?`, then any of space to `/`, then its last unit.
+fn is_sequence(text: &[u32]) -> bool
+    ensures { result ≡ specs.is_sequence text.now }
+{
+    let [91, inside @ ..] = text else {
+        return false;
+    };
+    let mut is_late = false;
+    for unit in inside {
+        if *unit >= 32 && *unit <= 47 {
+            is_late = true;
+        } else if *unit < 48 || *unit > 63 || is_late {
+            return is_final(*unit);
+        }
+    }
+    false
+}
+
+/// Applies first, to every text. A whole escape sequence goes, and so does each control character. State 1 drops the `[` of
+/// a sequence and state 2 the rest of it.
+pub fn strip(text: &[u32]) -> Vec<u32>
+    ensures { result ≡ specs.strip 0 text.now }
+{
+    let mut out = Vec::new();
+    let mut at: u8 = 0;
+    let mut rest = text;
+    while let [unit, next @ ..] = rest {
+        if at == 1 {
+            at = 2;
+        } else if at == 2 {
+            if is_final(*unit) {
+                at = 0;
+            }
+        } else if *unit == 27 && is_sequence(next) {
+            at = 1;
+        } else if !is_control(*unit) {
+            out.push(*unit);
+        }
+        rest = next;
+    }
+    out
+}

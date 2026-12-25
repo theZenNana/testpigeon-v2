@@ -1,4 +1,4 @@
-# sources 5691237c0636f657cc1b1d07cc76027e5e36d5ac449df06857f42d6ab7b68bbd binary d3acb45504aa976b93d71ab0d089789994bb410f811a404c970a00ae5ccfafa3
+# sources 01ecdb2755eecf8c4b42a384a0034b18effe904848888d354eb00cbfaf8df106 binary bff76f3056cef1fd360c4f50001b6f777237e4e6658928da669d5ef39d4ae818
 # path	sha256	killer	pattern
 core/tests/mutations/bad-exit-code.diff	0b4440e1e9d05dc52b0d561ebcf67c57bf10d33e61fb647a9261106f717fefa3	proof	expected type.*◌≡◌.*0 2
 core/tests/mutations/core-domain.diff	256937b2a4720d19845b9a4410eb96d97c6371307f54d8a65021143bc6c00ece	proof	`respond-respond` has goals
@@ -96,3 +96,137 @@ rules/04-admit/tests/mutations/read-unknown-flaw.diff	4a46ead24b7f828312e74c2031
 rules/04-admit/tests/mutations/read-unknown-stage.diff	c242b564d6d548b6b2f5b95c729f1daf1f25ae8e4f6159763a94b7b85b1f5892	proof	read-next.*has goals
 rules/04-admit/tests/mutations/selection-archive-in-all.diff	df6c39ad6cfd658e54eff8ef5cce50b0826f1f0d5b60a030c63c916aa9ca0377	proof	selection-is_chosen.*has goals
 rules/04-admit/tests/mutations/settings-control-byte-in-address.diff	557702c226bd53286934d3251955756c005d06acbb900b6bbfadbf07fb787b80	proof	settings-are_printable.*has goals
+rules/05-http/tests/mutations/dispatch-unknown-op.diff	2009dc7bc8930a79d2afc1d2d39106100df04f79ebba302c7f300909c6cd4e37	proof	dispatch.*has goals
+rules/05-http/tests/mutations/files-link-closes-early.diff	c09f9913c50961c551bf35fef639faf952251719ba19fef79b540c6bad9b55eb	proof	files-valid_link.*has goals
+rules/05-http/tests/mutations/files-link-one-more.diff	cf014a2a7da7ee9ce8225563c4b06e6be3e0e68f01ddbb00d68f86f911adaef0	proof	files-link_expiry.*has goals
+rules/05-http/tests/mutations/files-range-past-the-end.diff	74604339289d3eca8f7404861675586c40ef4c32dd78c8f5930434a7cf83aec8	proof	files-span.*has goals
+rules/05-http/tests/mutations/files-several-ranges.pair.diff	620a1661877261e0d8f27553a70eacf22b343e9a79555fea868e1c13a478b408	oracle	AssertionError.*: byte_range
+rules/05-http/tests/mutations/forms-adapter-reruns.pair.diff	907efe4fd4138b81ed1b9289bccf69cb62a3e08d0879630e5d63f916f1300720	oracle	AssertionError.*: takes_adapter_token
+rules/05-http/tests/mutations/forms-limit-refused.diff	e47064a6f53f4ec2c4a51bda0a91b182c77db95846da46b8c02e3a95c2721a91	proof	forms-is_too_long.*has goals
+rules/05-http/tests/mutations/forms-two-tokens.diff	06d3fe8f1133e21d4c6f22ba5d0512ebea8c90ec8c4eb1d69291a9c0bb30085b	proof	forms-form_body.*has goals
+rules/05-http/tests/mutations/gate-live-at-expiry.diff	7effee80027f4cf91baaa700f6c84fc2546306c1b6b514d834fc4c452bda4ec9	proof	gate-is_live.*has goals
+rules/05-http/tests/mutations/issue-101-sessions.diff	11913fa5b3fcbb0b7d56de4293def289e8d7d2ab226bf9cf553cc26d6874cda5	proof	issue-issue.*has goals
+rules/05-http/tests/mutations/issue-21-links.diff	ea8d9584393725689cb13a29bac2569e638f69497b8f0ec1af1df73f1c210bd4	proof	issue-issue.*has goals
+rules/05-http/tests/mutations/issue-link-of-10-minutes.diff	50aaa45ded18e508e3b830d8a6b74c4713825e633a950a2467c5a06daec8b347	proof	issue-issue.*has goals
+rules/05-http/tests/mutations/issue-session-of-366-days.pair.diff	6fbf2775949c91fa56cee441929da11b364b7c2cf3591c1a024c04fdfec77163	oracle	AssertionError.*: issue
+rules/05-http/tests/mutations/lan-address-of-another-host.diff	e9f489b5166b72c92c346ac8b1fdd05af0cbe1b6dee1d7c41fc868201c84711e	proof	lan-is_plain.*has goals
+rules/05-http/tests/mutations/lan-cookie-goes-back.diff	f414654443bd067bde493e45f4bc8d5c6677f3f7e5646cea7f5aba33b4959a8e	proof	lan-is_passed_back.*has goals
+rules/05-http/tests/mutations/lan-post-without-origin.diff	2ba5b3c56ae8706cafcfdf932d7370572b5ce3a4aceb7813ff45d29bf81e1708	proof	lan-lan_gate.*has goals
+rules/05-http/tests/mutations/origin-missing-passes.diff	dad0610ffc3d5cf2effa3f03cdc3a0148f2eaa978e07f5f83cb011499b204c2b	proof	origin-same_origin.*has goals
+rules/05-http/tests/mutations/pages-case-without-runs.diff	bf0f363d13bed9b7b0ae09c7fba8e2aa0e5efa0b4ce54ee305989297eec55eb0	proof	pages-is_found.*has goals
+rules/05-http/tests/mutations/text-tab-is-no-space.diff	7526cfba7da3375fec92acccc4d1caaa240b67010f6fc63bf62291df5b88140e	proof	text-skip_spaces.*has goals
+rules/05-http/tests/mutations/token-too-long.diff	f2c097350aa152f9640d49775ebb6d6e17228dc21e066d6cf0f66e33a67e0fd8	proof	token-is_token.*has goals
+rules/06-redact/tests/mutations/dispatch-path-unchecked.diff	fe8d9af2184c6e42f1668dabcf0a853316f1217017bfbfcc105510ee7a8de4dc	proof	`dispatch` has goals
+rules/06-redact/tests/mutations/dispatch-unit-of-65536.diff	04aa8335a29e8862bebb26bdd2345e8270679f2a16be0ea5996ae0e7d62321c2	proof	`are_units` has goals
+rules/06-redact/tests/mutations/dispatch-unknown-op.diff	11938e43d3c8d53d70c3a3f998a9544c8bce6f95e3b8ff22eeed589b675c0c9c	proof	`dispatch` has goals
+rules/06-redact/tests/mutations/evidence-mail-without-dot.diff	21878ff43535c374190089ca4d1cd80460035985fad3cf8fd3ae2dc416060a77	proof	`evidence-is_email` has goals
+rules/06-redact/tests/mutations/evidence-site-without-dot.diff	2df9a77947c1d46af0099b322075118d6c1169077d866f1c3836bf8db24d392a	proof	`evidence-is_site` has goals
+rules/06-redact/tests/mutations/full-2001-units.diff	34090bfe5b6b7e73421f4a20f0f18e47efa8945486e7410bfc1720280d979553	proof	`full-redact` has goals
+rules/06-redact/tests/mutations/full-logins-before-values.diff	dc3d9c0be486bc95626637e0ff2e5b07db4f4cc504742d34ae7b978269416e05	proof	`full-redact_full` has goals
+rules/06-redact/tests/mutations/full-without-bearer.diff	6474999c9e6f0482e7ad379898060d9f84ade8cc28553014cabba6370cd3ed6f	proof	`full-redact_full` has goals
+rules/06-redact/tests/mutations/lines-arguments-stay.diff	55b745a6b19610e33ed5514126d5e5ddb5a93a633dc9b7c7847adfb17d7d1f25	proof	`lines-launches` has goals
+rules/06-redact/tests/mutations/lines-header-ends-at-space.diff	4ae99932d6afbdb7d9194969acff983695a9ae89c2c8b56b91eb5634224199bc	proof	`lines-headers` has goals
+rules/06-redact/tests/mutations/logins-name-stays.diff	f6249b19bd52eed947810d6f2702e58e19b0d627874e07714d2cd38498eedaf2	proof	`logins-logins` has goals
+rules/06-redact/tests/mutations/logins-password-with-slash.diff	951f06933bf13f7d169746dc236173484301748bcfeeb1c42421e3c21de82edc	proof	`logins-is_login` has goals
+rules/06-redact/tests/mutations/names-after-a-digit.pair.diff	b74560df1841cc5c52e1da27db96e8d9a747084f6b65efac211fd5ade3feeec6	oracle	AssertionError.*: hide_names
+rules/06-redact/tests/mutations/names-hidden-inside-a-word.diff	660f8896dc89bda549c18e8bb86be4de98cbad83b56d88977d10356903f8cb87	proof	`names-hide_names` has goals
+rules/06-redact/tests/mutations/names-shown-inside-a-word.diff	a19116640333f809f952398d96a7c8d95c9790f28b3f04689fbd5e8bed0a0685	proof	`names-show_names` has goals
+rules/06-redact/tests/mutations/opinion-any-status.diff	c1b9014580f6ef17b0661cef699c57de1c2f05591c7cb7ff63dd1a94ad4f2494	proof	`opinion-status_of` has goals
+rules/06-redact/tests/mutations/opinion-body-as-it-came.diff	0f0e08778d1761755b6491cd5cf46fb20c20d5016aeec9b498fc9147998aa460	proof	`opinion-read_opinion` has goals
+rules/06-redact/tests/mutations/pairs-open-quote-hides-next-line.diff	729f3987f22d065b661068650a58c8dc68dfbba21300ffe1e78f125a0c1508e8	proof	`pairs-is_inside` has goals
+rules/06-redact/tests/mutations/pairs-quoted-value-ends-at-space.diff	0c80ad8ae6707a83a9897895d6fc08f84f039a270f8926176b0c8ee752b89a8d	proof	`pairs-goes` has goals
+rules/06-redact/tests/mutations/pairs-quoted-value-stays.diff	b0452e552c11a1242c33cb5ac4282010911306fe155d9fd44f02fca864d2e3de	proof	`pairs-goes` has goals
+rules/06-redact/tests/mutations/pairs-value-ends-at-slash.diff	cb08f7a1147c5a46ad8fd89d817f35bce669096907ac188ef68218fc2adde82e	proof	`pairs-is_value` has goals
+rules/06-redact/tests/mutations/paths-account-stays.diff	7aa5e4043b71420a60896637a3aa5c84406fa9e0ecc6318a2f7923e1fb4fef30	proof	`paths-last_name` has goals
+rules/06-redact/tests/mutations/record-key-with-secret.diff	cfa28f8d5065eed4e02c991d74533a0a663bc6eba00d493627bdca0f2ad64577	proof	`record-refuses_entry` has goals
+rules/06-redact/tests/mutations/record-open-pairing.diff	8d9836832b152eda60cb78d9b110cbcc70408bbc6abf22e0aac1d1212614f308	proof	`record-capture_of` has goals
+rules/06-redact/tests/mutations/search-capitals-differ.diff	b45c047f25c2d0640a16020b3e09d93728fd1ee17956f8b6c69a08d323b6afa0	proof	`search-begins` has goals
+rules/06-redact/tests/mutations/strip-keeps-zero-width.diff	edc3555ddef6663b6936efff4db150ac1f0ffa2dd7a132782daf711d3282c960	proof	`strip-is_control` has goals
+rules/06-redact/tests/mutations/strip-sequence-stays-open.diff	d497b26857894782805bb9877c1aaba4089f8c8854cad1f942a65bb4b479d859	proof	`strip-strip` has goals
+rules/06-redact/tests/mutations/tokens-bearer-needs-one-space.diff	1e426f27b6f5f9e6768ed851824dfc31d36ab5c5a999dc9acddcdb553119ffa8	proof	`tokens-is_token_next` has goals
+rules/06-redact/tests/mutations/tokens-jwt-of-two-parts.diff	6863af17e2d631c066f20e002baa86d84cbf8e9705ed1e3fa993a2c8172c5a54	proof	`tokens-jwt_at` has goals
+rules/06-redact/tests/mutations/tokens-key-of-9.pair.diff	feda8afc69d71b85239da2101e15a6999105d9c596215f365acf03c945e32171	oracle	AssertionError.*: redact_full
+rules/06-redact/tests/mutations/tokens-key-with-underscore.diff	63fd74d4ffff43c0f950a7d6571af59d067085a413075b11525113d30df09e37	proof	`tokens-is_key_of` has goals
+rules/06-redact/tests/mutations/triage-new-key-in-heading.diff	531d1f04deff1c72c8beb254c7ab8c9dee7009c3130a004e39440b8429e763f9	proof	`triage-is_safe` has goals
+rules/06-redact/tests/mutations/triage-other-key-cases.pair.diff	66947fd49f76a3e2440c26930ca178f2d75adf3ef70a42325e39fb1575fa74dc	oracle	AssertionError.*: is_safe
+rules/06-redact/tests/mutations/triage-shown-secret.diff	82761331cc3af0ecce1bdaa280dada70ca888f5f47af14fa44a6373055b95556	proof	`triage-is_safe` has goals
+rules/06-redact/tests/mutations/units-tab-is-no-space.diff	fcd87245d690dd95a7fc056652e17cfc41e7820bcd2b99f848f31af346c8854c	proof	`units-is_space` has goals
+rules/07-result/tests/mutations/batch-done-before-its-reviews.diff	811f4448df489e96e80d660f300a134d395006afb6a9203c2de322f028d72d80	proof	batch-batch_status.*has goals
+rules/07-result/tests/mutations/batch-page-of-19.pair.diff	452038b65846b8992ac2272f1ad7d8c1e2833b07ec858b119342c9e126b125fb	oracle	AssertionError.*: batch_status
+rules/07-result/tests/mutations/db-every-skip-on-purpose.diff	ecb97d2aedcd394bcd86f47101cc3f7c3f5922c976921af61dbe43ac66076749	proof	db-db_step.*has goals
+rules/07-result/tests/mutations/dispatch-unknown-op.diff	2893bdaf5c27fe8141eef693a3cc15ad3d25328187bc32e19f897de56b6057c4	proof	`dispatch` has goals
+rules/07-result/tests/mutations/error-frame-as-message.diff	ef39b60379baed8d05d1c07e40bdf537bdc9211ba83db8a962bc703f517ac894	proof	error-first_told.*has goals
+rules/07-result/tests/mutations/files-parent-is-read.diff	464b32e9e262b2facc74a2647379ee4c03d9509c1848e8fa8657c3f64393930c	proof	files-is_inside.*has goals
+rules/07-result/tests/mutations/health-unqualified-pass.diff	5cdb800ac9409619a959add2458afea3aaec91c23884fa55b9d00e55d3fe6221	proof	health-verdict.*has goals
+rules/07-result/tests/mutations/invitation-mark-too-many.diff	ffd53891c7888c4830b1d0f69f1194c8ca8aa593bc57ebf55afa50c4cde50158	proof	invitation-invitation_end.*has goals
+rules/07-result/tests/mutations/media-cold-start-with-two-films.pair.diff	7369af56651da2f08dd3e8f6acfb272689668cda10c54f227b7d3d243af1c6e8	oracle	AssertionError.*: lacks_media
+rules/07-result/tests/mutations/media-film-of-a-live-process.diff	3c3ce8b06c8b5ae38dd04ba3cca01d920f9a3a2e5ff4be4863e1be9efb49cfba	proof	media-accepts_media.*has goals
+rules/07-result/tests/mutations/playwright-skipped-database-passes.diff	cf93a9914eaba5fb52dfc84f5850a7898b3da089329120e883317770887387f5	proof	playwright-step_end.*has goals
+rules/07-result/tests/mutations/run-fatal-error-as-failure.diff	943299b2fcd886d176e28d0e0ec885415bd3022a06aae62668926547494dafe3	proof	run-status_of.*has goals
+rules/07-result/tests/mutations/stage-calls-on-another-model.diff	081240af50f56c9db06f9f0eb08866cdd18625c47586f3a1b199cb183c8150cc	proof	stage-prove_stage.*has goals
+rules/07-result/tests/mutations/stage-second-model-ignored.diff	4c9a0558257ba58e1e443d98016f14c34fcceabe096bd629aa608903c2463608	proof	stage-is_only.*has goals
+rules/07-result/tests/mutations/stage-triage-at-any-stage.pair.diff	82e973f5f50281663ce89fb9e19368883530f7a523998241d6c09394f789a196	oracle	AssertionError.*: prove_stage
+rules/07-result/tests/mutations/step-skipped-as-passed.diff	a70aec93b6bf86622f16a3ae6d42d0cd3f42d1b14c31de0b6eb0261d8a5c8fa3	proof	step-shown.*has goals
+rules/08-supervise/tests/mutations/agent_other_run.diff	d730c60feae445786e5f87e015597c861e28e89f1b93cb18162c9e1c77464a09	proof	agent-check_end.*has goals
+rules/08-supervise/tests/mutations/case_dots.diff	e9596fd5cb910e7266ff8340915533f67b0b1bbcfd4110550092c260411ffe4c	proof	case-is_name.*has goals
+rules/08-supervise/tests/mutations/case_env.diff	9697a683f351db0816d7ccfe785ebb9755b2db378f10f47519cbcaedb2f5980f	proof	case-check_case.*has goals
+rules/08-supervise/tests/mutations/dispatch_swap.diff	3bb97c33fec76b4c88463dff13ab0ed25eb8d9a71f2e300996a0d78d57f64794	proof	`run_rules` has goals
+rules/08-supervise/tests/mutations/dispatch_unknown.diff	07bbc3e1df44a39b53017c6b07106bb0bbcd18e729f48066995afe0d65d442e9	proof	`dispatch` has goals
+rules/08-supervise/tests/mutations/env_leak.diff	bd7e6f6c4c07b2e28da8d7d5d2815a3e5dba8201e38a372833bfa54f9b12beb3	proof	env-env_allowed.*has goals
+rules/08-supervise/tests/mutations/env_target.diff	b07bcbb0f7a12fff75beb17222549ce3785f4f1f898f31ecc31daad4da4c4e51	proof	env-with_model.*has goals
+rules/08-supervise/tests/mutations/gateway_model.diff	7d74f9c99ed42944b9db53e862d4245cf7efc32f6d3e9f66da85f1d8d7633788	proof	gateway-check_completion.*has goals
+rules/08-supervise/tests/mutations/gateway_status.diff	bf90b6fbf75a6f67cb2a383f78b37c01fa1f92d7d905cd5334c565f067e5e593	proof	gateway-lite_step.*has goals
+rules/08-supervise/tests/mutations/grace.pair.diff	3e5c831ccf919f7afd49056abeefa2cd36782b3f2c34211c321cddb433c42479	oracle	AssertionError.*: limits
+rules/08-supervise/tests/mutations/opus_stream.diff	f1b125e84f41fc0487807154c561b957675d6cf444b22fa89ac9bced8dd96835	proof	opus-opus_step.*has goals
+rules/08-supervise/tests/mutations/reason_line.diff	28a174217998c0ae67f48a4499d151f3261ddfa7b24a57619951e8e8d00f7a7a	proof	reason-is_line.*has goals
+rules/08-supervise/tests/mutations/reason_size.pair.diff	6c0b174b0e0f8444849084d3ae670819a59c9cbf5d11bfecea2b4d32b8a87cc5	oracle	AssertionError.*: check_verdict
+rules/08-supervise/tests/mutations/refusal_order.diff	9e15841f0affb3b20f6e135e7e9c6995b7d09a65569709f411d01f2f6a083016	proof	refusal-stage_refusal.*has goals
+rules/08-supervise/tests/mutations/reply_tag.diff	2a16ee551cdc17f9360ae8f2ec2874b64bcd4f4d743d9364c7f366b1c8995d38	proof	reply-parse_reply.*has goals
+rules/08-supervise/tests/mutations/reply_tool.diff	5f98ef5639f18ed69dd530b906979b27e9ce6d05484dc2c84f494621e04d925f	proof	reply-check_call.*has goals
+rules/08-supervise/tests/mutations/request_size.diff	a8a30f71945d2b5e16b1068f07141dc54f56c3ddb7d6267c3df82437480939a4	proof	request-check_images.*has goals
+rules/08-supervise/tests/mutations/routing_images.diff	5a05aecd794f1db8f5b0efc98e690aab81e1e954d96018a1126e756179bd82c6	proof	routing-review_way.*has goals
+rules/08-supervise/tests/mutations/routing_key.diff	3c25b48b5b1ace31651d157407eef6be279cd04cdcbf718fe06fe1d7240b43a1	proof	routing-model_spec.*has goals
+rules/08-supervise/tests/mutations/runs_first.diff	e1b7fd0c6871376b52d2ab4e8fd6ea74542f5f33392031a470f887eee777d032	proof	runs-logged.*has goals
+rules/08-supervise/tests/mutations/runs_mismatch.diff	1ef78dc03ea581d3795505aad898fdf04c75f886c3ee55fb02781fe0acc81f65	proof	runs-logged.*has goals
+rules/08-supervise/tests/mutations/runs_priority.diff	8cb35cf089465bea9ba8af067016fd0ad2268e66930b37790d940789a1a56293	proof	runs-model_in.*has goals
+rules/08-supervise/tests/mutations/runs_twice.diff	dfc44d61317b16eb3044a1ba0626cebb068903514e62116f61b8445985925082	proof	runs-is_last.*has goals
+rules/08-supervise/tests/mutations/stage_exit.diff	2baf94f965be7678805804e1aed1062b01198a28b6a420b5c9d7496f8a80e828	proof	stage-check_stage.*has goals
+rules/08-supervise/tests/mutations/stage_signal.diff	3dee214430b8058b06bc83dd06c03cc95af0a1f87ed65fa94b3c693e2e0976b9	proof	stage-is_clean.*has goals
+rules/08-supervise/tests/mutations/sweep_looks.pair.diff	6dfdbf8e3cec0b6077edc8f4e7d899e6a292b8da54d9f7b4b605c3578819e673	oracle	AssertionError.*: sweep
+rules/08-supervise/tests/mutations/sweep_marked.diff	70d0476a716d6b7637fcc2b598921bed49a63dad413b10966b3f8eb0dc2c3ab8	proof	sweep-is_left.*has goals
+rules/08-supervise/tests/mutations/text_boundary.diff	b6eceb8d0308b7ef6d581b16730183ff745a1fbbbb4da34c8cab455189f1d58f	proof	text-has_word.*has goals
+rules/08-supervise/tests/mutations/triage_threshold.diff	0748a0f9d5caca84626e6fa262b15bdbe6dbdfbd7cf68a5e88ed56446abe9b65	proof	triage-after_decision.*has goals
+rules/08-supervise/tests/mutations/triage_unusable.diff	5ba2f739fc3ae996c36792013aa5de6a2165ded192f48a768eb91b5328a45855	proof	triage-triage_step.*has goals
+rules/08-supervise/tests/mutations/verdict_malformed.diff	0230c30659ea27ccb9c956a6a8e4a7e146da52383196c83915a41f6d00ee3935	proof	verdict-check_verdict.*has goals
+rules/08-supervise/tests/mutations/watch_grace.diff	e7a76aa0d1a0bf5085503cf3052c44387b6bc2c09370876d481cb9e6110f4bde	proof	watch-after_stop.*has goals
+rules/08-supervise/tests/mutations/watch_limit.diff	b54e43e37419c4b078c3ad3296f1a5ff79c02a5b903ec712a0a5de4482ff9958	proof	watch-next_action.*has goals
+rules/08-supervise/tests/mutations/word_underscore.pair.diff	ba451db6734f3cbcc08bd2fc2100c938fecb5d6c3838a38c89dc6bebe9982b79	oracle	AssertionError.*: stage_refusal
+rules/09-timeline/tests/mutations/budget-exact.pair.diff	0f323f99d6db357c6be3e1c1089d80a6797f30787af58f275ad2f5c1131e6f04	oracle	AssertionError.*: budget
+rules/09-timeline/tests/mutations/dispatch-unknown-op.diff	f55a713633604cbbeda6e9feed6d7811ece2f4a13c7451fd36a91cd06ed3382e	proof	`dispatch`.*has goals
+rules/09-timeline/tests/mutations/execution-any-skip.diff	8b796fe2b4d7282b2eb3f45ec52ae1ba1f5a1cd148e1099452ee622b51fa0e87	proof	execution-may_skip.*has goals
+rules/09-timeline/tests/mutations/flow-long-verb.diff	92d5a6e3b5b59bba7b4ea9d074a4dfd5319ef03973c9f68db10a22e8d545904f	proof	flow-is_verb.*has goals
+rules/09-timeline/tests/mutations/frames-lost-moment.pair.diff	f2e7c05df7731928084d5e624542dfc0ef90d0aacae29d6a31c00cc64906673f	oracle	AssertionError.*: frames
+rules/09-timeline/tests/mutations/frames-merge-apart.diff	282a356ca63b38746e0f0a3c9885bfe658546903b366ae5b5e2138d88e0065c5	proof	frames-merge.*has goals
+rules/09-timeline/tests/mutations/names-slash.diff	9a8057fe7ee9c073016202bf0b0d9a0ed50d6b59675182a6394bef6b677e7813	proof	names-file_name.*has goals
+rules/09-timeline/tests/mutations/pick-five.diff	f7f988d6c47570cabbb0597c404e554b43d573f865bbb98d6559482a36f9cc78	proof	pick-last_four.*has goals
+rules/09-timeline/tests/mutations/pick-repeats.diff	986ced1dd80905d842fe5b6b31a4477a20199ffebd4edfddb234da2ced678808	proof	pick-choices.*has goals
+rules/09-timeline/tests/mutations/reads-folder-above.diff	d25f1f4e56ee10354b4870ade606d6fa865ab2b377cc921aaca113beb6509d3c	proof	reads-next.*has goals
+rules/09-timeline/tests/mutations/reads-over-32-mib.diff	f81d8d675e7376ecd554077432eedd16977918226e04f8f7711936787feecf11	proof	reads-budget.*has goals
+rules/09-timeline/tests/mutations/seats-unknown-stays.pair.diff	e9f1de0030aaa9b5792a17d2141f515824a2a714887e91fde37bfddcab01d3e8	oracle	AssertionError.*: seats
+rules/09-timeline/tests/mutations/shots-same-moment.diff	6e31cec8b2a0ff125dde7e55f47303467d347b94f7b805a08c61c38797ce8bd2	proof	shots-goes_first.*has goals
+rules/09-timeline/tests/mutations/steps-skipped-as-passed.diff	15b845e788be2281fc071e2cec9ab9a84acb27e1748734e63498886e3d6a2f42	proof	steps-takes_status.*has goals
+rules/09-timeline/tests/mutations/tasks-same-moment.diff	7bf946f0ad73440fdfdb47a7b73a5c0b48d1f0ddd981aa35b52a2357200aeb46	proof	tasks-place.*has goals
+rules/10-record/tests/mutations/automation-broken-case-counts.diff	3306d93ffc5fc0b0090223e78211b84067e59f0232477fd88636fd04595e5d47	proof	automation-completion.*has goals
+rules/10-record/tests/mutations/dispatch-unknown-op.diff	7e3ce89a8b6682a8e9b9d0abc8a611a4fed63b3d8575aeb2341c5e93d0c2ab53	proof	`dispatch` has goals
+rules/10-record/tests/mutations/finish-unseen-absence.diff	71432a49c6666a2c348a125223373fc82bbea619177d6af9aca5a3236dcbae11	proof	finish-is_unseen.*has goals
+rules/10-record/tests/mutations/launch-env-file-ignored.diff	a2b93d3ff22541fc6401b4a0d255b117f81392ec2b89c5b96ed5f5b1b4c78a30	proof	launch-check_launch.*has goals
+rules/10-record/tests/mutations/launches-rerun-while-running.diff	1f93d83b0bf19fd027db40b33e196cce545a654b99691c4ab2fcaf36663dbbc7	proof	launches-is_active.*has goals
+rules/10-record/tests/mutations/loading-limit-excluded.diff	64ce08477dad5e5fde56b03d7f1a237442f1c8e8c7fc796b970d5ce3e939803c	proof	loading-late.*has goals
+rules/10-record/tests/mutations/options-flag-twice.diff	95ea58810a774103e20fb26f75ab5bce3e01eed34b57bdcc1189af0bd53a59fc	proof	options-put.*has goals
+rules/10-record/tests/mutations/policy-cuts-evaluation.diff	75c3d5d4c9dc31344ed1548579c241ab3808abaef65ddaddebaa9ce5187e7543	proof	policy-guard_node.*has goals
+rules/10-record/tests/mutations/session-skipped-database-passes.diff	c095a946a0676abccb3481523d8983bda9409a512afd2c027f2d2e82c70ea4dd	proof	session-before_evidence.*has goals
+rules/10-record/tests/mutations/steps-raw-shown-as-own.diff	12ec6d2f3550a7e84e55f739edf74538a31cac4b4b6db60a90f6b34f1656d255	proof	steps-keys_title.*has goals
+rules/10-record/tests/mutations/steps-reload-is-no-change.diff	5451ec3ed7f0ff64c97ed9b1265a379aa6dcdd5e5335c19b71afb38ffc5bf7e9	proof	steps-is_change.*has goals
+rules/10-record/tests/mutations/steps-title-one-longer.pair.diff	d0a5aeecd42cbba1b272f75fec2b8c094ea518559e157ea4836c1646df637eb9	oracle	AssertionError.*: title_cut
+rules/10-record/tests/mutations/validation-ignores-failure.diff	5f7249ba64a418c4bd05ad6e9e8dd359943297128670db1923a694bd90340961	proof	validation-has_failed.*has goals
+rules/10-record/tests/mutations/validation-one-second-over.pair.diff	80559b263950b621b6621a0db4a8a9b0cc1950ed4a665ce848d5d8f0ff62a1a3	oracle	AssertionError.*: validate_step

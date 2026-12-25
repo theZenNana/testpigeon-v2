@@ -1,0 +1,13 @@
+# expect: runs-model_in.*has goals
+# When the summary names a model, the log is not read. The mutation reads the log all the same.
+--- a/rules/08-supervise/supervise_stage/src/runs.rt
++++ b/rules/08-supervise/supervise_stage/src/runs.rt
+@@ -104,7 +104,7 @@
+     ensures { result ≡ specs.model_in it.now expected.now }
+ {
+     match &it.summary {
+-        Some(model) => summed(expected, model),
++        Some(_) => logged(expected, &it.log),
+         None if is_e2e(&it.path) || is_eval(&it.path) => logged(expected, &it.log),
+         None => ActualModel::Unknown,
+     }

@@ -1,0 +1,131 @@
+//! A run of a case without a model: when it starts, which steps run and how it ends.
+
+use crate::step::is_db_check;
+use crate::{AFTER_ALL, BASE_URL, QA_ID, TRUE};
+use result_wire::{NodeFacts, NodeFlaw, PhaseFacts, PlaywrightEnd, PlaywrightFacts, Ran, StartFacts, StartFlaw, StepEnd, StepFacts, Template};
+use tp2_model::names::same;
+use tp2_paths::identifiers::is_commit;
+use tp2_paths::text::after;
+use tp2_plan::variables::has_opening;
+use tp2_queue::lists::has;
+
+/// Why a run does not start: the case changed since it was queued, the checks of the database are off, or it has no steps, so
+/// it would pass without testing anything.
+pub fn playwright_start(it: &StartFacts) -> Option<StartFlaw>
+    ensures { result ≡ specs.playwright_start it.now }
+{
+    if !same(&it.hash, &it.queued_hash) {
+        return Some(StartFlaw::Changed);
+    }
+    let is_checked = match &it.verify_db {
+        Some(verify_db) => same(verify_db, &TRUE),
+        None => true,
+    };
+    if !is_checked {
+        Some(StartFlaw::DatabaseOff)
+    } else if it.steps == 0 {
+        Some(StartFlaw::NoSteps)
+    } else {
+        None
+    }
+}
+
+fn first_unknown(are_known: &[bool]) -> Option<u64>
+    ensures { result ≡ specs.first_unknown are_known.now }
+{
+    let mut at: usize = 0;
+    for it in are_known {
+        if !*it {
+            return Some(at as u64);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// Every step is checked before the browser starts. The pack names its page, and each node is one that needs no model.
+pub fn playwright_nodes(it: &NodeFacts) -> Option<NodeFlaw>
+    ensures { result ≡ specs.playwright_nodes it.now }
+{
+    if !it.has_base_url {
+        return Some(NodeFlaw::NoBaseUrl);
+    }
+    match first_unknown(&it.are_known) {
+        Some(at) => Some(NodeFlaw::Unknown(at)),
+        None => None,
+    }
+}
+
+/// The text with its variables replaced, in one pass: what replaces a variable is not read again.
+fn fill(text: &[u8], qa_id: &[u8], base_url: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.fill qa_id.now base_url.now text.now }
+{
+    let mut out = Vec::new();
+    let mut inside: usize = 0;
+    let mut rest = text;
+    while let [byte, next @ ..] = rest {
+        if inside > 0 {
+            inside -= 1;
+        } else if after(&QA_ID, rest).is_some() {
+            out.extend_from_slice(qa_id);
+            inside = 6;
+        } else if after(&BASE_URL, rest).is_some() {
+            out.extend_from_slice(base_url);
+            inside = 9;
+        } else {
+            out.push(*byte);
+        }
+        rest = next;
+    }
+    out
+}
+
+/// A text of a step with `${qaId}` and `${baseUrl}` replaced. A `${` that is still in it refuses the case.
+pub fn fill_text(it: &Template) -> Option<Vec<u8>>
+    ensures { result ≡ specs.fill_text it.now }
+{
+    let out = fill(&it.text, &it.qa_id, &it.base_url);
+    if has_opening(&out) { None } else { Some(out) }
+}
+
+/// After a failure only the steps of `afterAll` still run, until one of them fails.
+pub fn step_runs(it: &PhaseFacts) -> bool
+    ensures { result ≡ specs.step_runs it.now }
+{
+    it.failed.len() == 0 || (same(&it.phase, &AFTER_ALL) && !has(&it.phase, &it.failed))
+}
+
+/// How a step ended. A check that skipped the database fails, since nothing was checked.
+pub fn step_end(it: &StepFacts) -> StepEnd
+    ensures { result ≡ specs.step_end it.now }
+{
+    if it.has_thrown {
+        return StepEnd::Threw;
+    }
+    if is_db_check(&it.node) && it.is_skipped {
+        return StepEnd::SkippedDatabase;
+    }
+    match &it.commit {
+        Some(commit) => if is_commit(commit) { StepEnd::PassedOnCommit } else { StepEnd::Passed },
+        None => StepEnd::Passed,
+    }
+}
+
+fn has_failed_step(steps: &[Ran]) -> bool
+    ensures { result ≡ specs.has_failed_step steps.now }
+{
+    for it in steps {
+        if matches!(*it, Ran::Failed) {
+            return true;
+        }
+    }
+    false
+}
+
+/// A run succeeds only without a failed step and without an error before or after its steps, which is one of the infrastructure.
+pub fn playwright_end(it: &PlaywrightFacts) -> PlaywrightEnd
+    ensures { result ≡ specs.playwright_end it.now }
+{
+    let is_infrastructure = it.has_setup_error || it.teardown_errors > 0;
+    PlaywrightEnd { is_success: !is_infrastructure && !has_failed_step(&it.steps), is_infrastructure }
+}

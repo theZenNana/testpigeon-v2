@@ -1,0 +1,13 @@
+# expect: files-valid_link.*has goals
+# A report link still opens at the moment it expires. The mutation closes it then.
+--- a/rules/05-http/http_model/src/files.rt
++++ b/rules/05-http/http_model/src/files.rt
+@@ -25,7 +25,7 @@
+     ensures { result ≡ specs.valid_link it.now }
+ {
+     match it.expires {
+-        Some(expires) => it.is_signed && expires >= -MAX_SAFE && expires <= MAX_SAFE && it.now <= expires,
++        Some(expires) => it.is_signed && expires >= -MAX_SAFE && expires <= MAX_SAFE && it.now < expires,
+         None => false,
+     }
+ }

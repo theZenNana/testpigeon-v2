@@ -1,0 +1,15 @@
+//! One run on the machine code. The proofs cover the rules, and the vectors of the domain cover the binary.
+
+use crate::{paths, redact, redact_full};
+
+#[test]
+#[partial]
+fn redacts_on_machine_code() {
+    // `x://u:secret=a/b;@h` and `x://[redacted]@h`
+    let hidden = redact_full(&[120, 58, 47, 47, 117, 58, 115, 101, 99, 114, 101, 116, 61, 97, 47, 98, 59, 64, 104]);
+    assert!(hidden == [120, 58, 47, 47, 91, 114, 101, 100, 97, 99, 116, 101, 100, 93, 64, 104]);
+    // `/home/a/b`
+    assert!(paths(&[47, 104, 111, 109, 101, 47, 97, 47, 98]) == [98]);
+    let long = redact(&vec![120; 2001]);
+    assert!(long.len() == 2001 && long[1999] == 120 && long[2000] == 8230);
+}

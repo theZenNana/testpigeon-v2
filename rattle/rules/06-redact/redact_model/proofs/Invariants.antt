@@ -1,0 +1,104 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use cond, length, true, false, ◌++◌, ◌≡◌, ◌∷◌, []
+from Rattle.redact_model.crate.given use
+    lines-headers-given, lines-is_over-given, lines-launches-given, logins-is_login-given, logins-logins-given,
+    pairs-pairs-given, paths-last_name-given, paths-paths-given, strip-is_sequence-given, strip-strip-given,
+    tokens-are_parts-given, tokens-bearers-given, tokens-is_long-given, tokens-is_token_next-given, tokens-jwts-given,
+    tokens-keys-given
+use Rattle.redact_model.specs as specs
+
+-- What is written and what the rest will give make the whole answer.
+abbrev pub strip-strip {𝓁} : strip-strip-given {𝓁, _}
+strip-strip = record {
+  loop-rest = λ now. now.out ++ specs.strip now.at now.rest.now ≡ specs.strip 0 now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub lines-launches {𝓁} : lines-launches-given {𝓁, _}
+lines-launches = record {
+  loop-rest = λ now. now.out ++ specs.launches now.at now.rest.now ≡ specs.launches 0 now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub lines-headers {𝓁} : lines-headers-given {𝓁, _}
+lines-headers = record {
+  loop-rest = λ now. now.out ++ specs.headers now.at now.rest.now ≡ specs.headers 0 now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub tokens-bearers {𝓁} : tokens-bearers-given {𝓁, _}
+tokens-bearers = record {
+  loop-rest = λ now. now.out ++ specs.bearers now.at now.rest.now ≡ specs.bearers 0 now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub tokens-jwts {𝓁} : tokens-jwts-given {𝓁, _}
+tokens-jwts = record {
+  loop-rest = λ now. now.out ++ specs.jwts now.at now.rest.now ≡ specs.jwts 0 now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub tokens-keys {𝓁} : tokens-keys-given {𝓁, _}
+tokens-keys = record {
+  loop-rest = λ now. now.out ++ specs.keys now.at now.rest.now ≡ specs.keys 0 now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub logins-logins {𝓁} : logins-logins-given {𝓁, _}
+logins-logins = record {
+  loop-rest = λ now. now.out ++ specs.logins now.at now.rest.now ≡ specs.logins 0 now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub pairs-pairs {𝓁} : pairs-pairs-given {𝓁, _}
+pairs-pairs = record {
+  loop-rest = λ now. now.out ++ specs.pairs now.at now.rest.now ≡ specs.pairs 0 now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub paths-paths {𝓁} : paths-paths-given {𝓁, _}
+paths-paths = record {
+  loop-rest = λ now. now.out ++ specs.paths now.at now.rest.now ≡ specs.paths 0 now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+-- What is left to read gives the same answer as the whole.
+abbrev pub strip-is_sequence {𝓁} : strip-is_sequence-given {𝓁, _}
+strip-is_sequence = record {
+  loop-unit = λ now. specs.ends_sequence now.is_late now.unit-iterator ≡ specs.is_sequence now.args.text.now;
+}
+
+abbrev pub lines-is_over {𝓁} : lines-is_over-given {𝓁, _}
+lines-is_over = record {
+  loop-unit = λ now. specs.is_over now.unit-iterator ≡ specs.is_over now.args.text.now;
+}
+
+abbrev pub tokens-is_token_next {𝓁} : tokens-is_token_next-given {𝓁, _}
+tokens-is_token_next = record {
+  loop-unit = λ now. specs.is_token_next now.unit-iterator ≡ specs.is_token_next now.args.text.now;
+}
+
+abbrev pub tokens-are_parts {𝓁} : tokens-are_parts-given {𝓁, _}
+tokens-are_parts = record {
+  loop-unit = λ now. specs.are_parts now.left now.is_started now.unit-iterator ≡ specs.are_parts now.args.dots false now.args.text.now;
+}
+
+abbrev pub tokens-is_long {𝓁} : tokens-is_long-given {𝓁, _}
+tokens-is_long = record {
+  loop-unit = λ now. specs.is_long now.left now.unit-iterator ≡ specs.is_long now.args.least now.args.text.now;
+}
+
+abbrev pub logins-is_login {𝓁} : logins-is_login-given {𝓁, _}
+logins-is_login = record {
+  loop-unit = λ now.
+    cond now.is_password (specs.is_password now.is_started now.unit-iterator) (specs.is_user now.is_started now.unit-iterator)
+      ≡ specs.is_login now.args.text.now;
+}
+
+abbrev pub paths-last_name {𝓁} : paths-last_name-given {𝓁, _}
+paths-last_name = record {
+  loop-unit = λ now. specs.last_name now.is_account now.best now.name now.unit-iterator
+    ≡ specs.last_name true (126 ∷ []) [] now.args.text.now;
+}

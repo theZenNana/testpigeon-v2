@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.supervise_model.specs.Lemmas.Laws use
+    cancel_comes_before_the_limit, ended_child_gets_no_signal, forced_child_gets_no_other_signal, gateway_key_needs_a_gateway_model,
+    kill_needs_a_stop_before, limit_ends_the_run, no_model_no_key, parent_is_no_case, secret_is_not_allowed, zombie_is_not_left
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)

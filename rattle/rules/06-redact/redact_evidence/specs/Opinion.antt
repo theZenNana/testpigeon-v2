@@ -1,0 +1,86 @@
+-- The opinion inside the answer of a reviewing model.
+
+from Rattle.redact_evidence.specs.Evidence use clean_evidence
+from Rattle.redact_text.specs use after, is_same, is_space
+from Rattle.redact_wire.types use codec-Answer, codec-Opinion, codec-Reading, codec-Status
+from RattleGenerated.Prelude use List, None, Option, Some, [], cond, drop, eqb, leb, length, take, ℕ, ◌+◌, ◌-◌, ◌∷◌, ◌||◌
+
+-- Three backticks and `json`.
+abbrev pub FENCE : List ℕ
+FENCE = [ 96, 96, 96, 106, 115, 111, 110 ]
+
+-- A new line and three backticks.
+abbrev pub CLOSE : List ℕ
+CLOSE = [ 10, 96, 96, 96 ]
+
+-- `confirmed`
+abbrev pub CONFIRMED : List ℕ
+CONFIRMED = [ 99, 111, 110, 102, 105, 114, 109, 101, 100 ]
+
+-- `disputed`
+abbrev pub DISPUTED : List ℕ
+DISPUTED = [ 100, 105, 115, 112, 117, 116, 101, 100 ]
+
+-- `unclear`
+abbrev pub UNCLEAR : List ℕ
+UNCLEAR = [ 117, 110, 99, 108, 101, 97, 114 ]
+
+abbrev pub trim_start : List ℕ → List ℕ
+trim_start [] = []
+trim_start (unit ∷ rest) = cond (is_space unit) (trim_start rest) (unit ∷ rest)
+
+-- How many units stand up to the last one that is no space. `at` were read before these, and `end` is the count so far.
+abbrev pub end_from : (at end : ℕ) → List ℕ → ℕ
+end_from _ end [] = end
+end_from at end (unit ∷ rest) = end_from (at + 1) (cond (is_space unit) end (at + 1)) rest
+
+abbrev pub trim : List ℕ → List ℕ
+trim text = take (end_from 0 0 (trim_start text)) (trim_start text)
+
+-- 10 is the new line, 9 the tab and 32 the space.
+abbrev pub block : List ℕ → Option (List ℕ)
+block [] = None
+block (unit ∷ rest) = cond (eqb unit 10) (Some rest) (cond (eqb unit 32 || eqb unit 9) (block rest) None)
+
+abbrev pub before_close : List ℕ → Option (List ℕ)
+before_close text =
+    cond (leb 4 (length text))
+      (cond (is_same CLOSE (drop (length text - 4) text)) (Some (take (length text - 4) text)) None)
+      None
+
+abbrev pub and_then : Option (List ℕ) → (List ℕ → Option (List ℕ)) → Option (List ℕ)
+and_then None _ = None
+and_then (Some text) step = step text
+
+abbrev pub fenced : List ℕ → Option (List ℕ)
+fenced text = and_then (and_then (after FENCE text) block) before_close
+
+abbrev pub or_whole : (whole : List ℕ) → Option (List ℕ) → List ℕ
+or_whole whole None = whole
+or_whole _ (Some inside) = inside
+
+abbrev pub opinion_text : List ℕ → List ℕ
+opinion_text text = or_whole (trim text) (fenced (trim text))
+
+abbrev pub status_of : List ℕ → Option codec-Status
+status_of text =
+    cond (is_same CONFIRMED text) (Some codec-Status.Confirmed)
+      (cond (is_same DISPUTED text) (Some codec-Status.Disputed)
+        (cond (is_same UNCLEAR text) (Some codec-Status.Unclear) None))
+
+abbrev pub accept : (status : codec-Status) (said : List ℕ) → codec-Reading
+accept _ [] = codec-Reading.BadBody
+accept status (unit ∷ rest) =
+    codec-Reading.Accepted (record { status = status; body = take 1100 (clean_evidence (unit ∷ rest)); })
+
+abbrev pub read_body : (status : codec-Status) → Option (List ℕ) → codec-Reading
+read_body _ None = codec-Reading.BadBody
+read_body status (Some text) = accept status (trim text)
+
+abbrev pub read_known : (status : Option codec-Status) → (body : Option (List ℕ)) → codec-Reading
+read_known None _ = codec-Reading.BadStatus
+read_known (Some status) body = read_body status body
+
+abbrev pub read_opinion : codec-Answer → codec-Reading
+read_opinion answer =
+    elim answer.status [ None ↦ codec-Reading.BadStatus | Some word ↦ read_known (status_of word) answer.body ]

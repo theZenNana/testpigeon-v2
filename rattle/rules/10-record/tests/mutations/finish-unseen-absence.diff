@@ -1,0 +1,13 @@
+# expect: finish-is_unseen.*has goals
+# An absent row proves a deletion only when a check saw it before. The mutation accepts an unseen one.
+--- a/rules/10-record/record_model/src/finish.rt
++++ b/rules/10-record/record_model/src/finish.rt
+@@ -55,7 +55,7 @@
+     ensures { result ≡ specs.is_unseen before.now step.now }
+ {
+     match step {
+-        Step::RowAbsent(row) => !was_seen(row, before),
++        Step::RowAbsent(row) => was_seen(row, before),
+         _ => false,
+     }
+ }

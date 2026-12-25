@@ -1,0 +1,22 @@
+-- What a child left running after its end.
+
+from Rattle.supervise_wire.types use codec-Process, codec-Sweep, codec-SweepStep
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, not, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub is_grouped : Option ℕ → codec-Process → Bool
+is_grouped None _ = false
+is_grouped (Some group) it = eqb it.group group
+
+-- 90 is `Z`, a zombie.
+abbrev pub is_left : Option ℕ → codec-Process → Bool
+is_left group it = not (eqb it.state 90) && (is_grouped group it || it.is_marked)
+
+abbrev pub leftovers : Option ℕ → List codec-Process → List ℕ
+leftovers _ [] = []
+leftovers group (it ∷ rest) = cond (is_left group it) (it.pid ∷ leftovers group rest) (leftovers group rest)
+
+abbrev pub if_left : List ℕ → codec-SweepStep
+if_left left = cond (eqb (length left) 0) codec-SweepStep.Clean (codec-SweepStep.Kill left)
+
+abbrev pub sweep : codec-Sweep → codec-SweepStep
+sweep it = cond (leb 20 it.attempt) codec-SweepStep.Survived (if_left (leftovers it.group it.processes))

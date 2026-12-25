@@ -1,0 +1,119 @@
+-- Signed report links, byte ranges of a video, report paths and spec files.
+
+from Rattle.http_model.specs.Lan use is_rooted
+from Rattle.http_model.specs.Text use lacks, lowered, number
+from Rattle.http_model.specs.Words use BYTES, HTM, HTML, PARENT, REPORT_DIR, SPEC, YAML, YML
+from Rattle.http_wire.types use codec-RangeAnswer, codec-RangeRequest, codec-ReportLink, codec-ReportPath, codec-Span
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_paths.specs use after, belongs, cut, cut_last, ends, word
+from Rattle.tp2_paths.types use Digit, Name
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, take, ℕ, ℤ, ◌&&◌, ◌++◌, ◌-◌, ◌∷◌, ◌||◌
+from RattleIntegers.Integer use leb_ℤ, negsuc, pos, ◌+ℤ◌
+
+-- The largest number of 64 bits with a sign.
+abbrev pub fits_i64 : ℤ → Bool
+fits_i64 n = leb_ℤ (negsuc 9223372036854775807) n && leb_ℤ n (pos 9223372036854775807)
+
+abbrev pub later : (now : ℤ) → (wait : ℕ) → Option ℤ
+later now wait = cond (fits_i64 (now +ℤ pos wait)) (Some (now +ℤ pos wait)) None
+
+-- One minute.
+abbrev pub link_expiry : (now : ℤ) → Option ℤ
+link_expiry now = later now 60000
+
+-- 2^53 - 1 on both sides of zero.
+abbrev pub is_safe : ℤ → Bool
+is_safe n = leb_ℤ (negsuc 9007199254740990) n && leb_ℤ n (pos 9007199254740991)
+
+abbrev pub is_open : (expires : Option ℤ) → (now : ℤ) → Bool
+is_open None _ = false
+is_open (Some expires) now = is_safe expires && leb_ℤ now expires
+
+abbrev pub valid_link : codec-ReportLink → Bool
+valid_link it = it.is_signed && is_open it.expires it.now
+
+abbrev pub is_empty : List ℕ → Bool
+is_empty text = eqb (length text) 0
+
+abbrev pub is_optional_number : List ℕ → Bool
+is_optional_number text = is_empty text || word Digit text
+
+abbrev pub least : ℕ → ℕ → ℕ
+least a b = cond (leb a b) a b
+
+abbrev pub start_of : (first last : List ℕ) → (size : ℕ) → ℕ
+start_of first last size = cond (is_empty first) (size - number last) (number first)
+
+abbrev pub end_of : (first last : List ℕ) → (size : ℕ) → ℕ
+end_of first last size = cond (is_empty first || is_empty last) (size - 1) (least (number last) (size - 1))
+
+abbrev pub part : (start end size : ℕ) → codec-RangeAnswer
+part start end size =
+    cond (ltb 0 size && leb start end) (codec-RangeAnswer.Part (record { start = start; end = end })) codec-RangeAnswer.Unsatisfiable
+
+abbrev pub span : (first last : List ℕ) → (size : ℕ) → codec-RangeAnswer
+span first last size =
+    cond (is_empty first && is_empty last) codec-RangeAnswer.Unsatisfiable
+      (part (start_of first last size) (end_of first last size) size)
+
+-- 44 is `,` and 45 is `-`.
+abbrev pub bounds : Option (List ℕ × List ℕ) → (size : ℕ) → codec-RangeAnswer
+bounds None _ = codec-RangeAnswer.Unsatisfiable
+bounds (Some it) size =
+    cond (is_optional_number it.0 && is_optional_number it.1) (span it.0 it.1 size) codec-RangeAnswer.Unsatisfiable
+
+abbrev pub one_range : Option (List ℕ) → (size : ℕ) → codec-RangeAnswer
+one_range None _ = codec-RangeAnswer.Whole
+one_range (Some range) size = cond (lacks 44 range) (bounds (cut 45 range) size) codec-RangeAnswer.Whole
+
+abbrev pub range_of : Option (List ℕ) → (size : ℕ) → codec-RangeAnswer
+range_of None _ = codec-RangeAnswer.Whole
+range_of (Some header) size = one_range (after BYTES (lowered header)) size
+
+abbrev pub byte_range : codec-RangeRequest → codec-RangeAnswer
+byte_range it = range_of it.header it.size
+
+abbrev pub is_html : List ℕ → Bool
+is_html path = is_rooted path && (ends HTML (lowered path) || ends HTM (lowered path))
+
+abbrev pub is_name : List ℕ → Bool
+is_name text = lacks 47 text && not (same text PARENT)
+
+abbrev pub is_in_report : (run : List ℕ) → Option (List ℕ × List ℕ) → Bool
+is_in_report _ None = false
+is_in_report run (Some it) = not (same run PARENT) && same it.0 REPORT_DIR && is_name it.1
+
+abbrev pub is_run_report : List ℕ → Bool
+is_run_report rest = elim (cut 47 rest) [ None ↦ false | Some it ↦ is_in_report it.0 (cut 47 it.1) ]
+
+abbrev pub is_placed : (root_name rest : List ℕ) → Bool
+is_placed root_name rest = cond (same root_name REPORT_DIR) (is_name rest) (is_run_report rest)
+
+abbrev pub is_report_path : Option (List ℕ) → (root_name rest : List ℕ) → Bool
+is_report_path None _ _ = false
+is_report_path (Some path) root_name rest = is_html path && is_placed root_name rest
+
+abbrev pub is_report : codec-ReportPath → Bool
+is_report it = is_report_path it.path it.root_name it.rest
+
+abbrev pub stem : List ℕ → List ℕ
+stem name =
+    cond (ends YAML name) (take (length name - 5) name) (cond (ends YML name) (take (length name - 4) name) name)
+
+-- 95 is `_`. A byte from 128 to 191 goes on with a character that has already given its `_`.
+abbrev pub safe_byte : (byte : ℕ) → List ℕ
+safe_byte byte =
+    cond (belongs Name byte) [ byte ] (
+    cond (leb 240 byte) [ 95, 95 ] (
+    cond (ltb byte 128 || leb 192 byte) [ 95 ] []))
+
+abbrev pub safe_name : List ℕ → List ℕ
+safe_name [] = []
+safe_name (byte ∷ rest) = safe_byte byte ++ safe_name rest
+
+abbrev pub last_name : List ℕ → List ℕ
+last_name path = elim (cut_last 47 path) [ None ↦ path | Some it ↦ it.1 ]
+
+abbrev pub spec_name : List ℕ → List ℕ
+spec_name path = safe_name (stem (last_name path)) ++ SPEC

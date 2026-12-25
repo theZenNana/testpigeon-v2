@@ -1,0 +1,115 @@
+-- What a program reads through MCP.
+
+from Prim.Native.Nat use suc
+from Rattle.record_wire.types use
+    codec-Catalog, codec-CatalogRow, codec-ListedCase, codec-Reviewers, codec-RowKind, codec-SavedBatch, codec-SavedRun,
+    codec-StageBatch, codec-StageCase, codec-StageReport, codec-StageRun
+from Rattle.tp2_model.specs use is_eval, is_some, same
+from Rattle.tp2_paths.specs use mode_of
+from Rattle.tp2_queue.specs use has
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, not, true, ℕ, ◌&&◌, ◌++◌, ◌+◌, ◌∷◌, ◌||◌
+
+abbrev pub row : codec-RowKind → codec-Reviewers → codec-CatalogRow
+row kind reviewers = record {
+  kind = kind;
+  reviewers = reviewers;
+}
+
+abbrev pub is_out : (with_archive : Bool) → codec-ListedCase → Bool
+is_out with_archive it = it.has_error || is_eval it.path || it.is_hidden || (it.is_archived && not with_archive)
+
+abbrev pub catalog_row : (with_archive : Bool) → codec-ListedCase → codec-CatalogRow
+catalog_row with_archive it =
+    cond (is_out with_archive it) (row codec-RowKind.Out codec-Reviewers.Nobody) (
+    cond (is_some (mode_of it.path)) (row codec-RowKind.Local codec-Reviewers.Nobody) (
+    row (cond (is_some it.plan) codec-RowKind.Staged codec-RowKind.Single)
+      (cond it.has_reviews codec-Reviewers.Own codec-Reviewers.Global)))
+
+abbrev pub rows : (with_archive : Bool) → List codec-ListedCase → List codec-CatalogRow
+rows _ [] = []
+rows with_archive (it ∷ rest) = catalog_row with_archive it ∷ rows with_archive rest
+
+abbrev pub catalog_rows : codec-Catalog → List codec-CatalogRow
+catalog_rows it = rows it.with_archive it.cases
+
+abbrev pub are_same : (left right : List (List ℕ)) → Bool
+are_same [] right = eqb (length right) 0
+are_same (_ ∷ _) [] = false
+are_same (ours ∷ more) (theirs ∷ others) = same ours theirs && are_same more others
+
+abbrev pub asks : (reviewers : List (List ℕ)) → Option (List (List ℕ)) → Bool
+asks _ None = false
+asks reviewers (Some own) = are_same reviewers own
+
+abbrev pub all_ask : (reviewers : List (List ℕ)) → List codec-SavedRun → Bool
+all_ask _ [] = true
+all_ask reviewers (run ∷ rest) = asks reviewers run.reviewers && all_ask reviewers rest
+
+abbrev pub with_model : (models : List (List ℕ)) → Option (List ℕ) → List (List ℕ)
+with_model models None = models
+with_model models (Some model) =
+    cond (ltb 0 (length model) && not (has model models)) (models ++ [ model ]) models
+
+abbrev pub models_of : (models : List (List ℕ)) → List codec-SavedRun → List (List ℕ)
+models_of models [] = models
+models_of models (run ∷ rest) = models_of (with_model models run.model) rest
+
+abbrev pub is_filled : Option (List (List ℕ)) → Bool
+is_filled None = false
+is_filled (Some reviewers) = ltb 0 (length reviewers)
+
+abbrev pub reviewed : List codec-SavedRun → ℕ
+reviewed [] = 0
+reviewed (run ∷ rest) = cond (is_filled run.reviewers) 1 0 + reviewed rest
+
+abbrev pub shares : Option (List (List ℕ)) → List codec-SavedRun → Bool
+shares None _ = false
+shares (Some reviewers) runs = ltb 0 (length reviewers) && all_ask reviewers runs
+
+abbrev pub is_shared : List codec-SavedRun → Bool
+is_shared [] = false
+is_shared (first ∷ rest) = shares first.reviewers (first ∷ rest)
+
+abbrev pub is_on : Option Bool → Bool
+is_on None = true
+is_on (Some verify_db) = verify_db
+
+abbrev pub checks_database : List codec-SavedRun → Bool
+checks_database [] = true
+checks_database (first ∷ _) = is_on first.verify_db
+
+abbrev pub saved_batch : List codec-SavedRun → codec-SavedBatch
+saved_batch runs = record {
+  models = models_of [] runs;
+  reviewed = reviewed runs;
+  is_shared = is_shared runs;
+  verify_db = checks_database runs;
+}
+
+abbrev pub is_engine : List codec-StageRun → Bool
+is_engine [] = true
+is_engine (run ∷ rest) = run.is_playwright && is_engine rest
+
+abbrev pub plays : (path : List ℕ) → List codec-StageRun → Bool
+plays _ [] = false
+plays path (run ∷ rest) = same run.path path || plays path rest
+
+abbrev pub completion : List codec-StageRun → codec-StageCase → Option Bool
+completion runs it = cond (it.has_error || not (plays it.path runs)) None it.completion
+
+abbrev pub is_complete : Option Bool → Bool
+is_complete None = false
+is_complete (Some complete) = complete
+
+abbrev pub complete_from : List codec-StageRun → (is_staged : Bool) → (count : ℕ) → List codec-StageCase → Option ℕ
+complete_from _ is_staged count [] = cond is_staged (Some count) None
+complete_from runs is_staged count (it ∷ rest) =
+    complete_from runs (is_staged || is_some (completion runs it))
+      (cond (is_complete (completion runs it)) (suc count) count) rest
+
+abbrev pub stage_report : codec-StageBatch → codec-StageReport
+stage_report it = record {
+  is_engine = is_engine it.runs;
+  complete = complete_from it.runs false 0 it.cases;
+}

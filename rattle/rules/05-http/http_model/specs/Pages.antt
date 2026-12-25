@@ -1,0 +1,80 @@
+-- Which page an address opens, which runs it lists, and when it is a 404.
+
+from Rattle.http_model.specs.Origin use is_sent
+from Rattle.http_model.specs.Words use CASES_PAGE, DASHBOARD_PAGE, GUIDE_PAGE, ONE, RUNS_PAGE
+from Rattle.http_wire.types use codec-Flaw, codec-Page, codec-PageFacts, codec-PagePlan, codec-RunFact, codec-Source
+from Rattle.tp2_paths.specs use after
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, not, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+-- 47 is `/`.
+abbrev pub are_slashes : List ℕ → Bool
+are_slashes [] = true
+are_slashes (byte ∷ rest) = eqb byte 47 && are_slashes rest
+
+abbrev pub is_at : (name path : List ℕ) → Bool
+is_at name path = elim (after name path) [ None ↦ false | Some rest ↦ are_slashes rest ]
+
+abbrev pub page_kind : List ℕ → codec-Page
+page_kind path =
+    cond (are_slashes path || is_at DASHBOARD_PAGE path) codec-Page.Overview (
+    cond (is_at CASES_PAGE path) codec-Page.Cases (
+    cond (is_at RUNS_PAGE path) codec-Page.Runs (
+    cond (is_at GUIDE_PAGE path) codec-Page.Guide codec-Page.Other)))
+
+abbrev pub is_cases : codec-Page → Bool
+is_cases codec-Page.Overview = false
+is_cases codec-Page.Cases = true
+is_cases codec-Page.Runs = false
+is_cases codec-Page.Guide = false
+is_cases codec-Page.Other = false
+
+abbrev pub is_runs : codec-Page → Bool
+is_runs codec-Page.Overview = false
+is_runs codec-Page.Cases = false
+is_runs codec-Page.Runs = true
+is_runs codec-Page.Guide = false
+is_runs codec-Page.Other = false
+
+abbrev pub is_named : codec-PageFacts → Bool
+is_named it = is_cases it.page && it.is_case_named
+
+abbrev pub is_found : codec-PageFacts → Bool
+is_found it = is_named it && (it.has_runs || it.is_in_catalog)
+
+abbrev pub run_flaw : codec-RunFact → Option codec-Flaw
+run_flaw codec-RunFact.NotAsked = None
+run_flaw codec-RunFact.Missing = Some codec-Flaw.NoRun
+run_flaw codec-RunFact.Current = None
+run_flaw codec-RunFact.Archived = None
+
+abbrev pub page_flaw : codec-PageFacts → Option codec-Flaw
+page_flaw it = cond (is_named it && not (is_found it)) (Some codec-Flaw.UnknownCase) (run_flaw it.run)
+
+abbrev pub run_source : codec-RunFact → codec-Source
+run_source codec-RunFact.NotAsked = codec-Source.Nothing
+run_source codec-RunFact.Missing = codec-Source.Nothing
+run_source codec-RunFact.Current = codec-Source.Run
+run_source codec-RunFact.Archived = codec-Source.Run
+
+abbrev pub page_source : codec-Page → codec-RunFact → codec-Source
+page_source codec-Page.Overview _ = codec-Source.Current
+page_source codec-Page.Cases _ = codec-Source.Current
+page_source codec-Page.Runs _ = codec-Source.History
+page_source codec-Page.Guide _ = codec-Source.Current
+page_source codec-Page.Other run = run_source run
+
+abbrev pub source_of : codec-PageFacts → codec-Source
+source_of it = cond (is_found it) codec-Source.Scenario (page_source it.page it.run)
+
+abbrev pub is_archive_of : codec-RunFact → (is_asked : Bool) → Bool
+is_archive_of codec-RunFact.NotAsked is_asked = is_asked
+is_archive_of codec-RunFact.Missing is_asked = is_asked
+is_archive_of codec-RunFact.Current _ = false
+is_archive_of codec-RunFact.Archived _ = true
+
+-- `ONE` is the text `1`.
+abbrev pub is_archive : codec-PageFacts → Bool
+is_archive it = is_archive_of it.run (is_runs it.page && is_sent it.archive ONE)
+
+abbrev pub page_plan : codec-PageFacts → codec-PagePlan
+page_plan it = record { flaw = page_flaw it; source = source_of it; is_archive = is_archive it }

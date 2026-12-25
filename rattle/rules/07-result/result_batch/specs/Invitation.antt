@@ -1,0 +1,97 @@
+-- How a local scenario ended.
+
+from Rattle.result_batch.specs.Media use are_all
+from Rattle.result_batch.specs.Words use
+    ADMIN, AUTO, CHAT, CLIENT, COLD, DASHBOARD, DENIED, DONE, IDENTITY, INVITATION, LANGUAGE, LOGIN, MAIL, MULTIPLE, PORTAL,
+    READER, REFUSED, ROLE, SHARED, TENANT, VALIDATION
+from Rattle.result_wire.types use codec-InvitationEnd, codec-InvitationFlaw, codec-Outcome, codec-Status, codec-Stop
+from Rattle.tp2_model.specs use is_some, same
+from Rattle.tp2_paths.specs use after, mode_of
+from Rattle.tp2_paths.types use Admin, Auto, Cold, Multiple, Reader, Refused, Shared, invitations-Mode
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, not, true, ℕ, ℤ, ◌&&◌, ◌++◌, ◌∷◌
+from RattleIntegers.Integer use eqb_ℤ, pos
+
+abbrev pub name_of : invitations-Mode → List ℕ
+name_of Shared = SHARED
+name_of Auto = AUTO
+name_of Multiple = MULTIPLE
+name_of Cold = COLD
+name_of Refused = REFUSED
+name_of invitations-Mode.Client = CLIENT
+name_of Admin = ADMIN
+name_of Reader = READER
+
+abbrev pub portal_keys : List (List ℕ)
+portal_keys = [ MAIL, IDENTITY, CHAT, PORTAL, DONE ]
+
+abbrev pub staff_keys : List (List ℕ)
+staff_keys = [ DASHBOARD, TENANT, ROLE, DONE ]
+
+abbrev pub keys_of : invitations-Mode → List (List ℕ)
+keys_of Shared = portal_keys
+keys_of Auto = portal_keys
+keys_of Multiple = portal_keys
+keys_of Cold = portal_keys
+keys_of Refused = [ DENIED, LANGUAGE, DONE ]
+keys_of invitations-Mode.Client = [ LOGIN, VALIDATION, DONE ]
+keys_of Admin = staff_keys
+keys_of Reader = staff_keys
+
+abbrev pub steps_of : Option invitations-Mode → Option (List (List ℕ))
+steps_of None = None
+steps_of (Some mode) = Some (keys_of mode)
+
+abbrev pub invitation_steps : (path : List ℕ) → Option (List (List ℕ))
+invitation_steps path = steps_of (mode_of path)
+
+-- 58 is `:`.
+abbrev pub mark_of : invitations-Mode → (key : List ℕ) → List ℕ
+mark_of mode key = INVITATION ++ (name_of mode ++ (58 ∷ key))
+
+abbrev pub marks : (lines : List (List ℕ)) → List (List ℕ)
+marks [] = []
+marks (it ∷ rest) = cond (is_some (after INVITATION it)) (it ∷ marks rest) (marks rest)
+
+abbrev pub walk : invitations-Mode → (keys marks : List (List ℕ)) → List Bool
+walk _ [] _ = []
+walk _ (_ ∷ _) [] = [ false ]
+walk mode (key ∷ keys) (mark ∷ rest) = cond (same mark (mark_of mode key)) (true ∷ walk mode keys rest) [ false ]
+
+abbrev pub is_aborted : Option codec-Stop → Bool
+is_aborted None = false
+is_aborted (Some codec-Stop.Aborted) = true
+is_aborted (Some codec-Stop.Timeout) = false
+
+abbrev pub is_code : (wanted : ℤ) → Option ℤ → Bool
+is_code _ None = false
+is_code wanted (Some code) = eqb_ℤ code wanted
+
+abbrev pub missed_status : (stopped : Option codec-Stop) → (code : Option ℤ) → codec-Status
+missed_status stopped code =
+    cond (is_aborted stopped) codec-Status.Interrupted (cond (is_code (pos 1) code) codec-Status.Failed codec-Status.Error)
+
+abbrev pub flaw_of : (stopped : Option codec-Stop) → (is_clean : Bool) → codec-InvitationFlaw
+flaw_of stopped is_clean =
+    cond (is_some stopped) codec-InvitationFlaw.Stopped
+      (cond is_clean codec-InvitationFlaw.Unproved codec-InvitationFlaw.LeftRunning)
+
+abbrev pub is_proven : codec-Outcome → invitations-Mode → Bool
+is_proven it mode =
+    are_all (walk mode (keys_of mode) (marks it.lines)) && eqb (length (marks it.lines)) (length (keys_of mode))
+      && is_code (pos 0) it.code && not (is_some it.stopped) && it.is_clean
+
+abbrev pub end_of : codec-Outcome → invitations-Mode → codec-InvitationEnd
+end_of it mode = record {
+  status = cond (is_proven it mode) codec-Status.Passed (missed_status it.stopped it.code);
+  steps = walk mode (keys_of mode) (marks it.lines);
+  flaw = cond (is_proven it mode) None (Some (flaw_of it.stopped it.is_clean));
+  is_blocked = not it.is_clean;
+}
+
+abbrev pub end_in : codec-Outcome → Option invitations-Mode → Option codec-InvitationEnd
+end_in _ None = None
+end_in it (Some mode) = Some (end_of it mode)
+
+abbrev pub invitation_end : codec-Outcome → Option codec-InvitationEnd
+invitation_end it = end_in it (mode_of it.path)

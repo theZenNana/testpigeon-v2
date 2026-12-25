@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: hide_names
+# A name may follow a digit, as in 1Key. The pair forgets it, in the specification and in the code.
+--- a/rules/06-redact/redact_evidence/specs/Names.antt
++++ b/rules/06-redact/redact_evidence/specs/Names.antt
+@@ -17,7 +17,7 @@
+ abbrev pub side_of : (side unit : ℕ) → ℕ
+ side_of side unit =
+     cond (between 97 122 unit) (cond (eqb side 3) 0 1)
+-      (cond (is_digit unit) 1 (cond (eqb unit 45 || eqb unit 95) 2 (cond (eqb unit 92) 3 0)))
++      (cond (is_digit unit) 0 (cond (eqb unit 45 || eqb unit 95) 2 (cond (eqb unit 92) 3 0)))
+ 
+ abbrev pub or_nothing : Option ℕ → ℕ
+ or_nothing None = 0
+--- a/rules/06-redact/redact_evidence/src/names.rt
++++ b/rules/06-redact/redact_evidence/src/names.rt
+@@ -22,7 +22,7 @@
+         return if side == 3 { 0 } else { 1 };
+     }
+     if is_digit(unit) {
+-        1
++        0
+     } else if unit == 45 || unit == 95 {
+         2
+     } else if unit == 92 {

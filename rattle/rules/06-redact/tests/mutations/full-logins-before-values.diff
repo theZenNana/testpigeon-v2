@@ -1,0 +1,13 @@
+# expect: `full-redact_full` has goals
+# Logins go last, after the values that can split one. The mutation changes the order back.
+--- a/rules/06-redact/redact_model/src/full.rt
++++ b/rules/06-redact/redact_model/src/full.rt
+@@ -14,7 +14,7 @@
+ {
+     let lines = headers(&launches(&strip(text)));
+     let shapes = keys(&jwts(&logins(&bearers(&lines))));
+-    logins(&pairs(&paths(&pairs(&shapes))))
++    pairs(&logins(&paths(&pairs(&shapes))))
+ }
+ 
+ /// Applies to a text for a list or a report. Without its secrets, it keeps the first 2000 units, then `…` when it had more.

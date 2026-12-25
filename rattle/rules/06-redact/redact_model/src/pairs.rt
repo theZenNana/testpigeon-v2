@@ -1,0 +1,90 @@
+//! Secrets that a name gives away: `token`, `api key`, `secret`, `password`, `passwd` and `session` with a value after them.
+
+use redact_text::MARK;
+use redact_text::search::next_of;
+use redact_text::units::{is_digit, is_letter, is_quote, is_space, small};
+
+/// The names, letter by letter. `api` and `key` may have a `-` or a `_` between them. State 2 stands after a whole name.
+const PAIR_WORDS: [(u8, u32, u8); 38] = [
+    (0, 116, 20), (20, 111, 21), (21, 107, 22), (22, 101, 23), (23, 110, 2), (0, 97, 10), (10, 112, 11), (11, 105, 12),
+    (12, 45, 13), (12, 95, 13), (12, 107, 14), (13, 107, 14), (14, 101, 15), (15, 121, 2), (13, 97, 10), (13, 112, 50),
+    (13, 115, 30), (13, 116, 20), (0, 115, 30), (30, 101, 31), (31, 99, 32), (32, 114, 33), (33, 101, 34), (34, 116, 2),
+    (31, 115, 40), (40, 115, 41), (41, 105, 42), (42, 111, 43), (43, 110, 2), (0, 112, 50), (50, 97, 51), (51, 115, 52),
+    (52, 115, 53), (53, 119, 54), (54, 111, 55), (55, 114, 56), (56, 100, 2), (54, 100, 2),
+];
+
+/// A value without quotes ends at a space, `&`, `#`, a quote, `,` or `;`.
+pub fn is_value(unit: u32) -> bool
+    ensures { result ≡ specs.is_value unit }
+{
+    !(is_space(unit) || is_quote(unit) || unit == 35 || unit == 38 || unit == 44 || unit == 59)
+}
+
+/// A value in quotes ends at the same quote. One that is never closed ends with its line.
+fn is_inside(quote: u32, unit: u32) -> bool
+    ensures { result ≡ specs.is_inside quote unit }
+{
+    !(unit == quote || unit == 10)
+}
+
+/// The value that state `at` opens or drops holds this unit.
+fn goes(at: u8, unit: u32) -> bool
+    ensures { result ≡ specs.goes at unit }
+{
+    match at {
+        4 | 7 => is_value(unit),
+        5 | 8 => is_inside(34, unit),
+        6 | 9 => is_inside(39, unit),
+        _ => false,
+    }
+}
+
+/// The state after one more unit that stays in the text. State 0 stands at the start of a word, 1 inside a word that is no name,
+/// 2 after a name, 3 in the spaces after it, 4 after its `:` or `=`, 5 after the `"` that opens its value and 6 after such a `'`.
+fn pair_step(at: u8, unit: u32) -> u8
+    ensures { result ≡ specs.pair_step at unit }
+{
+    let start = if at == 3 { 0 } else { at };
+    if let Some(next) = next_of(&PAIR_WORDS, start, small(unit)) {
+        return next;
+    }
+    if is_letter(unit) || is_digit(unit) {
+        return 1;
+    }
+    if is_space(unit) {
+        return if at == 2 || at == 3 { 3 } else if at == 4 { 4 } else { 0 };
+    }
+    if unit == 58 || unit == 61 {
+        return if at == 2 || at == 3 { 4 } else { 0 };
+    }
+    if is_quote(unit) {
+        return if at == 2 { 3 } else if at != 4 { 0 } else if unit == 34 { 5 } else { 6 };
+    }
+    0
+}
+
+/// Applies to a value with such a name before it. All of it goes, in state 7 without quotes, 8 inside `"`
+/// and 9 inside `'`. The name, its `:` or `=` and the quotes stay.
+pub fn pairs(text: &[u32]) -> Vec<u32>
+    ensures { result ≡ specs.pairs 0 text.now }
+{
+    let mut out = Vec::new();
+    let mut at: u8 = 0;
+    let mut rest = text;
+    while let [unit, next @ ..] = rest {
+        if at == 7 || at == 8 || at == 9 {
+            if !goes(at, *unit) {
+                out.push(*unit);
+                at = pair_step(0, *unit);
+            }
+        } else if goes(at, *unit) {
+            out.extend_from_slice(&MARK);
+            at += 3;
+        } else {
+            out.push(*unit);
+            at = pair_step(at, *unit);
+        }
+        rest = next;
+    }
+    out
+}

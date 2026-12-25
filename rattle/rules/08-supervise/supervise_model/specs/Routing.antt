@@ -1,0 +1,79 @@
+-- Which way a model is asked.
+
+from Rattle.supervise_model.specs.Words use GPT
+from Rattle.supervise_wire.types use
+    codec-Asked, codec-Asker, codec-Endpoint, codec-Family, codec-Key, codec-ModelSpec, codec-Route, codec-RouteAsk,
+    codec-Routed, codec-Way
+from Rattle.tp2_model.specs use is_some, lite_model, same
+from Rattle.tp2_model.specs.Words use HAIKU, OPUS, TRIAGE
+from Rattle.tp2_paths.specs use after
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, true, ℕ, ◌&&◌, ◌||◌
+
+abbrev pub is_claude_route : codec-Route → Bool
+is_claude_route codec-Route.Unrouted = false
+is_claude_route codec-Route.Claude = true
+is_claude_route codec-Route.Codex = false
+
+abbrev pub is_claude : (id : List ℕ) → codec-Route → Bool
+is_claude id route = same id HAIKU || is_claude_route route
+
+-- A model of the gateway, with its key.
+abbrev pub gateway : codec-Family → codec-ModelSpec
+gateway family = record {
+  family = family;
+  endpoint = codec-Endpoint.Gateway;
+  key = codec-Key.Gateway;
+}
+
+-- A model that only agent-run answers for: no key leaves the console.
+abbrev pub nowhere : codec-ModelSpec
+nowhere = record {
+  family = codec-Family.Glm;
+  endpoint = codec-Endpoint.Nowhere;
+  key = codec-Key.Dummy;
+}
+
+abbrev pub model_spec : codec-Asked → Option codec-ModelSpec
+model_spec asked =
+    cond (lite_model asked.id)
+      (Some (gateway (cond (is_some (after GPT asked.id)) codec-Family.Gpt codec-Family.Glm)))
+      (cond (is_claude asked.id asked.route || same asked.id TRIAGE) (Some nowhere) None)
+
+abbrev pub or_model : Option (List ℕ) → (other : List ℕ) → List ℕ
+or_model None other = other
+or_model (Some model) _ = model
+
+abbrev pub review_way : codec-Route → (images : ℕ) → codec-Way
+review_way codec-Route.Unrouted _ = codec-Way.UnknownModel
+review_way codec-Route.Claude _ = codec-Way.Claude
+review_way codec-Route.Codex images = cond (eqb images 0) codec-Way.Codex codec-Way.TextOnly
+
+abbrev pub check_way : (is_agent : Bool) → (model : List ℕ) → codec-Way
+check_way is_agent model = cond is_agent codec-Way.Claude (cond (lite_model model) codec-Way.Litellm codec-Way.UnknownModel)
+
+abbrev pub screen : (model : List ℕ) → codec-Route → codec-Routed
+screen model route = record {
+  model = model;
+  way = check_way (is_claude model route) model;
+}
+
+abbrev pub execution : (model : List ℕ) → codec-Route → codec-Routed
+execution model route = record {
+  model = model;
+  way = check_way (same model OPUS && is_claude_route route) model;
+}
+
+abbrev pub route_as : codec-Asker → codec-RouteAsk → codec-Routed
+route_as codec-Asker.Review ask = record {
+  model = or_model ask.model [];
+  way = review_way ask.route ask.images;
+}
+route_as codec-Asker.Screen ask = screen (or_model ask.model HAIKU) ask.route
+route_as codec-Asker.Execution ask = execution (or_model ask.model []) ask.route
+route_as codec-Asker.Completion ask = record {
+  model = OPUS;
+  way = cond (is_claude_route ask.route) codec-Way.Claude codec-Way.UnknownModel;
+}
+
+abbrev pub route_model : codec-RouteAsk → codec-Routed
+route_model ask = route_as ask.asker ask

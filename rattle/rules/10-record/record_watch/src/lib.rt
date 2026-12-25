@@ -1,0 +1,19 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Pages that load for too long: when a load is reported, what its report may name, and what it stops.
+
+pub mod loading;
+pub mod policy;
+#[cfg(test)]
+mod tests;
+
+const PAIR: [u8; 4] = *b"pair";
+const CUBES: [u8; 5] = *b"cubes";
+const CUBE_PAGE: [u8; 7] = *b"/cubes/";
+const CUBES_LIST: [u8; 10] = *b"cubes.list";
+const REQUEST: [u8; 7] = *b"Request";
+const SUCCESS: [u8; 7] = *b"Success";
+const EVAL: [u8; 8] = *b"app.eval";
+const FLOW_CLOSE: [u8; 13] = *b"app.flowClose";
+const FLOW_STEP: [u8; 12] = *b"app.flowStep";

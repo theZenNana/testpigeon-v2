@@ -1,0 +1,94 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The way into domain 08-supervise: reads the payload, asks the rules and writes the answer. No rule lives here.
+
+use supervise_model::{agent_env, check_case, child_env, limits, model_spec, next_action, route_model, sweep};
+use supervise_stage::{actual_model, check_stage, claude_runs, playwright_gap, stage_refusal};
+use supervise_reply::{
+    check_capture, check_run, check_verdict, lite_step, opus_step, parse_reply, prepare_request, reply_body, triage_step,
+};
+use supervise_wire::{
+    actual_model_reply_bytes, actual_model_request, agent_env_reply_bytes, agent_env_request, check_capture_reply_bytes,
+    check_capture_request, check_case_reply_bytes, check_case_request, check_run_reply_bytes, check_run_request,
+    check_stage_reply_bytes, check_stage_request, check_verdict_reply_bytes, check_verdict_request, child_env_reply_bytes,
+    child_env_request, claude_runs_reply_bytes, claude_runs_request, limits_reply_bytes, limits_request,
+    lite_step_reply_bytes, lite_step_request, model_spec_reply_bytes, model_spec_request, next_action_reply_bytes,
+    next_action_request, opus_step_reply_bytes, opus_step_request, parse_reply_reply_bytes, parse_reply_request,
+    playwright_gap_reply_bytes, playwright_gap_request, prepare_request_reply_bytes, prepare_request_request,
+    reply_body_reply_bytes, reply_body_request, route_model_reply_bytes, route_model_request, stage_refusal_reply_bytes,
+    stage_refusal_request, sweep_reply_bytes, sweep_request, triage_step_reply_bytes, triage_step_request,
+};
+
+/// The rules of a run before and while it runs.
+fn run_rules(op: u8, payload: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.run_rules op payload.now }
+{
+    match op {
+        1 => model_spec_reply_bytes(&model_spec(&model_spec_request(payload)?)),
+        2 => child_env_reply_bytes(&child_env(&child_env_request(payload)?)),
+        3 => agent_env_reply_bytes(&agent_env(&agent_env_request(payload)?)),
+        4 => check_case_reply_bytes(&check_case(&check_case_request(payload)?)),
+        5 => sweep_reply_bytes(&sweep(&sweep_request(payload)?)),
+        6 => limits_reply_bytes(&limits(limits_request(payload)?)),
+        7 => next_action_reply_bytes(&next_action(&next_action_request(payload)?)),
+        17 => route_model_reply_bytes(&route_model(&route_model_request(payload)?)),
+        _ => None,
+    }
+}
+
+/// The rules of a run that ended.
+fn stage_rules(op: u8, payload: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.stage_rules op payload.now }
+{
+    match op {
+        8 => actual_model_reply_bytes(&actual_model(&actual_model_request(payload)?)),
+        9 => claude_runs_reply_bytes(&claude_runs(&claude_runs_request(payload)?)),
+        10 => stage_refusal_reply_bytes(&stage_refusal(&stage_refusal_request(payload)?)),
+        11 => check_stage_reply_bytes(&check_stage(&check_stage_request(payload)?)),
+        12 => playwright_gap_reply_bytes(&playwright_gap(&playwright_gap_request(payload)?)),
+        _ => None,
+    }
+}
+
+/// The rules of what the models are asked and answer.
+fn reply_rules(op: u8, payload: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.reply_rules op payload.now }
+{
+    match op {
+        13 => prepare_request_reply_bytes(&prepare_request(&prepare_request_request(payload)?)),
+        14 => reply_body_reply_bytes(&reply_body(&reply_body_request(payload)?)),
+        15 => parse_reply_reply_bytes(&parse_reply(&parse_reply_request(payload)?)),
+        16 => check_run_reply_bytes(&check_run(&check_run_request(payload)?)),
+        18 => lite_step_reply_bytes(&lite_step(&lite_step_request(payload)?)),
+        19 => check_verdict_reply_bytes(&check_verdict(&check_verdict_request(payload)?)),
+        20 => check_capture_reply_bytes(&check_capture(&check_capture_request(payload)?)),
+        21 => triage_step_reply_bytes(&triage_step(&triage_step_request(payload)?)),
+        22 => opus_step_reply_bytes(&opus_step(&opus_step_request(payload)?)),
+        _ => None,
+    }
+}
+
+/// Applies to every request that the core routes to this domain. The answer is the bytes of the reply. An unknown
+/// operation, or a payload with a wrong, missing or additional byte, gets none.
+pub fn dispatch(op: u8, payload: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.dispatch op payload.now }
+{
+    match op {
+        1..=7 | 17 => run_rules(op, payload),
+        8..=12 => stage_rules(op, payload),
+        13..=16 | 18..=22 => reply_rules(op, payload),
+        _ => None,
+    }
+}
+
+#[test]
+#[partial]
+fn answers_on_machine_code() {
+    let limits = dispatch(6, &[0]).unwrap();
+    assert!(limits.len() == 28 && limits[0] == 0 && limits[1] == 166 && limits[2] == 14);
+    let refusal = dispatch(10, &[6, 0, 0, 0, 115, 117, 109, 109, 97, 114]).unwrap();
+    assert!(refusal.len() == 1 && refusal[0] == 11);
+    assert!(dispatch(0, &[0]).is_none() && dispatch(23, &[0]).is_none());
+    assert!(dispatch(6, &[]).is_none() && dispatch(6, &[0, 0]).is_none() && dispatch(6, &[2]).is_none());
+}

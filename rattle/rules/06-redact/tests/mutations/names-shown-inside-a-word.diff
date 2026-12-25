@@ -1,0 +1,13 @@
+# expect: `names-show_names` has goals
+# Only a mark at the end of a word goes. The mutation also joins the two halves of a longer name.
+--- a/rules/06-redact/redact_evidence/src/names.rt
++++ b/rules/06-redact/redact_evidence/src/names.rt
+@@ -81,7 +81,7 @@
+     let mut side: u8 = 0;
+     let mut rest = text;
+     while let [unit, next @ ..] = rest {
+-        if at != 9 || *unit != 95 || is_word_next(next) {
++        if at != 9 || *unit != 95 {
+             out.push(*unit);
+             at = word_of(at, side, *unit);
+             side = side_of(side, *unit);

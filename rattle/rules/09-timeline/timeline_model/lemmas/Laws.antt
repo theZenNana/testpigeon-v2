@@ -1,0 +1,112 @@
+-- What the steps of a run are promised, beyond each function on its own.
+
+from Prim.Native.Nat use suc
+from Rattle.timeline_model.specs.Execution use execution_record, flaw, named, record_from
+from Rattle.timeline_model.specs.Flow use flow_input, is_verb
+from Rattle.timeline_model.specs.Steps use takes_status
+from Rattle.timeline_model.specs.Tasks use hosted, in_order, insert, moment, place, place_tasks
+from Rattle.timeline_model.specs.Words use PASSED
+from Rattle.timeline_model.types use tasks-Task
+from Rattle.timeline_wire.types use
+    codec-Execution, codec-ExecutionRecord, codec-FlowStep, codec-Loose, codec-NamedStep, codec-ObservedStep,
+    codec-PlannedStep, codec-StepState, codec-Window
+from Rattle.tp2_model.specs use same
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, [], cond, false, length, true, ℕ, ℤ, ◌&&◌, ◌++◌, ◌+◌, ◌≡◌, ◌∷◌
+from RattleIntegers.Integer use leb_ℤ, ltb_ℤ
+from std.Path use refl
+
+-- A failure of the summary stays one, whatever was saved.
+pub failure_stays : (saved : List ℕ) → takes_status codec-StepState.Failed saved ≡ false
+failure_stays _ = refl
+
+-- ---- Tasks
+
+-- The insertion, step by step.
+abbrev pub put : tasks-Task → List tasks-Task → List tasks-Task
+put it [] = [ it ]
+put it (other ∷ rest) = cond (ltb_ℤ (moment it.started) (moment other.started)) (it ∷ other ∷ rest) (other ∷ put it rest)
+
+insert_is_put : (it : tasks-Task) (list : List tasks-Task) → insert (place it.started list) it list ≡ put it list
+insert_is_put it [] = grind
+insert_is_put it (other ∷ rest) = grind (insert_is_put it rest)
+
+-- No task starts before the one ahead of it. `from` is the moment before the list.
+abbrev pub is_sorted_from : (from : ℤ) → List tasks-Task → Bool
+is_sorted_from _ [] = true
+is_sorted_from from (it ∷ rest) = leb_ℤ from (moment it.started) && is_sorted_from (moment it.started) rest
+
+abbrev pub is_sorted : List tasks-Task → Bool
+is_sorted [] = true
+is_sorted (it ∷ rest) = is_sorted_from (moment it.started) rest
+
+put_after : (from : ℤ) (it : tasks-Task) (list : List tasks-Task) → leb_ℤ from (moment it.started) ≡ true
+    → is_sorted_from from list ≡ true → is_sorted_from from (put it list) ≡ true
+put_after from it [] after sorted = grind
+put_after from it (other ∷ rest) after sorted = grind (put_after (moment other.started) it rest)
+
+put_sorts : (it : tasks-Task) (list : List tasks-Task) → is_sorted list ≡ true → is_sorted (put it list) ≡ true
+put_sorts it [] sorted = grind
+put_sorts it (other ∷ rest) sorted = grind (put_after (moment other.started) it rest)
+
+pub tasks_are_sorted : (list : List tasks-Task) (at : ℕ) (tasks : List (Option ℤ)) → is_sorted list ≡ true
+    → is_sorted (in_order list at tasks) ≡ true
+tasks_are_sorted list at [] sorted = sorted
+tasks_are_sorted list at (started ∷ rest) sorted =
+    tasks_are_sorted (insert (place started list) (record { at = at; started = started }) list) (suc at) rest
+      (grind (insert_is_put (record { at = at; started = started }) list, put_sorts (record { at = at; started = started }) list))
+
+put_adds_one : (it : tasks-Task) (list : List tasks-Task) → length (put it list) ≡ suc (length list)
+put_adds_one it [] = grind
+put_adds_one it (other ∷ rest) = grind (put_adds_one it rest)
+
+order_keeps_all : (list : List tasks-Task) (at : ℕ) (tasks : List (Option ℤ))
+    → length (in_order list at tasks) ≡ length list + length tasks
+order_keeps_all list at [] = grind
+order_keeps_all list at (started ∷ rest) =
+    grind (order_keeps_all (insert (place started list) (record { at = at; started = started }) list) (suc at) rest,
+      insert_is_put (record { at = at; started = started }) list, put_adds_one (record { at = at; started = started }) list)
+
+hosted_keeps_all : (steps : List codec-Window) (tasks : List tasks-Task) → length (hosted steps tasks) ≡ length tasks
+hosted_keeps_all steps [] = refl
+hosted_keeps_all steps (it ∷ rest) = grind (hosted_keeps_all steps rest)
+
+-- Every task is placed once, with a step or without.
+pub no_task_is_lost : (loose : codec-Loose) → length (place_tasks loose) ≡ length loose.tasks
+no_task_is_lost loose = grind (hosted_keeps_all loose.steps (in_order [] 0 loose.tasks), order_keeps_all [] 0 loose.tasks)
+
+-- ---- The execution check
+
+one_more : (done : List codec-NamedStep) (it : codec-NamedStep) → length (done ++ [ it ]) ≡ suc (length done)
+one_more [] it = refl
+one_more (_ ∷ rest) it = grind (one_more rest it)
+
+record_has_every_step : (verify_db : Option (List ℕ)) (at : ℕ) (done : List codec-NamedStep) (plans : List codec-PlannedStep)
+    (steps : List codec-ObservedStep) (ready : List codec-NamedStep)
+    → record_from verify_db at done plans steps ≡ codec-ExecutionRecord.Ready ready
+    → length ready ≡ length done + length plans
+record_has_every_step verify_db at done [] steps ready is = grind
+record_has_every_step verify_db at done (plan ∷ plans) [] ready is = grind
+record_has_every_step verify_db at done (plan ∷ plans) (seen ∷ steps) ready is =
+    grind (record_has_every_step verify_db (suc at) (done ++ [ named plan ]) plans steps ready, one_more done (named plan))
+
+-- An accepted run has every planned step, and each was observed.
+pub accepted_is_complete : (it : codec-Execution) (ready : List codec-NamedStep)
+    → execution_record it ≡ codec-ExecutionRecord.Ready ready → length ready ≡ length it.planned
+accepted_is_complete it ready is = grind (record_has_every_step it.verify_db 0 [] it.planned it.observed ready)
+
+-- An empty plan proves nothing.
+pub empty_plan_is_refused : (observed : List codec-ObservedStep) (verify_db : Option (List ℕ))
+    → execution_record (record { planned = []; observed = observed; verify_db = verify_db }) ≡ codec-ExecutionRecord.OtherCount
+empty_plan_is_refused observed verify_db = grind
+
+-- Unless the run was started without database checks, only a passed step fits.
+pub only_passed_fits : (at : ℕ) (plan : codec-PlannedStep) (seen : codec-ObservedStep) → same seen.status PASSED ≡ false
+    → flaw None at plan seen ≡ None → true ≡ false
+only_passed_fits at plan seen other fits = grind
+
+-- ---- The input of a flow step
+
+-- Without a verb nothing of the input is shown.
+pub no_verb_shows_nothing : (step : codec-FlowStep) → is_verb step.verb ≡ false → flow_input step ≡ None
+no_verb_shows_nothing step other = grind

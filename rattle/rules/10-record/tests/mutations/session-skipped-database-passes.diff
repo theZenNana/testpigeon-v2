@@ -1,0 +1,13 @@
+# expect: session-before_evidence.*has goals
+# A step that skipped the database is lost. The mutation lets it pass.
+--- a/rules/10-record/record_model/src/session.rt
++++ b/rules/10-record/record_model/src/session.rt
+@@ -59,8 +59,6 @@
+ {
+     let flaw = if it.has_error {
+         Some(StepFlaw::Failed)
+-    } else if it.is_skipped && is_database(&it.step) {
+-        Some(StepFlaw::SkippedDatabase)
+     } else {
+         None
+     };

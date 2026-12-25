@@ -1,0 +1,44 @@
+-- A name and a password inside an address.
+
+from Rattle.redact_text.specs use is_digit, is_letter, is_space
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, not, true, ℕ, ◌&&◌, ◌++◌, ◌∷◌, ◌||◌
+
+-- `://[redacted]`
+abbrev pub HIDDEN : List ℕ
+HIDDEN = [ 58, 47, 47, 91, 114, 101, 100, 97, 99, 116, 101, 100, 93 ]
+
+-- 47 is `/`, 58 `:` and 64 `@`. `is_started`: the part has a unit.
+abbrev pub is_password : (is_started : Bool) → List ℕ → Bool
+is_password _ [] = false
+is_password is_started (unit ∷ rest) =
+    not (is_space unit || eqb unit 47) && cond (eqb unit 64) is_started (is_password true rest)
+
+abbrev pub is_user : (is_started : Bool) → List ℕ → Bool
+is_user _ [] = false
+is_user is_started (unit ∷ rest) =
+    not (is_space unit || eqb unit 47)
+      && cond (eqb unit 58) (is_started && is_password false rest) (not (eqb unit 64) && is_user true rest)
+
+abbrev pub is_login : List ℕ → Bool
+is_login [] = false
+is_login (_ ∷ []) = false
+is_login (one ∷ two ∷ rest) = eqb one 47 && eqb two 47 && is_user false rest
+
+-- 43 is `+`, 45 `-`, 46 `.` and 95 `_`.
+abbrev pub scheme_step : (at unit : ℕ) → ℕ
+scheme_step at unit =
+    cond (is_letter unit) (cond (eqb at 1) 1 2)
+      (cond (is_digit unit || eqb unit 95) (cond (eqb at 2) 2 1)
+        (cond (eqb at 2 && (eqb unit 43 || eqb unit 45 || eqb unit 46)) 2 0))
+
+-- State 2 stands inside a scheme, state 3 drops a login up to its `@`.
+abbrev pub logins : (at : ℕ) → List ℕ → List ℕ
+logins _ [] = []
+logins at (unit ∷ rest) =
+    cond (eqb at 3) (cond (eqb unit 64) (unit ∷ logins 0 rest) (logins at rest))
+      (cond (eqb at 2 && eqb unit 58 && is_login rest) (HIDDEN ++ logins 3 rest) (unit ∷ logins (scheme_step at unit) rest))
+
+-- The question that `logins` leaves without a yes: a login stands somewhere in the text.
+abbrev pub holds_login : (at : ℕ) → List ℕ → Bool
+holds_login _ [] = false
+holds_login at (unit ∷ rest) = (eqb at 2 && eqb unit 58 && is_login rest) || holds_login (scheme_step at unit) rest

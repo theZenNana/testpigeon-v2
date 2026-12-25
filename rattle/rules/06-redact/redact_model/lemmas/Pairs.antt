@@ -1,0 +1,94 @@
+-- Every value with a secret name before it is the mark, and `logins` leaves it so.
+
+from Rattle.redact_model.specs.Logins use is_login, logins, scheme_step
+from Rattle.redact_model.specs.Lemmas.Logins use scheme_step_drops_nothing
+from Rattle.redact_model.specs.Pairs use PAIR_WORDS, are_hidden, gap_step, goes, is_drop, is_only, opens, pair_step, pairs
+from Rattle.redact_text.specs use MARK, next_of, small
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, not, true, ℕ, ◌&&◌, ◌++◌, ◌+◌, ◌∷◌, ◌≡◌, ◌||◌
+from std.Path use refl
+
+-- ---- What `pairs` gives.
+
+abbrev is_state : (state : ℕ) → Option ℕ → Bool
+is_state _ None = false
+is_state state (Some next) = eqb next state
+
+abbrev leads_to : (state : ℕ) → List (ℕ × ℕ × ℕ) → Bool
+leads_to _ [] = false
+leads_to state (row ∷ rest) = eqb row.2 state || leads_to state rest
+
+next_is_in_table : (state at unit : ℕ) (table : List (ℕ × ℕ × ℕ)) → leads_to state table ≡ false
+    → is_state state (next_of table at unit) ≡ false
+next_is_in_table _ _ _ [] _ = refl
+next_is_in_table state at unit (row ∷ rest) none = grind (none, next_is_in_table state at unit rest)
+
+gap_step_drops_nothing : (at unit : ℕ) → is_drop (gap_step at unit) ≡ false
+gap_step_drops_nothing at unit = grind
+
+-- Only a value that goes leads to the states 7, 8 and 9.
+pub pair_step_drops_nothing : (at unit : ℕ) → is_drop (pair_step at unit) ≡ false
+pair_step_drops_nothing at unit =
+    let start = cond (eqb at 3) 0 at in
+    grind only (gap_step_drops_nothing at unit, next_is_in_table 7 start (small unit) PAIR_WORDS refl,
+      next_is_in_table 8 start (small unit) PAIR_WORDS refl, next_is_in_table 9 start (small unit) PAIR_WORDS refl)
+
+-- After the mark stands no other unit of the value that this state opened.
+value_ends : (at : ℕ) (text : List ℕ) → eqb at 4 || eqb at 5 || eqb at 6 ≡ true → is_only at [] (pairs (at + 3) text) ≡ true
+value_ends _ [] _ = refl
+value_ends at (unit ∷ rest) is_open = grind (is_open, value_ends at rest)
+
+value_is_mark : (at : ℕ) (text : List ℕ) → eqb at 4 || eqb at 5 || eqb at 6 ≡ true
+    → is_only at MARK (MARK ++ pairs (at + 3) text) ≡ true
+value_is_mark at text is_open = value_ends at text is_open
+
+-- 91 is the `[` of the mark. No name goes on with it, and neither does a gap.
+mark_starts_anew : (at : ℕ) (rest : List ℕ) → eqb at 4 || eqb at 5 || eqb at 6 ≡ true
+    → are_hidden at (MARK ++ pairs (at + 3) rest) ≡ are_hidden 0 (pairs (at + 3) rest)
+mark_starts_anew at rest is_open =
+    grind (is_open, value_is_mark at rest)
+
+-- In the text that `pairs` gives, from any state, a value with a secret name before it is the mark and nothing else.
+pub every_value_is_hidden : (at : ℕ) (text : List ℕ) → are_hidden (cond (is_drop at) 0 at) (pairs at text) ≡ true
+every_value_is_hidden _ [] = refl
+every_value_is_hidden at (unit ∷ rest) =
+    grind (pair_step_drops_nothing 0 unit, pair_step_drops_nothing at unit, mark_starts_anew at rest,
+      every_value_is_hidden at rest, every_value_is_hidden (at + 3) rest, every_value_is_hidden (pair_step 0 unit) rest,
+      every_value_is_hidden (pair_step at unit) rest)
+
+-- ---- What `logins` leaves of it.
+
+-- 58 is the `:` that a hidden login starts with. The mark has none.
+abbrev is_plain : List ℕ → Bool
+is_plain [] = true
+is_plain (unit ∷ rest) = not (eqb unit 58) && is_plain rest
+
+only_kept : (pair_at : ℕ) (mark : List ℕ) (at : ℕ) (text : List ℕ) → is_plain mark ≡ true → eqb at 3 ≡ false
+    → is_only pair_at mark text ≡ true → is_only pair_at mark (logins at text) ≡ true
+only_kept _ [] _ [] _ _ _ = refl
+only_kept _ [] at (unit ∷ rest) _ stays only = grind (stays, only)
+only_kept _ (_ ∷ _) _ [] _ _ only = only
+only_kept pair_at (first ∷ others) at (unit ∷ rest) plain stays only =
+    grind (plain, stays, only, only_kept pair_at others (scheme_step at unit) rest, scheme_step_drops_nothing at unit)
+
+-- 64 is `@`. It starts no name and no value, so the text after a login reads as it did.
+at_sign_starts_anew : (at : ℕ) → pair_step at 64 ≡ 0
+at_sign_starts_anew at = grind
+
+-- 58 is `:`, with a value after it only behind a name.
+colon_opens : (at : ℕ) → pair_step at 58 ≡ cond (eqb at 2 || eqb at 3) 4 0
+colon_opens at = grind
+
+login_is_no_value : (at : ℕ) (text : List ℕ) → is_login text ≡ true → are_hidden at text ≡ true → eqb at 4 ≡ false
+login_is_no_value _ [] login _ = grind
+login_is_no_value _ (_ ∷ []) login _ = grind
+login_is_no_value at (one ∷ two ∷ rest) login hidden = grind (login, hidden)
+
+-- `logins` hides no part of a mark and brings no value back.
+pub pairs_kept : (pair_at at : ℕ) (text : List ℕ) → are_hidden pair_at text ≡ true
+    → are_hidden (cond (eqb at 3) 0 pair_at) (logins at text) ≡ true
+pairs_kept _ _ [] _ = refl
+pairs_kept pair_at at (unit ∷ rest) hidden =
+    grind (hidden, scheme_step_drops_nothing at unit, at_sign_starts_anew pair_at, at_sign_starts_anew 0, colon_opens pair_at,
+      login_is_no_value 4 rest, only_kept pair_at MARK at (unit ∷ rest) refl, pairs_kept (pair_step pair_at unit) 3 rest,
+      pairs_kept (pair_step pair_at unit) 0 rest, pairs_kept (pair_step pair_at unit) (scheme_step at unit) rest)

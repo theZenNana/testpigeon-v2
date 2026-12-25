@@ -1,0 +1,44 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! How a run ended: what its summary says, how a run without a model goes, and what a stage needs as proof.
+
+pub mod files;
+pub mod playwright;
+pub mod run;
+pub mod stage;
+pub mod step;
+mod tests;
+
+// The statuses and the retry reasons that Midscene writes.
+const SUCCESS: [u8; 7] = *b"success";
+const FAILED: [u8; 6] = *b"failed";
+const ERROR: [u8; 5] = *b"error";
+const PASSED: [u8; 6] = *b"passed";
+const INTERRUPTED: [u8; 11] = *b"interrupted";
+const ATTEMPT_FAILED: [u8; 14] = *b"attempt-failed";
+const BUDGET_EXHAUSTED: [u8; 16] = *b"budget-exhausted";
+const INFRASTRUCTURE: [u8; 20] = *b"infrastructure-error";
+const FATAL: [u8; 11] = *b"fatal-error";
+
+// The nodes that read the database, and how the summary of a skipped one starts.
+const ROW_EXISTS: [u8; 15] = *b"app.dbRowExists";
+const ROW_ABSENT: [u8; 15] = *b"app.dbRowAbsent";
+const FIELD_EMPTY: [u8; 16] = *b"app.dbFieldEmpty";
+const FLOW_STEP: [u8; 12] = *b"app.flowStep";
+const SKIPPED_DB: [u8; 10] = *b"SKIPPED DB";
+
+// The parts of a path that leaves its directory.
+const UP: [u8; 2] = *b"..";
+const UP_INTO: [u8; 3] = *b"../";
+
+const HTTPS: [u8; 6] = *b"https:";
+const HTTP: [u8; 5] = *b"http:";
+
+const TRUE: [u8; 4] = *b"true";
+const AFTER_ALL: [u8; 8] = *b"afterAll";
+const LARGE: [u8; 5] = *b"large";
+
+// The only two variables of a case.
+const QA_ID: [u8; 7] = *b"${qaId}";
+const BASE_URL: [u8; 10] = *b"${baseUrl}";

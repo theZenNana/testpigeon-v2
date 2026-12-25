@@ -1,0 +1,68 @@
+//! One run of agent-run in two answers: the start, which says that it is alive, and the end, asked for by the same identifier.
+
+use crate::DONE;
+use supervise_wire::{AgentAnswer, AgentRun, RunAsk, RunFlaw, RunStep};
+use tp2_model::names::{is_uuid, same};
+
+/// An answer that is JSON but not a run at all.
+fn malformed() -> RunFlaw
+    ensures { result ≡ specs.malformed }
+{
+    RunFlaw { is_malformed: true, bad_id: false, bad_runner: false, bad_model: false }
+}
+
+/// What is wrong with a run: its identifier, its runner and its model are checked together.
+fn check_fields(ask: &RunAsk, run: &AgentRun) -> Option<RunFlaw>
+    ensures { result ≡ specs.check_fields ask.now run.now }
+{
+    let bad_id = !is_uuid(&run.run_id);
+    let bad_runner = !same(&run.runner, &ask.runner);
+    let bad_model = !same(&run.model, &ask.model);
+    if bad_id || bad_runner || bad_model {
+        return Some(RunFlaw { is_malformed: false, bad_id, bad_runner, bad_model });
+    }
+    None
+}
+
+/// The end of a run: it must be the run that started, done, with a text.
+fn check_end(alive: &AgentRun, done: &AgentRun) -> RunStep
+    ensures { result ≡ specs.check_end alive.now done.now }
+{
+    if !same(&done.run_id, &alive.run_id) {
+        return RunStep::OtherRun;
+    }
+    if !same(&done.state, &DONE) || !done.has_text {
+        return RunStep::NoReply;
+    }
+    RunStep::Reply
+}
+
+/// The run started well: attach to it, or read its end when it came.
+fn check_done(ask: &RunAsk, alive: &AgentRun) -> RunStep
+    ensures { result ≡ specs.check_done ask.now alive.now }
+{
+    match &ask.done {
+        None => RunStep::Attach,
+        Some(AgentAnswer::NotJson) => RunStep::DoneNotJson,
+        Some(AgentAnswer::Malformed) => RunStep::DoneInvalid(malformed()),
+        Some(AgentAnswer::Run(done)) => match check_fields(ask, done) {
+            Some(flaw) => RunStep::DoneInvalid(flaw),
+            None => check_end(alive, done),
+        },
+    }
+}
+
+/// Applies after each answer of agent-run. Both answers must show exactly the runner and the model that were asked for. A run is
+/// never started again: whatever else comes is a refusal.
+pub fn check_run(ask: &RunAsk) -> RunStep
+    ensures { result ≡ specs.check_run ask.now }
+{
+    match &ask.alive {
+        AgentAnswer::NotJson => RunStep::AliveNotJson,
+        AgentAnswer::Malformed => RunStep::AliveInvalid(malformed()),
+        AgentAnswer::Run(alive) => match check_fields(ask, alive) {
+            Some(flaw) => RunStep::AliveInvalid(flaw),
+            None => check_done(ask, alive),
+        },
+    }
+}

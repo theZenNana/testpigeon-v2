@@ -1,0 +1,49 @@
+-- What a new link or a new session does to the stored ones.
+
+from Prim.Native.Nat use suc
+from Rattle.http_model.specs use later
+from Rattle.http_wire.types use codec-Credential, codec-CredentialKind, codec-IssueRequest, codec-Issued
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, leb, ltb, not, true, ℕ, ℤ, ◌&&◌, ◌-◌, ◌∷◌
+from RattleIntegers.Integer use ltb_ℤ
+
+abbrev pub is_code : codec-CredentialKind → Bool
+is_code codec-CredentialKind.Session = false
+is_code codec-CredentialKind.Code = true
+
+abbrev pub is_kind : (are_codes : Bool) → codec-Credential → Bool
+is_kind are_codes it = cond are_codes (is_code it.kind) (not (is_code it.kind))
+
+abbrev pub live : (are_codes : Bool) → (now : ℤ) → List codec-Credential → ℕ
+live _ _ [] = 0
+live are_codes now (it ∷ rest) =
+    cond (is_kind are_codes it && ltb_ℤ now it.expires) (suc (live are_codes now rest)) (live are_codes now rest)
+
+-- `over`: how many of the oldest live links go.
+abbrev pub is_over : (over : ℕ) → (now : ℤ) → codec-Credential → Bool
+is_over over now it = ltb_ℤ now it.expires && is_code it.kind && ltb 0 over
+
+abbrev pub kept : (over : ℕ) → (now : ℤ) → List codec-Credential → List Bool
+kept _ _ [] = []
+kept over now (it ∷ rest) =
+    cond (is_over over now it) (false ∷ kept (over - 1) now rest) (ltb_ℤ now it.expires ∷ kept over now rest)
+
+abbrev pub issued : (expires : Option ℤ) → (kept : List Bool) → Option codec-Issued
+issued None _ = None
+issued (Some expires) kept = Some (record { expires = expires; kept = kept })
+
+-- 5 minutes for a link, and at most 20 of them with the new one. 365 days for a session, and at most 100 with the new one.
+abbrev pub issue_kind : codec-CredentialKind → codec-IssueRequest → Option codec-Issued
+issue_kind codec-CredentialKind.Session it =
+    cond (leb 100 (live false it.now it.held)) None (issued (later it.now 31536000000) (kept 0 it.now it.held))
+issue_kind codec-CredentialKind.Code it =
+    issued (later it.now 300000) (kept (live true it.now it.held - 19) it.now it.held)
+
+abbrev pub issue : codec-IssueRequest → Option codec-Issued
+issue it = issue_kind it.kind it
+
+-- The credentials of one kind that stay, for the laws about the limits.
+abbrev pub staying : (are_codes : Bool) → List codec-Credential → (kept : List Bool) → ℕ
+staying _ [] _ = 0
+staying _ (_ ∷ _) [] = 0
+staying are_codes (it ∷ rest) (stays ∷ others) =
+    cond (is_kind are_codes it && stays) (suc (staying are_codes rest others)) (staying are_codes rest others)

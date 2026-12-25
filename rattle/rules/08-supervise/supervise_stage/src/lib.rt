@@ -1,0 +1,71 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! What a finished run proves: the model that did the work, one agent-run run for each call, the proof of a stage, the steps of a
+//! Playwright run, and why a child wrote no proof.
+
+mod reason;
+mod refusal;
+mod runs;
+mod stage;
+#[cfg(test)]
+mod tests;
+mod text;
+
+pub use refusal::stage_refusal;
+pub use runs::{actual_model, claude_runs, is_answer_id};
+pub use stage::{check_stage, playwright_gap};
+
+// The texts the rules name.
+const CLAUDE: [u8; 6] = *b"claude";
+const LITELLM: [u8; 7] = *b"litellm";
+const PASSED: [u8; 6] = *b"passed";
+const MARK: [u8; 19] = *b"MSQA_STAGE_REFUSED ";
+const GEMINI_DECISION: [u8; 15] = *b"Gemini decision";
+const GEMINI_KEY: [u8; 10] = *b"Gemini key";
+const VOICE: [u8; 16] = *b"openrouter-voice";
+const INVALID_CAPTURE: [u8; 23] = *b"triage: invalid capture";
+const REFUSED_RUN: [u8; 15] = *b"refused the run";
+const RUNNER_INVALID: [u8; 20] = *b"runner invalid_value";
+const MODEL_INVALID: [u8; 19] = *b"model invalid_value";
+const IS_NEITHER: [u8; 10] = *b"is neither";
+const NO_ROUTE: [u8; 22] = *b"is not a LiteLLM route";
+const ANOTHER_MODEL: [u8; 13] = *b"another model";
+const NOT_ALL_ON: [u8; 10] = *b"not all on";
+const RUN_LOG: [u8; 11] = *b"haiku.jsonl";
+const GAVE_NO_ANSWER: [u8; 21] = *b"gave no answer within";
+const AGENT_RUN: [u8; 9] = *b"agent-run";
+const WITHOUT_REPLY: [u8; 15] = *b"without a reply";
+const IS_INVALID: [u8; 10] = *b"is invalid";
+const IS_NOT_JSON: [u8; 11] = *b"is not JSON";
+const NEITHER_CONTENT: [u8; 30] = *b"neither content nor tool_calls";
+const NO_TOOL: [u8; 25] = *b"not a tool of the request";
+const NOT_CONTENT: [u8; 16] = *b"not content only";
+const LITELLM_NAME: [u8; 7] = *b"LiteLLM";
+const API_KEY: [u8; 22] = *b"MIDSCENE_MODEL_API_KEY";
+const STEPS_FOR: [u8; 18] = *b"observed steps for";
+const NOT_PLANNED: [u8; 18] = *b"is not the planned";
+const NOT_PASSED: [u8; 12] = *b"did not pass";
+const NO_DURATION: [u8; 15] = *b"has no duration";
+const NO_PHASE: [u8; 14] = *b"no plain phase";
+const NO_PLAN: [u8; 21] = *b"no deterministic plan";
+const SUMMAR: [u8; 6] = *b"summar";
+const CHANGED: [u8; 27] = *b"changed since it was queued";
+const NOT_REGULAR: [u8; 18] = *b"not a regular file";
+const BAD_PATH: [u8; 13] = *b"bad case path";
+const WITHOUT_HASH: [u8; 14] = *b"without a hash";
+const ENV_EXISTS: [u8; 11] = *b".env exists";
+const CODE_GEMINI: [u8; 12] = *b"gemini-error";
+const CODE_CAPTURE: [u8; 13] = *b"capture-error";
+const CODE_REFUSED: [u8; 13] = *b"model-refused";
+const CODE_MODEL: [u8; 11] = *b"wrong-model";
+const CODE_PROOF: [u8; 13] = *b"missing-proof";
+const CODE_ANSWER: [u8; 9] = *b"no-answer";
+const CODE_AGENT: [u8; 16] = *b"agent-run-failed";
+const CODE_REPLY: [u8; 13] = *b"invalid-reply";
+const CODE_LITELLM: [u8; 14] = *b"litellm-failed";
+const CODE_STEP: [u8; 13] = *b"step-mismatch";
+const CODE_PLAN: [u8; 7] = *b"no-plan";
+const CODE_SUMMARY: [u8; 10] = *b"no-summary";
+const CODE_CASE: [u8; 12] = *b"case-changed";
+const CODE_ERROR: [u8; 5] = *b"error";

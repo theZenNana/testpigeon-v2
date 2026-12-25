@@ -1,0 +1,167 @@
+//! What the console hands out as files: signed report links, byte ranges of a video, report paths and spec files.
+
+use crate::text::{lacks, lowered, number};
+use crate::{BYTES, HTM, HTML, PARENT, REPORT_DIR, SPEC, YAML, YML};
+use http_wire::{RangeAnswer, RangeRequest, ReportLink, ReportPath, Span};
+use tp2_model::names::same;
+use tp2_paths::text::{Class, after, belongs, cut, cut_last, ends, word};
+
+/// How long a report link opens, in milliseconds.
+const LINK_TTL: i64 = 60000;
+
+/// The largest integer that a number of JavaScript holds exactly.
+const MAX_SAFE: i64 = 9007199254740991;
+
+/// The last moment a link made now still opens. A clock past any date gives none.
+pub fn link_expiry(now: i64) -> Option<i64>
+    ensures { result ≡ specs.link_expiry now }
+{
+    now.checked_add(LINK_TTL)
+}
+
+/// Applies to every request of a report. The signature is compared outside, in constant time. The moment of expiry itself still
+/// opens the report.
+pub fn valid_link(it: &ReportLink) -> bool
+    ensures { result ≡ specs.valid_link it.now }
+{
+    match it.expires {
+        Some(expires) => it.is_signed && expires >= -MAX_SAFE && expires <= MAX_SAFE && it.now <= expires,
+        None => false,
+    }
+}
+
+/// Digits, or nothing at all.
+fn is_optional_number(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_optional_number text.now }
+{
+    text.len() == 0 || word(Class::Digit, text)
+}
+
+/// The part between two numbers of `first-last`. Without the first one, `last` counts bytes from the end of the file.
+fn span(first: &[u8], last: &[u8], size: u64) -> RangeAnswer
+    ensures { result ≡ specs.span first.now last.now size }
+{
+    if size == 0 || (first.len() == 0 && last.len() == 0) {
+        return RangeAnswer::Unsatisfiable;
+    }
+    let top = size - 1;
+    let start = if first.len() > 0 { number(first) } else { size.saturating_sub(number(last)) };
+    let asked = if first.len() > 0 && last.len() > 0 { number(last) } else { top };
+    let end = if asked <= top { asked } else { top };
+    if start <= end { RangeAnswer::Part(Span { start, end }) } else { RangeAnswer::Unsatisfiable }
+}
+
+/// Applies to every request of a video. Another unit, or several ranges at once, gives the whole file. One range of bytes that
+/// is badly written, or that has no byte in the file, is refused.
+pub fn byte_range(it: &RangeRequest) -> RangeAnswer
+    ensures { result ≡ specs.byte_range it.now }
+{
+    let Some(header) = &it.header else {
+        return RangeAnswer::Whole;
+    };
+    let small = lowered(header);
+    let Some(range) = after(&BYTES, &small) else {
+        return RangeAnswer::Whole;
+    };
+    if !lacks(44, range) {
+        return RangeAnswer::Whole;
+    }
+    let Some((first, last)) = cut(45, range) else {
+        return RangeAnswer::Unsatisfiable;
+    };
+    if is_optional_number(first) && is_optional_number(last) {
+        span(first, last, it.size)
+    } else {
+        RangeAnswer::Unsatisfiable
+    }
+}
+
+/// An absolute path that ends in `.html` or `.htm`, in any case.
+fn is_html(path: &[u8]) -> bool
+    ensures { result ≡ specs.is_html path.now }
+{
+    let small = lowered(path);
+    matches!(path, [47, ..]) && (ends(&HTML, &small) || ends(&HTM, &small))
+}
+
+/// One name, and not the parent directory.
+fn is_name(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_name text.now }
+{
+    lacks(47, text) && !same(text, &PARENT)
+}
+
+/// `<run>/report/<file>`.
+fn is_run_report(rest: &[u8]) -> bool
+    ensures { result ≡ specs.is_run_report rest.now }
+{
+    let Some((run, inner)) = cut(47, rest) else {
+        return false;
+    };
+    match cut(47, inner) {
+        Some((dir, file)) => !same(run, &PARENT) && same(dir, &REPORT_DIR) && is_name(file),
+        None => false,
+    }
+}
+
+/// Applies to the report path of a run against one root. `rest` is the path from that root, as `relative` of Node writes it. A
+/// root named `report` holds reports directly, and any other root holds them as `<run>/report/<file>`. A path that passes still
+/// has to be a regular file behind no symlink, which TypeScript checks when it opens it.
+pub fn is_report(it: &ReportPath) -> bool
+    ensures { result ≡ specs.is_report it.now }
+{
+    let Some(path) = &it.path else {
+        return false;
+    };
+    if !is_html(path) {
+        return false;
+    }
+    if same(&it.root_name, &REPORT_DIR) { is_name(&it.rest) } else { is_run_report(&it.rest) }
+}
+
+/// The name without `.yaml` or `.yml`.
+fn stem<'a>(name: &'a [u8]) -> &'a [u8]
+    ensures { result.now ≡ specs.stem name.now }
+{
+    if ends(&YAML, name) {
+        let (start, _) = name.split_at(name.len() - 5);
+        return start;
+    }
+    if ends(&YML, name) {
+        let (start, _) = name.split_at(name.len() - 4);
+        return start;
+    }
+    name
+}
+
+/// Each character outside `A-Z a-z 0-9 _ - .` becomes one `_`, or two when it has four bytes, as JavaScript counts it.
+fn safe_name(name: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.safe_name name.now }
+{
+    let mut out = Vec::new();
+    for byte in name {
+        if belongs(Class::Name, *byte) {
+            out.push(*byte);
+        } else if *byte >= 240 {
+            out.push(95);
+            out.push(95);
+        } else if *byte < 128 || *byte >= 192 {
+            out.push(95);
+        }
+    }
+    out
+}
+
+/// Applies to the Playwright test of a case that is downloaded. The name goes into a header, so it holds no quote, no space and
+/// no line end.
+pub fn spec_name(path: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.spec_name path.now }
+{
+    let name = match cut_last(47, path) {
+        Some((_, name)) => name,
+        None => path,
+    };
+    let mut out = safe_name(stem(name));
+    out.extend_from_slice(&SPEC);
+    out
+}

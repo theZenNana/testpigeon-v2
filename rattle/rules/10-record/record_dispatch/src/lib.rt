@@ -1,0 +1,66 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The way into domain 10-record: reads the payload, asks the rules and writes the answer. No rule lives here.
+
+use record_model::finish::may_finish;
+use record_model::launch::{check_launch, is_film_complete, pick_display};
+use record_model::options::read_options;
+use record_model::session::{after_evidence, before_evidence, check_start, takes_wrong_text};
+use record_model::steps::read_line;
+use record_model::validation::validate_step;
+use record_project::automation::{catalog_rows, saved_batch, stage_report};
+use record_project::launches::{auto_off, case_model, is_reviewable, rerun_actions, review_models};
+use record_project::steps::{describe_step, setup_failed, title_cut};
+use record_watch::loading::{route_parts, slow_event};
+use record_watch::policy::{guard_node, list_call, pending_lists, start_second};
+use record_wire as wire;
+
+/// Applies to every request that the core routes to this domain. The answer is the bytes of the reply. An unknown
+/// operation, or a payload with a wrong, missing or additional byte, gets none.
+pub fn dispatch(op: u8, payload: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.dispatch op payload.now }
+{
+    match op {
+        1 => wire::check_start_reply_bytes(&check_start(&wire::check_start_request(payload)?)),
+        2 => wire::read_line_reply_bytes(&read_line(&wire::read_line_request(payload)?)),
+        3 => wire::takes_wrong_text_reply_bytes(&takes_wrong_text(&wire::takes_wrong_text_request(payload)?)),
+        4 => wire::before_evidence_reply_bytes(&before_evidence(&wire::before_evidence_request(payload)?)),
+        5 => wire::after_evidence_reply_bytes(&after_evidence(&wire::after_evidence_request(payload)?)),
+        6 => wire::may_finish_reply_bytes(&may_finish(&wire::may_finish_request(payload)?)),
+        7 => wire::read_options_reply_bytes(&read_options(&wire::read_options_request(payload)?)),
+        8 => wire::validate_step_reply_bytes(&validate_step(&wire::validate_step_request(payload)?)),
+        9 => wire::check_launch_reply_bytes(&check_launch(&wire::check_launch_request(payload)?)),
+        10 => wire::pick_display_reply_bytes(&pick_display(&wire::pick_display_request(payload)?)),
+        11 => wire::is_film_complete_reply_bytes(&is_film_complete(&wire::is_film_complete_request(payload)?)),
+        12 => wire::slow_event_reply_bytes(&slow_event(&wire::slow_event_request(payload)?)),
+        13 => wire::route_parts_reply_bytes(&route_parts(&wire::route_parts_request(payload)?)),
+        14 => wire::guard_node_reply_bytes(&guard_node(&wire::guard_node_request(payload)?)),
+        15 => wire::list_call_reply_bytes(&list_call(&wire::list_call_request(payload)?)),
+        16 => wire::start_second_reply_bytes(&start_second(&wire::start_second_request(payload)?)),
+        17 => wire::pending_lists_reply_bytes(&pending_lists(&wire::pending_lists_request(payload)?)),
+        18 => wire::catalog_rows_reply_bytes(&catalog_rows(&wire::catalog_rows_request(payload)?)),
+        19 => wire::saved_batch_reply_bytes(&saved_batch(&wire::saved_batch_request(payload)?)),
+        20 => wire::stage_report_reply_bytes(&stage_report(&wire::stage_report_request(payload)?)),
+        21 => wire::describe_step_reply_bytes(&describe_step(&wire::describe_step_request(payload)?)),
+        22 => wire::title_cut_reply_bytes(&title_cut(wire::title_cut_request(payload)?)),
+        23 => wire::case_model_reply_bytes(&case_model(&wire::case_model_request(payload)?)),
+        24 => wire::auto_off_reply_bytes(&auto_off(&wire::auto_off_request(payload)?)),
+        25 => wire::rerun_actions_reply_bytes(&rerun_actions(&wire::rerun_actions_request(payload)?)),
+        26 => wire::is_reviewable_reply_bytes(&is_reviewable(&wire::is_reviewable_request(payload)?)),
+        27 => wire::review_models_reply_bytes(&review_models(&wire::review_models_request(payload)?)),
+        28 => wire::setup_failed_reply_bytes(&setup_failed(&wire::setup_failed_request(payload)?)),
+        _ => None,
+    }
+}
+
+#[test]
+#[partial]
+fn answers_on_machine_code() {
+    let cut = dispatch(22, &[81, 0, 0, 0]).unwrap();
+    assert!(cut.len() == 5 && cut[0] == 1 && cut[1] == 79);
+    let kept = dispatch(22, &[80, 0, 0, 0]).unwrap();
+    assert!(kept.len() == 1 && kept[0] == 0);
+    assert!(dispatch(0, &[80, 0, 0, 0]).is_none() && dispatch(29, &[80, 0, 0, 0]).is_none());
+    assert!(dispatch(22, &[80, 0, 0]).is_none() && dispatch(22, &[80, 0, 0, 0, 0]).is_none());
+}

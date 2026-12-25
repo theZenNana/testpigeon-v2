@@ -1,0 +1,13 @@
+# expect: sweep-is_left.*has goals
+# Chromium has a process group of its own and is found by its TMPDIR. The mutation looks at the group only.
+--- a/rules/08-supervise/supervise_model/src/sweep.rt
++++ b/rules/08-supervise/supervise_model/src/sweep.rt
+@@ -11,7 +11,7 @@
+         Some(group) => it.group == group,
+         None => false,
+     };
+-    it.state != 90 && (is_grouped || it.is_marked)
++    it.state != 90 && is_grouped
+ }
+ 
+ fn leftovers(group: Option<u32>, processes: &[Process]) -> Vec<u32>

@@ -1,0 +1,13 @@
+# expect: `record-capture_of` has goals
+# The screen of /pair is saved only after a pairing that passed. The mutation saves it before.
+--- a/rules/06-redact/redact_screen/src/record.rt
++++ b/rules/06-redact/redact_screen/src/record.rt
+@@ -91,7 +91,7 @@
+         Capture::LongPairing
+     } else if holds(&API_KEY, &screen.path) || holds(&API_DASH_KEY, &screen.path) {
+         Capture::KeyScreen
+-    } else if is_pair && (!screen.is_paired || screen.has_hash || screen.has_search) {
++    } else if is_pair && (screen.has_hash || screen.has_search) {
+         Capture::KeyScreen
+     } else {
+         Capture::Save

@@ -1,0 +1,108 @@
+//! What a request may hold before an agent gets it: messages, tools that are functions with a name, and images it can open.
+
+use crate::{DATA_IMAGE, GIF, JPEG, JSON_OBJECT, JSON_SCHEMA, PNG, WEBP};
+use supervise_wire::{Image, ImageKind, Prepared, Ready, RequestFacts, Tool, ToolList};
+use tp2_model::names::same;
+use tp2_paths::text::after;
+
+/// A tool is a function with a name.
+fn is_tool(it: &Tool) -> bool
+    ensures { result ≡ specs.is_tool it.now }
+{
+    match &it.name {
+        Some(name) => it.is_function && name.len() > 0,
+        None => false,
+    }
+}
+
+fn all_tools(tools: &[Tool]) -> bool
+    ensures { result ≡ specs.all_tools tools.now }
+{
+    for it in tools {
+        if !is_tool(it) {
+            return false;
+        }
+    }
+    true
+}
+
+/// A list of tools that cannot be read is not good. A request without tools has an empty list.
+fn are_tools(tools: &Option<ToolList>) -> bool
+    ensures { result ≡ specs.are_tools tools.now }
+{
+    match tools {
+        Some(tools) => all_tools(&tools.items),
+        None => false,
+    }
+}
+
+/// The kind of an image, from what stands before its data: `data:image/png;base64,`, jpeg, webp or gif. The file of a jpeg is .jpg.
+fn kind_of(it: &Image) -> Option<ImageKind>
+    ensures { result ≡ specs.kind_of it.now }
+{
+    if !it.is_base64 {
+        return None;
+    }
+    let kind = after(&DATA_IMAGE, &it.start)?;
+    if same(kind, &PNG) {
+        return Some(ImageKind::Png);
+    }
+    if same(kind, &JPEG) {
+        return Some(ImageKind::Jpg);
+    }
+    if same(kind, &WEBP) {
+        return Some(ImageKind::Webp);
+    }
+    if same(kind, &GIF) { Some(ImageKind::Gif) } else { None }
+}
+
+/// Every image in order, each of 1 byte to 20 MiB. The first bad one is named by its place.
+fn check_images(images: &[Image], wants_json: bool) -> Prepared
+    ensures { result ≡ specs.check_images images.now wants_json }
+{
+    let mut kinds = Vec::new();
+    let mut at: u32 = 0;
+    for it in images {
+        let Some(kind) = kind_of(it) else {
+            return Prepared::BadImage(at);
+        };
+        if it.size == 0 || it.size > 20971520 {
+            return Prepared::BadSize(at);
+        }
+        kinds.push(kind);
+        at = at.saturating_add(1);
+    }
+    Prepared::Ready(Ready { kinds, wants_json })
+}
+
+/// The request asks for JSON, of any form or of a given one.
+fn wants_json(format: &Option<Vec<u8>>) -> bool
+    ensures { result ≡ specs.wants_json format.now }
+{
+    match format {
+        Some(format) => same(format, &JSON_OBJECT) || same(format, &JSON_SCHEMA),
+        None => false,
+    }
+}
+
+fn has_messages(count: Option<u32>) -> bool
+    ensures { result ≡ specs.has_messages count }
+{
+    match count {
+        Some(count) => count != 0,
+        None => false,
+    }
+}
+
+/// Applies before each request to an agent. Messages come first, then the tools, then the images.
+pub fn prepare_request(it: &RequestFacts) -> Prepared
+    ensures { result ≡ specs.prepare_request it.now }
+{
+    if !has_messages(it.messages) {
+        return Prepared::NoMessages;
+    }
+    if !are_tools(&it.tools) {
+        return Prepared::BadTools;
+    }
+    check_images(&it.images, wants_json(&it.format))
+}

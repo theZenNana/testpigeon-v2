@@ -1,0 +1,204 @@
+//! The gateway in front of the console: which requests go on, and what crosses it in each direction.
+
+use crate::origin::{is_from, is_sent};
+use crate::text::{is_get, is_post, lacks, path_of};
+use crate::{CONNECT, HTTP, HTTPS, LOCAL_HOST, PROTO, REPORT, RUNS, VIDEOS};
+use http_wire::{AccessEnd, AfterAccess, Crossing, Flaw, ForwardRequest, LanRequest, LanRoute, LocalRequest, Redirect};
+use tp2_model::names::same;
+use tp2_paths::text::{Class, after, copy, cut, word};
+
+/// Neither `//` nor `\`, which browsers read as `/`.
+fn is_plain(url: &[u8]) -> bool
+    ensures { result ≡ specs.is_plain false url.now }
+{
+    let mut was_slash = false;
+    for byte in url {
+        let is_slash = *byte == 47;
+        if *byte == 92 || (is_slash && was_slash) {
+            return false;
+        }
+        was_slash = is_slash;
+    }
+    true
+}
+
+/// A path on this host and never the address of another one.
+fn is_local(url: &[u8]) -> bool
+    ensures { result ≡ specs.is_local url.now }
+{
+    matches!(url, [47, ..]) && is_plain(url)
+}
+
+/// The page that makes links, with or without a query.
+pub fn is_connect(url: &[u8]) -> bool
+    ensures { result ≡ specs.is_connect url.now }
+{
+    same(path_of(url), &CONNECT)
+}
+
+/// Applies to the server of this computer. It serves only `/connect`, by GET or POST, under its own Host.
+pub fn local_gate(it: &LocalRequest) -> Option<Flaw>
+    ensures { result ≡ specs.local_gate it.now }
+{
+    if !is_sent(&it.host, &LOCAL_HOST) || !is_from(&it.origin, &HTTP, &LOCAL_HOST, false) {
+        return Some(Flaw::Foreign);
+    }
+    if !is_connect(&it.url) {
+        return Some(Flaw::UnknownPath);
+    }
+    if is_get(&it.method) || is_post(&it.method) { None } else { Some(Flaw::BadMethod) }
+}
+
+/// `/report/`, then one name, with or without a query.
+fn is_report_link(url: &[u8]) -> bool
+    ensures { result ≡ specs.is_report_link url.now }
+{
+    match after(&REPORT, path_of(url)) {
+        Some(id) => word(Class::Part, id),
+        None => false,
+    }
+}
+
+/// The report host takes only a GET of a report link, whose signature the console checks.
+fn report_route(url: &[u8], method: &[u8]) -> LanRoute
+    ensures { result ≡ specs.report_route url.now method.now }
+{
+    if !is_get(method) {
+        LanRoute::Refused(Flaw::BadMethod)
+    } else if is_report_link(url) {
+        LanRoute::Report
+    } else {
+        LanRoute::Refused(Flaw::UnknownPath)
+    }
+}
+
+/// Applies to what the reverse proxy sends for the two public hosts. A report link goes on without a session. Every other
+/// request that passes belongs to the console, and the access check comes before it.
+pub fn lan_gate(it: &LanRequest) -> LanRoute
+    ensures { result ≡ specs.lan_gate it.now }
+{
+    let is_report = is_sent(&it.host, &it.report_host);
+    if !is_sent(&it.proto, &PROTO) || !(is_report || is_sent(&it.host, &it.console_host)) {
+        return LanRoute::Refused(Flaw::ForeignHost);
+    }
+    if !is_local(&it.url) {
+        return LanRoute::Refused(Flaw::BadPath);
+    }
+    let is_required = is_post(&it.method);
+    let is_own = if is_report {
+        is_from(&it.origin, &HTTPS, &it.report_host, is_required)
+    } else {
+        is_from(&it.origin, &HTTPS, &it.console_host, is_required)
+    };
+    if !is_own {
+        return LanRoute::Refused(Flaw::ForeignOrigin);
+    }
+    if is_report {
+        return report_route(&it.url, &it.method);
+    }
+    if is_get(&it.method) || is_required { LanRoute::Console } else { LanRoute::Refused(Flaw::BadMethod) }
+}
+
+/// Applies after the access check. One that allows nothing and answers nothing is a refusal, never a pass.
+pub fn after_access(it: &AccessEnd) -> AfterAccess
+    ensures { result ≡ specs.after_access it.now }
+{
+    if it.is_answered {
+        AfterAccess::Leave
+    } else if it.is_allowed {
+        AfterAccess::Forward
+    } else {
+        AfterAccess::Refuse
+    }
+}
+
+/// `/runs/<run>/videos/<file>`, with or without a query.
+fn is_video(url: &[u8]) -> bool
+    ensures { result ≡ specs.is_video url.now }
+{
+    let Some(rest) = after(&RUNS, path_of(url)) else {
+        return false;
+    };
+    let Some((run, rest)) = cut(47, rest) else {
+        return false;
+    };
+    match after(&VIDEOS, rest) {
+        Some(file) => run.len() > 0 && word(Class::Part, file),
+        None => false,
+    }
+}
+
+/// Applies to every request that goes on to the console. Only the video of a run takes a Range. Only a POST takes a type, a
+/// length made of digits, and the Origin of the console. No other header crosses.
+pub fn crossing(it: &ForwardRequest) -> Crossing
+    ensures { result ≡ specs.crossing it.now }
+{
+    let has_range = match &it.range {
+        Some(range) => range.len() > 0,
+        None => false,
+    };
+    let has_length = match &it.content_length {
+        Some(length) => word(Class::Digit, length),
+        None => false,
+    };
+    let is_sent_on = is_post(&it.method);
+    Crossing {
+        has_range: !it.is_report && is_get(&it.method) && has_range && is_video(&it.url),
+        is_post: is_sent_on,
+        has_length: is_sent_on && has_length,
+    }
+}
+
+/// Applies to each header of an answer of the console, by its lowercase name. A header outside this list stays behind, cookies
+/// among them.
+pub fn is_passed_back(name: &[u8]) -> bool
+    ensures { result ≡ specs.is_passed_back name.now }
+{
+    same(name, b"content-type")
+        || same(name, b"content-length")
+        || same(name, b"accept-ranges")
+        || same(name, b"content-range")
+        || same(name, b"content-security-policy")
+        || same(name, b"x-content-type-options")
+        || same(name, b"referrer-policy")
+        || same(name, b"cross-origin-opener-policy")
+        || same(name, b"cross-origin-resource-policy")
+}
+
+/// One path on the same host.
+fn is_relative(location: &[u8]) -> bool
+    ensures { result ≡ specs.is_relative location.now }
+{
+    matches!(location, [47, ..]) && !matches!(location, [47, 47, ..]) && lacks(92, location)
+}
+
+/// `/report/<run>?<query>` and no fragment.
+fn is_signed_path(path: &[u8]) -> bool
+    ensures { result ≡ specs.is_signed_path path.now }
+{
+    let Some(rest) = after(&REPORT, path) else {
+        return false;
+    };
+    match cut(63, rest) {
+        Some((id, _)) => word(Class::Part, id) && lacks(35, rest) && lacks(92, rest),
+        None => false,
+    }
+}
+
+/// Applies to every redirect of the console. A relative one stays as it is, a signed report link moves to the public host of
+/// the reports, and any other target gives nothing.
+pub fn public_location(it: &Redirect) -> Option<Vec<u8>>
+    ensures { result ≡ specs.public_location it.now }
+{
+    if is_relative(&it.location) {
+        return Some(copy(&it.location));
+    }
+    let path = after(&it.report_origin, &it.location)?;
+    if !is_signed_path(path) {
+        return None;
+    }
+    let mut out = copy(&HTTPS);
+    out.extend_from_slice(&it.report_host);
+    out.extend_from_slice(path);
+    Some(out)
+}

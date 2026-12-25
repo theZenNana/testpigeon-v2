@@ -1,0 +1,12 @@
+# expect: `pairs-goes` has goals
+# A value in quotes is hidden too. The mutation leaves one in `"` as it came.
+--- a/rules/06-redact/redact_model/src/pairs.rt
++++ b/rules/06-redact/redact_model/src/pairs.rt
+@@ -33,7 +33,6 @@
+ {
+     match at {
+         4 | 7 => is_value(unit),
+-        5 | 8 => is_inside(34, unit),
+         6 | 9 => is_inside(39, unit),
+         _ => false,
+     }

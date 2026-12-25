@@ -1,0 +1,68 @@
+-- What proves that a passed run was done by the model its stage asked for.
+
+from Rattle.result_model.specs.Words use LARGE, OPUS, TRIAGE
+from Rattle.result_wire.types use
+    codec-ModelUse, codec-ProofKind, codec-Proven, codec-StageFacts, codec-StageVerdict, codec-Status
+from Rattle.tp2_model.specs use lite_model, same
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, not, true, ℕ, ℤ, ◌&&◌, ◌∷◌, ◌||◌
+from RattleIntegers.Integer use ltb_ℤ, pos
+
+abbrev pub or_zero : Option ℤ → ℤ
+or_zero None = pos 0
+or_zero (Some calls) = calls
+
+abbrev pub most_from : (most : ℤ) → List codec-ModelUse → ℤ
+most_from most [] = most
+most_from most (it ∷ rest) = most_from (cond (ltb_ℤ most (or_zero it.calls)) (or_zero it.calls) most) rest
+
+abbrev pub most_calls : (calls : Option ℤ) → List codec-ModelUse → ℤ
+most_calls calls models = most_from (or_zero calls) models
+
+abbrev pub is_only : (model : List ℕ) → List codec-ModelUse → Bool
+is_only _ [] = false
+is_only model (it ∷ []) = same it.name model
+is_only _ (_ ∷ _ ∷ _) = false
+
+abbrev pub names_only : (model : List ℕ) → List codec-ModelUse → Bool
+names_only _ [] = true
+names_only model (it ∷ rest) = same it.name model && names_only model rest
+
+abbrev pub is_pass : codec-Status → Bool
+is_pass codec-Status.Queued = false
+is_pass codec-Status.Running = false
+is_pass codec-Status.Passed = true
+is_pass codec-Status.Failed = false
+is_pass codec-Status.Error = false
+is_pass codec-Status.Interrupted = false
+
+abbrev pub proven : codec-ProofKind → (model : List ℕ) → (calls : ℤ) → codec-StageVerdict
+proven kind model calls =
+    codec-StageVerdict.Proven (record {
+      kind = kind;
+      needs_agent_runs = not (same model TRIAGE) && not (lite_model model);
+      calls = calls;
+    })
+
+abbrev pub without_calls : codec-StageFacts → (calls : ℤ) → codec-StageVerdict
+without_calls it calls =
+    cond it.has_plan (proven codec-ProofKind.Execution it.model calls) (
+    cond (not (same it.model OPUS)) codec-StageVerdict.NoPlan (
+    cond (names_only OPUS it.models) (proven codec-ProofKind.AgentVisual it.model calls) codec-StageVerdict.OtherMetric))
+
+abbrev pub is_triage : codec-StageFacts → (calls : ℤ) → Bool
+is_triage it calls = it.has_plan && not (ltb_ℤ (pos 0) calls) && eqb (length it.models) 0 && same it.stage LARGE
+
+abbrev pub proof_of : codec-StageFacts → (calls : ℤ) → codec-StageVerdict
+proof_of it calls =
+    cond (ltb_ℤ (pos 0) calls && not (is_only it.model it.models)) codec-StageVerdict.OtherCalls (
+    cond (same it.model TRIAGE)
+      (cond (is_triage it calls) (proven codec-ProofKind.Triage it.model calls) codec-StageVerdict.NoTriagePlan) (
+    cond (ltb_ℤ (pos 0) calls) (proven codec-ProofKind.Visual it.model calls) (without_calls it calls)))
+
+abbrev pub prove_stage : codec-StageFacts → codec-StageVerdict
+prove_stage it =
+    cond (eqb it.summaries 0) codec-StageVerdict.NoSummary (
+    cond (ltb 1 it.summaries) codec-StageVerdict.SeveralSummaries (
+    cond (not (same it.path it.asked_path) || not (is_pass it.status)) codec-StageVerdict.NotPassed
+      (proof_of it (most_calls it.calls it.models))))

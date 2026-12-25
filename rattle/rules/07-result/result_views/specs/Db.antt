@@ -1,0 +1,61 @@
+-- What a run did with the database.
+
+from Prim.Native.Nat use suc
+from Rattle.result_model.specs use is_db_check, is_flow_step
+from Rattle.result_views.specs.Words use SKIPPED
+from Rattle.result_wire.types use codec-DbFacts, codec-DbMode, codec-DbStep, codec-DbSummary, codec-NamedStep, codec-Status
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_paths.specs use cut_last
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, ltb, not, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub is_db_node : (node : List ℕ) → (is_check : Bool) → Bool
+is_db_node node is_check = is_db_check node || (is_flow_step node && is_check)
+
+abbrev pub is_db_after : (parts : Option (List ℕ × List ℕ)) → codec-NamedStep → Bool
+is_db_after None it = is_db_node it.name it.is_check
+is_db_after (Some parts) it = is_db_node parts.1 it.is_check
+
+-- 32 is the space.
+abbrev pub is_db : codec-NamedStep → Bool
+is_db it = is_db_after (cut_last 32 it.name) it
+
+abbrev pub db_step : (is_off : Bool) → codec-NamedStep → codec-DbStep
+db_step is_off it =
+    cond (not (is_db it)) codec-DbStep.Other (cond (is_off && same it.status SKIPPED) codec-DbStep.Skipped codec-DbStep.Check)
+
+abbrev pub db_steps : (is_off : Bool) → List codec-NamedStep → List codec-DbStep
+db_steps _ [] = []
+db_steps is_off (it ∷ rest) = db_step is_off it ∷ db_steps is_off rest
+
+abbrev pub adds_step : (is_skipped : Bool) → codec-DbStep → Bool
+adds_step _ codec-DbStep.Other = false
+adds_step is_skipped codec-DbStep.Check = not is_skipped
+adds_step is_skipped codec-DbStep.Skipped = is_skipped
+
+abbrev pub count_steps : (is_skipped : Bool) → List codec-DbStep → ℕ
+count_steps _ [] = 0
+count_steps is_skipped (it ∷ rest) = cond (adds_step is_skipped it) (suc (count_steps is_skipped rest)) (count_steps is_skipped rest)
+
+abbrev pub is_off : (verify_db : Option Bool) → Bool
+is_off None = false
+is_off (Some verify_db) = not verify_db
+
+abbrev pub is_open : codec-Status → Bool
+is_open codec-Status.Queued = true
+is_open codec-Status.Running = true
+is_open codec-Status.Passed = false
+is_open codec-Status.Failed = false
+is_open codec-Status.Error = false
+is_open codec-Status.Interrupted = false
+
+abbrev pub mode_with : (is_off : Bool) → codec-Status → (found : ℕ) → codec-DbMode
+mode_with is_off status found =
+    cond is_off (cond (ltb 0 found) (codec-DbMode.OffSkipped found) codec-DbMode.Off) (
+    cond (ltb 0 found) (codec-DbMode.On found) (
+    cond (is_open status) codec-DbMode.OnSoFar codec-DbMode.OnWithoutSteps))
+
+abbrev pub db_summary : codec-DbFacts → codec-DbSummary
+db_summary it =
+    let is_off = is_off it.verify_db in
+    let steps = db_steps is_off it.steps in
+    record { mode = mode_with is_off it.status (count_steps is_off steps); steps = steps }

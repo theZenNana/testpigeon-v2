@@ -1,0 +1,104 @@
+-- How a step or a task ended, and where each step of the summary stands among the saved ones.
+
+from native.List use get_elem?
+from Prim.Native.Nat use suc
+from Rattle.timeline_model.specs.Words use FAILED, FINISHED, PASSED, SKIPPED, SUCCESS, UNKNOWN
+from Rattle.timeline_wire.types use
+    codec-Detail, codec-Outcome, codec-ReadStep, codec-SavedStep, codec-Seat, codec-StepState, codec-Summary
+from Rattle.tp2_model.specs use same
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, true, ℕ, ℤ, ◌&&◌, ◌∷◌, ◌||◌
+from RattleIntegers.Integer use eqb_ℤ, leb_ℤ, negsuc, pos, ◌-ℤ◌
+
+abbrev pub state_in : (status : List ℕ) → codec-StepState
+state_in status =
+    cond (same status SUCCESS || same status FINISHED || same status PASSED) codec-StepState.Passed (
+    cond (same status FAILED) codec-StepState.Failed (
+    cond (same status SKIPPED) codec-StepState.Skipped (
+    cond (same status UNKNOWN) codec-StepState.Unknown codec-StepState.AsWritten)))
+
+abbrev pub without_status : (has_error : Bool) → codec-StepState
+without_status has_error = cond has_error codec-StepState.Failed codec-StepState.Unknown
+
+-- An empty status is a missing one.
+abbrev pub state_from : (status : Option (List ℕ)) → (has_error : Bool) → codec-StepState
+state_from None has_error = without_status has_error
+state_from (Some status) has_error = cond (eqb (length status) 0) (without_status has_error) (state_in status)
+
+abbrev pub state_of : codec-Detail → codec-StepState
+state_of it = cond it.is_skipped codec-StepState.Skipped (state_from it.status it.has_error)
+
+-- From -9223372036854775808 to 9223372036854775807.
+abbrev pub fits_64 : ℤ → Bool
+fits_64 n = leb_ℤ (negsuc 9223372036854775807) n && leb_ℤ n (pos 9223372036854775807)
+
+abbrev pub between : (started ended : Option ℤ) → Option ℤ
+between None _ = None
+between (Some _) None = None
+between (Some started) (Some ended) = cond (fits_64 (ended -ℤ started)) (Some (ended -ℤ started)) None
+
+abbrev pub or_between : (duration started ended : Option ℤ) → Option ℤ
+or_between None started ended = between started ended
+or_between (Some duration) _ _ = Some duration
+
+abbrev pub duration_of : codec-Detail → Option ℤ
+duration_of it = or_between it.duration it.started it.ended
+
+abbrev pub outcomes : List codec-Detail → List codec-Outcome
+outcomes [] = []
+outcomes (it ∷ rest) = record { state = state_of it; duration = duration_of it } ∷ outcomes rest
+
+abbrev pub is_at : (moment : ℤ) → (started : Option ℤ) → Bool
+is_at _ None = false
+is_at moment (Some started) = eqb_ℤ started moment
+
+abbrev pub first_at : (at : ℕ) → (moment : ℤ) → List codec-SavedStep → Option ℕ
+first_at _ _ [] = None
+first_at at moment (it ∷ rest) = cond (is_at moment it.started) (Some at) (first_at (suc at) moment rest)
+
+abbrev pub started_at : (started : Option ℤ) → List codec-SavedStep → Option ℕ
+started_at None _ = None
+started_at (Some moment) saved = first_at 0 moment saved
+
+abbrev pub takes_status : codec-StepState → (saved : List ℕ) → Bool
+takes_status codec-StepState.Passed saved = same saved SKIPPED
+takes_status codec-StepState.Failed _ = false
+takes_status codec-StepState.Skipped _ = false
+takes_status codec-StepState.Unknown _ = true
+takes_status codec-StepState.AsWritten _ = false
+
+abbrev pub paired : (place : ℕ) → codec-StepState → List codec-SavedStep → Option codec-Seat
+paired place state saved =
+    cond (ltb place (length saved))
+      (elim (get_elem? saved place) [
+        None ↦ None
+      | Some old ↦ Some (record { place = place; is_saved = true; takes_status = takes_status state old.status })
+      ])
+      None
+
+abbrev pub found : (pair : Option ℕ) → codec-StepState → List codec-SavedStep → Option codec-Seat
+found None _ _ = None
+found (Some place) state saved = paired place state saved
+
+abbrev pub pair_of : (is_paired : Bool) → (at : ℕ) → codec-ReadStep → List codec-SavedStep → Option ℕ
+pair_of is_paired at it saved = cond is_paired (Some at) (started_at it.started saved)
+
+-- 18446744073709551615 is the most that 64 bits hold.
+abbrev pub after : (end : ℕ) → ℕ
+after end = cond (ltb end 18446744073709551615) (suc end) end
+
+abbrev pub added : (end : ℕ) → codec-Seat
+added end = record { place = end; is_saved = false; takes_status = false }
+
+-- `end`: the place after all the steps placed so far.
+abbrev pub seats_from : (is_paired : Bool) → List codec-SavedStep → (at end : ℕ) → List codec-ReadStep → List codec-Seat
+seats_from _ _ _ _ [] = []
+seats_from is_paired saved at end (it ∷ rest) =
+    elim (found (pair_of is_paired at it saved) it.state saved) [
+      None ↦ added end ∷ seats_from is_paired saved (suc at) (after end) rest
+    | Some seat ↦ seat ∷ seats_from is_paired saved (suc at) end rest
+    ]
+
+abbrev pub seats : codec-Summary → List codec-Seat
+seats summary =
+    seats_from (eqb (length summary.steps) (length summary.saved)) summary.saved 0 (length summary.saved) summary.steps

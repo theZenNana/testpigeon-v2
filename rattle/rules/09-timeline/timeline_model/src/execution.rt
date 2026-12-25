@@ -1,0 +1,112 @@
+//! Whether what was observed of a deterministic run fits its plan, before any model is asked about it.
+
+use crate::{CASE, FALSE, FIELD_EMPTY, PASSED, ROW_ABSENT, ROW_EXISTS, SKIPPED};
+use timeline_wire::{Execution, ExecutionRecord, Misnamed, NamedStep, ObservedStep, PlannedStep};
+use tp2_model::names::same;
+use tp2_paths::text::{Class, belongs, copy, word};
+
+/// The sign bit of a score. The codec writes -0 as 0, so a score with it is below 0.
+const SIGN: u64 = 9223372036854775808;
+
+/// Letters, digits and `_ . $ -`, at least one and at most 80.
+fn is_plain(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_plain text.now }
+{
+    if text.len() == 0 || text.len() > 80 {
+        return false;
+    }
+    for byte in text {
+        if *byte != 36 && !belongs(Class::Name, *byte) {
+            return false;
+        }
+    }
+    true
+}
+
+/// An action is shown only when it is a short identifier: at most 40 letters, digits and `_ . -`. Any other is left out, since
+/// it may be a value.
+fn shows_action(action: &Option<Vec<u8>>) -> bool
+    ensures { result ≡ specs.shows_action action.now }
+{
+    match action {
+        Some(action) => action.len() <= 40 && word(Class::Name, action),
+        None => false,
+    }
+}
+
+/// The name that the runner gives a step: its node, after its phase and a space outside the case itself.
+fn expected(it: &PlannedStep) -> Vec<u8>
+    ensures { result ≡ specs.expected it.now }
+{
+    if same(&it.phase, &CASE) {
+        return copy(&it.node);
+    }
+    let mut name = copy(&it.phase);
+    name.push(32);
+    name.extend_from_slice(&it.node);
+    name
+}
+
+/// Only a database check may be skipped, and only in a run that was started without them.
+fn may_skip(node: &[u8], verify_db: &Option<Vec<u8>>) -> bool
+    ensures { result ≡ specs.may_skip node.now verify_db.now }
+{
+    let is_off = match verify_db {
+        Some(verify) => same(verify, &FALSE),
+        None => false,
+    };
+    is_off && (same(node, &ROW_EXISTS) || same(node, &ROW_ABSENT) || same(node, &FIELD_EMPTY))
+}
+
+fn is_time(duration: Option<u64>) -> bool
+    ensures { result ≡ specs.is_time duration }
+{
+    match duration {
+        Some(bits) => bits < SIGN,
+        None => false,
+    }
+}
+
+/// Why this step refuses the whole record, in the order the reasons are looked at.
+fn flaw(at: u64, plan: &PlannedStep, seen: &ObservedStep, verify_db: &Option<Vec<u8>>) -> Option<ExecutionRecord>
+    ensures { result ≡ specs.flaw verify_db.now at plan.now seen.now }
+{
+    if !is_plain(&plan.phase) || !is_plain(&plan.node) {
+        return Some(ExecutionRecord::NotPlain(at));
+    }
+    let expected = expected(plan);
+    if !same(&seen.name, &expected) {
+        return Some(ExecutionRecord::Renamed(Misnamed { step: at, expected }));
+    }
+    if !same(&seen.status, &PASSED) && !(same(&seen.status, &SKIPPED) && may_skip(&plan.node, verify_db)) {
+        return Some(ExecutionRecord::NotPassed(at));
+    }
+    if is_time(seen.duration) { None } else { Some(ExecutionRecord::NoDuration(at)) }
+}
+
+/// The planned steps as the check shows them, or the first reason to refuse the run: an empty plan or another number of steps,
+/// then the first step that does not fit. Places count from 0.
+pub fn execution_record(execution: &Execution) -> ExecutionRecord
+    ensures { result ≡ specs.execution_record execution.now }
+{
+    let mut named = Vec::new();
+    let mut at: usize = 0;
+    let mut plans: &[PlannedStep] = &execution.planned;
+    let mut steps: &[ObservedStep] = &execution.observed;
+    if plans.len() == 0 || plans.len() != steps.len() {
+        return ExecutionRecord::OtherCount;
+    }
+    while let [plan, more @ ..] = plans {
+        let [seen, others @ ..] = steps else {
+            return ExecutionRecord::OtherCount;
+        };
+        if let Some(flaw) = flaw(at as u64, plan, seen, &execution.verify_db) {
+            return flaw;
+        }
+        named.push(NamedStep { expected: expected(plan), shows_action: shows_action(&plan.action) });
+        at += 1;
+        plans = more;
+        steps = others;
+    }
+    ExecutionRecord::Ready(named)
+}

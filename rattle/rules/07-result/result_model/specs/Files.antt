@@ -1,0 +1,39 @@
+-- Which files a result may be read from, and which names it may hold.
+
+from Prim.Native.Nat use suc
+from Rattle.result_model.specs.Words use UP, UP_INTO
+from Rattle.result_wire.types use codec-FileFacts, codec-FileFlaw, codec-NameFlaw, codec-SummaryNames
+from Rattle.tp2_model.specs use is_some, same
+from Rattle.tp2_paths.specs use after, is_case_path, word
+from Rattle.tp2_paths.types use Word
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, not, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+-- 47 is `/`.
+abbrev pub is_absolute : List ℕ → Bool
+is_absolute [] = false
+is_absolute (first ∷ _) = eqb first 47
+
+abbrev pub is_inside : (relative : List ℕ) → Bool
+is_inside relative =
+    ltb 0 (length relative) && not (same relative UP) && not (is_some (after UP_INTO relative)) && not (is_absolute relative)
+
+abbrev pub safe_file : codec-FileFacts → Option codec-FileFlaw
+safe_file it =
+    cond (not (is_inside it.relative)) (Some codec-FileFlaw.Outside) (
+    cond (not it.is_there) (Some codec-FileFlaw.Missing) (
+    cond (it.is_link || not it.is_real) (Some codec-FileFlaw.Symlink) (
+    cond (not it.is_file) (Some codec-FileFlaw.NotFile) None)))
+
+abbrev pub bad_path_from : (at : ℕ) → List (List ℕ) → Option ℕ
+bad_path_from _ [] = None
+bad_path_from at (it ∷ rest) = cond (is_case_path it) (bad_path_from (suc at) rest) (Some at)
+
+abbrev pub bad_path : List (List ℕ) → Option ℕ
+bad_path paths = bad_path_from 0 paths
+
+abbrev pub path_flaw : (bad : Option ℕ) → (count : ℕ) → Option codec-NameFlaw
+path_flaw (Some at) _ = Some (codec-NameFlaw.BadPath at)
+path_flaw None count = cond (eqb count 0) (Some codec-NameFlaw.NoPath) None
+
+abbrev pub summary_names : codec-SummaryNames → Option codec-NameFlaw
+summary_names it = cond (word Word it.run_id) (path_flaw (bad_path it.paths) (length it.paths)) (Some codec-NameFlaw.BadRunId)

@@ -1,0 +1,13 @@
+# expect: pick-last_four.*has goals
+# A review gets at most four images. The mutation sends five.
+--- a/rules/09-timeline/timeline_media/src/pick.rt
++++ b/rules/09-timeline/timeline_media/src/pick.rt
+@@ -6,7 +6,7 @@
+ 
+ /// 2 MiB for one image.
+ const LARGEST: u64 = 2097152;
+-const MOST: usize = 4;
++const MOST: usize = 5;
+ 
+ /// The place of the first step that failed or has an error.
+ fn failure(steps: &[Ending]) -> Option<usize>

@@ -1,0 +1,123 @@
+//! The opinion inside the answer of a reviewing model. The console parses the JSON between the two steps here.
+
+use crate::evidence::clean_evidence;
+use redact_text::search::{after, is_same};
+use redact_text::units::is_space;
+use redact_wire::{Answer, Opinion, Reading, Status};
+
+/// The fence that opens a block of JSON: three backticks and `json`.
+const FENCE: [u32; 7] = [96, 96, 96, 106, 115, 111, 110];
+/// A new line and three backticks.
+const CLOSE: [u32; 4] = [10, 96, 96, 96];
+/// `confirmed`
+const CONFIRMED: [u32; 9] = [99, 111, 110, 102, 105, 114, 109, 101, 100];
+/// `disputed`
+const DISPUTED: [u32; 8] = [100, 105, 115, 112, 117, 116, 101, 100];
+/// `unclear`
+const UNCLEAR: [u32; 7] = [117, 110, 99, 108, 101, 97, 114];
+
+/// The text without the spaces and new lines around it.
+fn trim(text: &[u32]) -> &[u32]
+    ensures { result.now ≡ specs.trim text.now }
+{
+    let mut rest = text;
+    while let [unit, next @ ..] = rest {
+        if !is_space(*unit) {
+            break;
+        }
+        rest = next;
+    }
+    let mut at: usize = 0;
+    let mut end: usize = 0;
+    for unit in rest {
+        at += 1;
+        if !is_space(*unit) {
+            end = at;
+        }
+    }
+    &rest[..end]
+}
+
+/// Applies after an opening fence: spaces and tabs, a new line, then the text of the block.
+fn block(text: &[u32]) -> Option<&[u32]>
+    ensures { specs.seen result ≡ specs.block text.now }
+{
+    let mut rest = text;
+    while let [unit, next @ ..] = rest {
+        if *unit == 10 {
+            return Some(next);
+        }
+        if *unit != 32 && *unit != 9 {
+            return None;
+        }
+        rest = next;
+    }
+    None
+}
+
+/// The text before the closing fence, which must be the last thing in it.
+fn before_close(text: &[u32]) -> Option<&[u32]>
+    ensures { specs.seen result ≡ specs.before_close text.now }
+{
+    if text.len() < 4 {
+        return None;
+    }
+    let end = text.len() - 4;
+    if is_same(&CLOSE, &text[end..]) { Some(&text[..end]) } else { None }
+}
+
+/// The inside of a text that is one whole block of JSON.
+fn fenced(text: &[u32]) -> Option<&[u32]>
+    ensures { specs.seen result ≡ specs.fenced text.now }
+{
+    before_close(block(after(&FENCE, text)?)?)
+}
+
+/// Applies to the raw answer of a model: the JSON to parse, without the spaces around it and without a fence around all of it.
+pub fn opinion_text(text: &[u32]) -> Vec<u32>
+    ensures { result ≡ specs.opinion_text text.now }
+{
+    let answer = trim(text);
+    match fenced(answer) {
+        Some(inside) => inside.to_vec(),
+        None => answer.to_vec(),
+    }
+}
+
+/// A model answers with one of three words, and no other counts.
+fn status_of(text: &[u32]) -> Option<Status>
+    ensures { result ≡ specs.status_of text.now }
+{
+    if is_same(&CONFIRMED, text) {
+        Some(Status::Confirmed)
+    } else if is_same(&DISPUTED, text) {
+        Some(Status::Disputed)
+    } else if is_same(&UNCLEAR, text) {
+        Some(Status::Unclear)
+    } else {
+        None
+    }
+}
+
+/// Applies to the two fields of the parsed answer, each present only when it is a text. A status that is none of the three is
+/// refused first, then a body with nothing but spaces. The body is cleaned like any evidence and keeps 1100 units.
+pub fn read_opinion(answer: &Answer) -> Reading
+    ensures { result ≡ specs.read_opinion answer.now }
+{
+    let Some(word) = &answer.status else {
+        return Reading::BadStatus;
+    };
+    let Some(status) = status_of(word) else {
+        return Reading::BadStatus;
+    };
+    let Some(text) = &answer.body else {
+        return Reading::BadBody;
+    };
+    let said = trim(text);
+    if said.len() == 0 {
+        return Reading::BadBody;
+    }
+    let mut body = clean_evidence(said);
+    body.truncate(1100);
+    Reading::Accepted(Opinion { status, body })
+}

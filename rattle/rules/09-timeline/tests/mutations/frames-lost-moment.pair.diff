@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: frames
+# A capture without a time stands right after the one before it. The pair puts it first, in the specification and in the code.
+--- a/rules/09-timeline/timeline_media/specs/Frames.antt
++++ b/rules/09-timeline/timeline_media/specs/Frames.antt
+@@ -32,7 +32,7 @@
+ linked _ _ [] = []
+ linked screenshots at (it ∷ rest) =
+     cond (is_listed it.file screenshots)
+-      (link_event it (or_before it.captured at) ∷ linked screenshots (or_before it.captured at) rest)
++      (link_event it it.captured ∷ linked screenshots it.captured rest)
+       (linked screenshots at rest)
+ 
+ abbrev pub unlinked : List codec-Link → (at : Option ℤ) → List codec-Shot → List frames-Event
+--- a/rules/09-timeline/timeline_media/src/frames.rt
++++ b/rules/09-timeline/timeline_media/src/frames.rt
+@@ -52,7 +52,7 @@
+     let mut at = None;
+     for it in links {
+         if is_listed(&it.file, screenshots) {
+-            at = or_before(it.captured, at);
++            at = it.captured;
+             events.push(Event { file: copy(&it.file), captured: it.captured, step: Some(it.step), at });
+         }
+     }

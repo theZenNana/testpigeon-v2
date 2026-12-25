@@ -1,0 +1,203 @@
+//! Which model did the work, and whether each call has an agent-run run of its own. The summary of the run speaks first, and only a
+//! run without one is judged by the log of its checks.
+
+use crate::{CLAUDE, LITELLM};
+use supervise_model::is_claude;
+use supervise_wire::{ActualAsk, ActualModel, CheckRun, ClaudeLog, ClaudeRuns, Evidence, RunLog};
+use tp2_model::names::{is_e2e, is_eval, is_uuid, lite_model, same};
+use tp2_paths::text::{Class, belongs, copy};
+
+fn is_id_byte(byte: u8) -> bool
+    ensures { result ≡ specs.is_id_byte byte }
+{
+    belongs(Class::Name, byte) || byte == 58
+}
+
+/// The identifier the gateway gave to a completion: 1 to 200 of `A-Z a-z 0-9 . _ : -`.
+pub fn is_answer_id(id: &[u8]) -> bool
+    ensures { result ≡ specs.is_answer_id id.now }
+{
+    for byte in id {
+        if !is_id_byte(*byte) {
+            return false;
+        }
+    }
+    id.len() > 0 && id.len() <= 200
+}
+
+/// The line proves a run: one of agent-run on a Claude model, with a UUID, or a completion of a LiteLLM model.
+fn is_proven(it: &CheckRun) -> bool
+    ensures { result ≡ specs.is_proven it.now }
+{
+    if same(&it.runner, &CLAUDE) {
+        return is_uuid(&it.run_id) && is_claude(&it.model, it.route);
+    }
+    same(&it.runner, &LITELLM) && is_answer_id(&it.run_id) && lite_model(&it.model)
+}
+
+/// The model of a line that proves a run.
+fn model_of(line: &Option<CheckRun>) -> Option<&[u8]>
+    ensures { specs.seen result ≡ specs.model_of line.now }
+{
+    match line {
+        Some(it) if is_proven(it) => Some(&it.model),
+        _ => None,
+    }
+}
+
+/// The first model the log proves.
+fn first_model(log: &[Option<CheckRun>]) -> Option<&[u8]>
+    ensures { specs.seen result ≡ specs.first_model log.now }
+{
+    for line in log {
+        if let Some(model) = model_of(line) {
+            return Some(model);
+        }
+    }
+    None
+}
+
+/// The first model the log proves that is not this one.
+fn other_than<'a>(model: &[u8], log: &'a [Option<CheckRun>]) -> Option<&'a [u8]>
+    ensures { specs.seen result ≡ specs.other_than model.now log.now }
+{
+    for line in log {
+        if let Some(found) = model_of(line) {
+            if !same(found, model) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+/// The model of the log. With an expected model, every call must be on it, and a call on another one is a refusal. Without an
+/// expected model, the first call that proves a run names it, whatever the later ones say.
+fn logged(expected: &Option<Vec<u8>>, log: &[Option<CheckRun>]) -> ActualModel
+    ensures { result ≡ specs.logged expected.now log.now }
+{
+    let Some(first) = first_model(log) else {
+        return ActualModel::Unknown;
+    };
+    match expected {
+        Some(expected) => match other_than(expected, log) {
+            Some(other) => ActualModel::Other(copy(other)),
+            None => ActualModel::Used(copy(expected)),
+        },
+        None => ActualModel::Used(copy(first)),
+    }
+}
+
+/// The model of the summary, which is the expected one or a refusal.
+fn summed(expected: &Option<Vec<u8>>, model: &[u8]) -> ActualModel
+    ensures { result ≡ specs.summed expected.now model.now }
+{
+    match expected {
+        Some(expected) if !same(model, expected) => ActualModel::Other(copy(model)),
+        _ => ActualModel::Used(copy(model)),
+    }
+}
+
+/// When the summary names a model, the log is not read. Otherwise the log counts, and only for a ported case, `cases/e2e/` or
+/// `cases/eval/`, whose checks are the only ones that write it.
+pub fn model_in(it: &Evidence, expected: &Option<Vec<u8>>) -> ActualModel
+    ensures { result ≡ specs.model_in it.now expected.now }
+{
+    match &it.summary {
+        Some(model) => summed(expected, model),
+        None if is_e2e(&it.path) || is_eval(&it.path) => logged(expected, &it.log),
+        None => ActualModel::Unknown,
+    }
+}
+
+/// Applies at the end of a run: the model it really used, or the other one that it must not pass on.
+pub fn actual_model(ask: &ActualAsk) -> ActualModel
+    ensures { result ≡ specs.actual_model ask.now }
+{
+    model_in(&ask.evidence, &ask.expected)
+}
+
+/// The first line that stops the proof: one that proves no run, or a run of another runner or model.
+fn check_lines(model: &[u8], lines: &[Option<CheckRun>]) -> Option<ClaudeRuns>
+    ensures { result ≡ specs.check_lines model.now lines.now }
+{
+    for line in lines {
+        match line {
+            Some(it) if is_proven(it) => {
+                if !same(&it.runner, &CLAUDE) || !same(&it.model, model) {
+                    return Some(ClaudeRuns::OtherModel);
+                }
+            }
+            _ => return Some(ClaudeRuns::Unproved),
+        }
+    }
+    None
+}
+
+/// The line has this identifier.
+fn is_named(id: &[u8], line: &Option<CheckRun>) -> bool
+    ensures { result ≡ specs.is_named id.now line.now }
+{
+    match line {
+        Some(it) => same(&it.run_id, id),
+        None => false,
+    }
+}
+
+fn is_among(id: &[u8], lines: &[Option<CheckRun>]) -> bool
+    ensures { result ≡ specs.is_among id.now lines.now }
+{
+    for line in lines {
+        if is_named(id, line) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The line is the last one with its identifier, so each run counts once.
+fn is_last(line: &Option<CheckRun>, rest: &[Option<CheckRun>]) -> bool
+    ensures { result ≡ specs.is_last line.now rest.now }
+{
+    match line {
+        Some(it) => !is_among(&it.run_id, rest),
+        None => false,
+    }
+}
+
+/// How many different runs the lines name.
+/// shortcut: compares every two lines, build a sorted set when a stage makes thousands of calls
+fn count_runs(lines: &[Option<CheckRun>]) -> u32
+    ensures { result ≡ specs.count_runs lines.now }
+{
+    let mut sum: u32 = 0;
+    let mut rest = lines;
+    while let [line, next @ ..] = rest {
+        if is_last(line, next) {
+            sum = sum.saturating_add(1);
+        }
+        rest = next;
+    }
+    sum
+}
+
+fn check_log(model: &[u8], calls: u32, log: &RunLog) -> ClaudeRuns
+    ensures { result ≡ specs.check_log model.now calls log.now }
+{
+    if let Some(flaw) = check_lines(model, &log.lines) {
+        return flaw;
+    }
+    let found = count_runs(&log.lines);
+    if found == 0 || found < calls { ClaudeRuns::TooFew(found) } else { ClaudeRuns::Enough }
+}
+
+/// Applies to a stage on a Claude model: every line of the log is an agent-run run of exactly this model, and there are as many
+/// different runs as calls, at least one.
+pub fn claude_runs(ask: &ClaudeLog) -> ClaudeRuns
+    ensures { result ≡ specs.claude_runs ask.now }
+{
+    match &ask.log {
+        Some(log) => check_log(&ask.model, ask.calls, log),
+        None => ClaudeRuns::Missing,
+    }
+}

@@ -1,0 +1,43 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The HTTP boundary: who may ask, what crosses the gateway, and what a link, a range, a form or a page address means. Each
+//! operation is a pure decision. Texts are UTF-8 bytes. The links and sessions of the gate live in http_access.
+
+pub mod files;
+pub mod forms;
+pub mod lan;
+pub mod origin;
+pub mod pages;
+mod tests;
+pub mod text;
+
+const GET: [u8; 3] = *b"GET";
+const POST: [u8; 4] = *b"POST";
+const HTTP: [u8; 7] = *b"http://";
+const HTTPS: [u8; 8] = *b"https://";
+
+const LOCAL_HOST: [u8; 14] = *b"127.0.0.1:7418";
+const PROTO: [u8; 5] = *b"https";
+const CONNECT: [u8; 8] = *b"/connect";
+const REPORT: [u8; 8] = *b"/report/";
+const RUNS: [u8; 6] = *b"/runs/";
+const VIDEOS: [u8; 7] = *b"videos/";
+
+const BYTES: [u8; 6] = *b"bytes=";
+const HTML: [u8; 5] = *b".html";
+const HTM: [u8; 4] = *b".htm";
+const REPORT_DIR: [u8; 6] = *b"report";
+const PARENT: [u8; 2] = *b"..";
+const YAML: [u8; 5] = *b".yaml";
+const YML: [u8; 4] = *b".yml";
+const SPEC: [u8; 8] = *b".spec.ts";
+
+const FORM: [u8; 33] = *b"application/x-www-form-urlencoded";
+const STDIO: [u8; 5] = *b"stdio";
+const ONE: [u8; 1] = *b"1";
+
+const DASHBOARD_PAGE: [u8; 10] = *b"/dashboard";
+const CASES_PAGE: [u8; 6] = *b"/cases";
+const RUNS_PAGE: [u8; 5] = *b"/runs";
+const GUIDE_PAGE: [u8; 6] = *b"/guide";

@@ -1,0 +1,92 @@
+//! The ways to look into a text: what follows a start, whether a word stands somewhere, and the next state of an automaton.
+
+use crate::units::small;
+
+/// What follows this start, or nothing when the text starts otherwise.
+pub fn after<'a>(start: &[u32], text: &'a [u32]) -> Option<&'a [u32]>
+    ensures { specs.seen result ≡ specs.after start.now text.now }
+{
+    let mut left = start;
+    let mut rest = text;
+    while let [first, others @ ..] = left {
+        let [unit, next @ ..] = rest else {
+            return None;
+        };
+        if *first != *unit {
+            return None;
+        }
+        left = others;
+        rest = next;
+    }
+    Some(rest)
+}
+
+/// The text starts with this word, which is written in small letters. Capital ones in the text count as small.
+pub fn begins(word: &[u32], text: &[u32]) -> bool
+    ensures { result ≡ specs.begins word.now text.now }
+{
+    let mut left = word;
+    let mut rest = text;
+    while let [first, others @ ..] = left {
+        let [unit, next @ ..] = rest else {
+            return false;
+        };
+        if small(*unit) != *first {
+            return false;
+        }
+        left = others;
+        rest = next;
+    }
+    true
+}
+
+/// This word, written in small letters, stands somewhere in the text, in letters of any size.
+pub fn holds(word: &[u32], text: &[u32]) -> bool
+    ensures { result ≡ specs.holds word.now text.now }
+{
+    let mut rest = text;
+    while let [_, next @ ..] = rest {
+        if begins(word, rest) {
+            return true;
+        }
+        rest = next;
+    }
+    false
+}
+
+/// These units stand somewhere in the text, exactly as they are here.
+pub fn contains(word: &[u32], text: &[u32]) -> bool
+    ensures { result ≡ specs.contains word.now text.now }
+{
+    let mut rest = text;
+    while let [_, next @ ..] = rest {
+        if after(word, rest).is_some() {
+            return true;
+        }
+        rest = next;
+    }
+    false
+}
+
+/// The two texts are equal.
+pub fn is_same(one: &[u32], other: &[u32]) -> bool
+    ensures { result ≡ specs.is_same one.now other.now }
+{
+    match after(one, other) {
+        Some(rest) => rest.len() == 0,
+        None => false,
+    }
+}
+
+/// The next state of an automaton that reads words, or nothing when no word goes on with this unit. A row of the table is
+/// a state, a unit and the state after them.
+pub fn next_of(table: &[(u8, u32, u8)], at: u8, unit: u32) -> Option<u8>
+    ensures { result ≡ specs.next_of table.now at unit }
+{
+    for row in table {
+        if row.1 == unit && row.0 == at {
+            return Some(row.2);
+        }
+    }
+    None
+}

@@ -1,0 +1,103 @@
+//! The double check of a stage: the capture it is judged on, the decision of Gemini, and the verdict of Opus below the threshold.
+
+use crate::verdict::said_ok;
+use supervise_wire::{Capture, CaptureStep, FileFact, GeminiAnswer, GeminiDecision, OpusVerdict, Triage, TriageStep, VerdictText};
+use tp2_model::names::{is_generation, is_uuid, same};
+use tp2_model::{GEMINI, STUDIO};
+
+/// The bits of 0.5 and 1 as IEEE-754. Positive numbers have the order of their bits, and a negative one is above both.
+const HALF: u64 = 0x3FE0000000000000;
+const ONE: u64 = 0x3FF0000000000000;
+
+/// An empty regular file, the only form of the marker that says there is no image on purpose.
+fn is_marker(marker: Option<FileFact>) -> bool
+    ensures { result ≡ specs.is_marker marker }
+{
+    match marker {
+        Some(marker) => marker.is_file && marker.size == 0,
+        None => false,
+    }
+}
+
+/// A regular file of 1 byte to 2 MiB.
+fn is_image(image: Option<FileFact>) -> bool
+    ensures { result ≡ specs.is_image image }
+{
+    match image {
+        Some(image) => image.is_file && image.size > 0 && image.size <= 2097152,
+        None => false,
+    }
+}
+
+/// Applies before Gemini is asked. The marker alone means a check of the record only. An image alone is read, and it must start as
+/// a JPEG. Both, or none, is a refusal.
+pub fn check_capture(it: &Capture) -> CaptureStep
+    ensures { result ≡ specs.check_capture it.now }
+{
+    if it.image.is_none() && is_marker(it.marker) {
+        return CaptureStep::Record;
+    }
+    if it.marker.is_some() || !is_image(it.image) {
+        return CaptureStep::Invalid;
+    }
+    match &it.head {
+        None => CaptureStep::Read,
+        Some(head) => {
+            if same(head, &[255, 216]) { CaptureStep::Viewport } else { CaptureStep::Invalid }
+        }
+    }
+}
+
+/// An answer counts only from the model and the provider that were asked, with its own identifier and a score of 0 to 1.
+fn is_decision(it: &GeminiDecision) -> bool
+    ensures { result ≡ specs.is_decision it.now }
+{
+    is_generation(&it.id) && same(&it.model, &GEMINI) && same(&it.provider, &STUDIO) && it.score <= ONE
+}
+
+/// The verdict of Opus, from a run with an identifier. Anything unclear is a refusal.
+fn check_opus(it: &OpusVerdict) -> TriageStep
+    ensures { result ≡ specs.check_opus it.now }
+{
+    if !is_uuid(&it.trace) {
+        return TriageStep::BadVerdict;
+    }
+    match &it.text {
+        VerdictText::NotJson | VerdictText::Malformed => TriageStep::BadVerdict,
+        VerdictText::Said(said) => match said_ok(said) {
+            Some(true) => TriageStep::OpusAccepted,
+            Some(false) => TriageStep::OpusRejected,
+            None => TriageStep::BadVerdict,
+        },
+    }
+}
+
+/// A score of 0.5 or more is enough. Below it Opus decides, and it is not told the score.
+fn after_decision(decision: &GeminiDecision, opus: &Option<OpusVerdict>) -> TriageStep
+    ensures { result ≡ specs.after_decision decision.now opus.now }
+{
+    if !is_decision(decision) {
+        return TriageStep::Unavailable;
+    }
+    if decision.score >= HALF {
+        return TriageStep::Accepted;
+    }
+    match opus {
+        None => TriageStep::AskOpus,
+        Some(verdict) => check_opus(verdict),
+    }
+}
+
+/// Applies before Gemini, after it and after Opus. Without a usable decision nobody else is asked.
+pub fn triage_step(it: &Triage) -> TriageStep
+    ensures { result ≡ specs.triage_step it.now }
+{
+    if !it.has_key {
+        return TriageStep::NoKey;
+    }
+    match &it.gemini {
+        None => TriageStep::AskGemini,
+        Some(GeminiAnswer::Unusable) => TriageStep::Unavailable,
+        Some(GeminiAnswer::Decision(decision)) => after_decision(decision, &it.opus),
+    }
+}

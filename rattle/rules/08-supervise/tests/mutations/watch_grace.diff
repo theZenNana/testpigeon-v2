@@ -1,0 +1,13 @@
+# expect: watch-after_stop.*has goals
+# SIGKILL waits for the grace after SIGTERM. The mutation sends it at once.
+--- a/rules/08-supervise/supervise_model/src/watch.rt
++++ b/rules/08-supervise/supervise_model/src/watch.rt
+@@ -32,7 +32,7 @@
+         return Action::WaitExit;
+     }
+     let passed = it.elapsed_ms.saturating_sub(stop.at_ms);
+-    if passed >= it.grace_ms { Action::Kill } else { Action::Wait(it.grace_ms - passed) }
++    if passed >= 0 { Action::Kill } else { Action::Wait(it.grace_ms - passed) }
+ }
+ 
+ /// What to do with a child now. A child that ended gets no signal. A cancel comes before the limit, and the first of them is the

@@ -1,0 +1,69 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌≡◌
+from Rattle.supervise_stage.crate.given use
+    reason-child_reason-given, reason-is_code-given, runs-check_lines-given, runs-count_runs-given, runs-first_model-given,
+    runs-is_among-given, runs-is_answer_id-given, runs-other_than-given, stage-first_unpassed-given, text-has-given,
+    text-has_word-given
+use Rattle.supervise_stage.specs as specs
+
+-- What is left to read gives the same answer as the whole.
+abbrev pub text-has {𝓁} : text-has-given {𝓁, _}
+text-has = record {
+  loop-rest = λ now. specs.has now.args.needle.now now.rest.now ≡ specs.has now.args.needle.now now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub text-has_word {𝓁} : text-has_word-given {𝓁, _}
+text-has_word = record {
+  loop-rest = λ now.
+      specs.word_from now.is_inside now.args.needle.now now.rest.now ≡ specs.has_word now.args.needle.now now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub reason-is_code {𝓁} : reason-is_code-given {𝓁, _}
+reason-is_code = record {
+  loop-rest = λ now. specs.code_from now.size now.rest.now ≡ specs.is_code now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub reason-child_reason {𝓁} : reason-child_reason-given {𝓁, _}
+reason-child_reason = record {
+  loop-rest = λ now. specs.reason_from now.found now.place now.rest.now ≡ specs.child_reason now.args.stderr.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub runs-is_answer_id {𝓁} : runs-is_answer_id-given {𝓁, _}
+runs-is_answer_id = record { loop-byte = λ now. specs.are_id_bytes now.byte-iterator ≡ specs.are_id_bytes now.args.id.now; }
+
+abbrev pub runs-first_model {𝓁} : runs-first_model-given {𝓁, _}
+runs-first_model = record { loop-line = λ now. specs.first_model now.line-iterator ≡ specs.first_model now.args.log.now; }
+
+abbrev pub runs-other_than {𝓁} : runs-other_than-given {𝓁, _}
+runs-other_than = record {
+  loop-line = λ now.
+      specs.other_than now.args.model.now now.line-iterator ≡ specs.other_than now.args.model.now now.args.log.now;
+}
+
+abbrev pub runs-check_lines {𝓁} : runs-check_lines-given {𝓁, _}
+runs-check_lines = record {
+  loop-line = λ now.
+      specs.check_lines now.args.model.now now.line-iterator ≡ specs.check_lines now.args.model.now now.args.lines.now;
+}
+
+abbrev pub runs-is_among {𝓁} : runs-is_among-given {𝓁, _}
+runs-is_among = record {
+  loop-line = λ now. specs.is_among now.args.id.now now.line-iterator ≡ specs.is_among now.args.id.now now.args.lines.now;
+}
+
+abbrev pub runs-count_runs {𝓁} : runs-count_runs-given {𝓁, _}
+runs-count_runs = record {
+  loop-rest = λ now. specs.count_from now.sum now.rest.now ≡ specs.count_runs now.args.lines.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub stage-first_unpassed {𝓁} : stage-first_unpassed-given {𝓁, _}
+stage-first_unpassed = record {
+  loop-status = λ now. specs.unpassed_from now.at now.status-iterator ≡ specs.first_unpassed now.args.statuses.now;
+}

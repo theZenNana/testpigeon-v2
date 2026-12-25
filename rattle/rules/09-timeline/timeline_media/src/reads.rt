@@ -1,0 +1,66 @@
+//! What the console reads of the records of a run: only JSON files under the run, and at most 32 MiB of them in all.
+
+use crate::JSON;
+use timeline_wire::Reading;
+use tp2_paths::text::{Class, belongs, ends};
+
+/// 32 MiB, for all the files of one run together.
+const LIMIT: u64 = 33554432;
+
+/// What the segment read so far is. Two dots alone name the folder above.
+#[derive(Clone, Copy)]
+pub enum Segment {
+    Empty,
+    Dot,
+    Dots,
+    Named,
+}
+
+fn next(segment: Segment, byte: u8) -> Segment
+    ensures { result ≡ specs.next segment byte }
+{
+    if byte == 47 {
+        return Segment::Empty;
+    }
+    if byte != 46 {
+        return Segment::Named;
+    }
+    match segment {
+        Segment::Empty => Segment::Dot,
+        Segment::Dot => Segment::Dots,
+        _ => Segment::Named,
+    }
+}
+
+/// Every byte is a letter, a digit or one of `_ . / -`, and no segment between two `/` is `..`.
+fn stays_inside(path: &[u8]) -> bool
+    ensures { result ≡ specs.is_inside path.now }
+{
+    let mut segment = Segment::Empty;
+    for byte in path {
+        if *byte == 47 {
+            if matches!(segment, Segment::Dots) {
+                return false;
+            }
+        } else if !belongs(Class::Name, *byte) {
+            return false;
+        }
+        segment = next(segment, *byte);
+    }
+    !matches!(segment, Segment::Dots)
+}
+
+/// A summary may name only a `.json` file below the folder of its run: never an absolute path, never one through `..`.
+pub fn record_path(path: &[u8]) -> bool
+    ensures { result ≡ specs.record_path path.now }
+{
+    ends(&JSON, path) && !matches!(path, [47, ..]) && stays_inside(path)
+}
+
+/// The bytes read once this file is read too, or nothing when the file does not fit in what is left. A refused file leaves the
+/// sum as it was, so a smaller one may still fit.
+pub fn budget(reading: Reading) -> Option<u64>
+    ensures { result ≡ specs.budget reading }
+{
+    if reading.used <= LIMIT && reading.size <= LIMIT - reading.used { Some(reading.used + reading.size) } else { None }
+}

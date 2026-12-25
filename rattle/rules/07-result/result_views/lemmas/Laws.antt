@@ -1,0 +1,31 @@
+-- What the pages guarantee about results, beyond each function on its own.
+
+from Rattle.result_views.specs.Db use count_steps, db_step, db_steps
+from Rattle.result_views.specs.Error use brief, error_summary, lines, text_of, whole_of
+from Rattle.result_views.specs.Health use count_in, health, verdict
+from Rattle.result_views.types use Active, Error, Failed, Other, Passed
+from Rattle.result_wire.types use
+    codec-CaseState, codec-DbStep, codec-NamedStep, codec-Status, codec-Verdict, codec-Whole
+from RattleGenerated.Prelude use List, Option, Some, [], false, length, true, ℕ, ◌+◌, ◌∷◌, ◌≡◌
+
+-- With the checks on no step is said to have skipped the database.
+pub nothing_is_skipped_with_checks_on : (steps : List codec-NamedStep) → count_steps true (db_steps false steps) ≡ 0
+nothing_is_skipped_with_checks_on [] = grind
+nothing_is_skipped_with_checks_on (it ∷ rest) = grind (nothing_is_skipped_with_checks_on rest)
+
+-- Each case is in exactly one group.
+pub groups_share_all_cases : (verdicts : List codec-Verdict)
+    → count_in Passed verdicts + count_in Failed verdicts + count_in Error verdicts + count_in Active verdicts
+        + count_in Other verdicts
+        ≡ length verdicts
+groups_share_all_cases [] = grind
+groups_share_all_cases (it ∷ rest) = grind (groups_share_all_cases rest)
+
+-- A pass of a case that is not qualified is not shown as one.
+pub unqualified_pass_is_no_pass : (it : codec-CaseState)
+    → it.last ≡ Some codec-Status.Passed → it.is_qualified ≡ false → verdict it ≡ codec-Verdict.Other
+unqualified_pass_is_no_pass it passed unqualified = grind
+
+-- Without a text there is nothing more to open.
+pub nothing_has_no_more : (step run : List ℕ) → (brief codec-Whole.Nothing (lines (text_of codec-Whole.Nothing step run))).has_more ≡ false
+nothing_has_no_more step run = grind

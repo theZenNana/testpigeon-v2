@@ -1,0 +1,13 @@
+# expect: reason-is_line.*has goals
+# A code ends with its line. The mutation takes one that only starts like it.
+--- a/rules/08-supervise/supervise_stage/src/reason.rt
++++ b/rules/08-supervise/supervise_stage/src/reason.rt
+@@ -78,7 +78,7 @@
+     ensures { result ≡ specs.is_line code.now text.now }
+ {
+     match after(code, text) {
+-        Some(rest) => ends_line(rest),
++        Some(_) => true,
+         None => false,
+     }
+ }

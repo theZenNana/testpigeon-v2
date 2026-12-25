@@ -1,0 +1,13 @@
+# expect: gate-is_live.*has goals
+# A session ends at the moment it expires. The mutation keeps it for that millisecond.
+--- a/rules/05-http/http_access/src/gate.rt
++++ b/rules/05-http/http_access/src/gate.rt
+@@ -13,7 +13,7 @@
+     ensures { result ≡ specs.is_live expires now }
+ {
+     match expires {
+-        Some(expires) => expires > now,
++        Some(expires) => expires >= now,
+         None => false,
+     }
+ }

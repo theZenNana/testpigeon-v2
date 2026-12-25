@@ -1,0 +1,182 @@
+//! The frames of the timeline: every capture that a step names, in time order. Only consecutive repeats of one image merge, so
+//! A B A stays three frames.
+
+use timeline_wire::{Board, Frame, Link, Shot};
+use tp2_model::names::same;
+use tp2_paths::text::copy;
+
+/// A capture on its way to a frame.
+#[derive(Drop)]
+pub struct Event {
+    pub file: Vec<u8>,
+    pub captured: Option<i64>,
+    /// The step that names it. None for a listed image that no step names.
+    pub step: Option<u32>,
+    /// The moment it is sorted by: its own, or that of the capture before it in its own list. None comes before any moment.
+    pub at: Option<i64>,
+}
+
+fn is_listed(file: &[u8], screenshots: &[Shot]) -> bool
+    ensures { result ≡ specs.is_listed file.now screenshots.now }
+{
+    for it in screenshots {
+        if same(&it.file, file) {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_linked(file: &[u8], links: &[Link]) -> bool
+    ensures { result ≡ specs.is_linked file.now links.now }
+{
+    for it in links {
+        if same(&it.file, file) {
+            return true;
+        }
+    }
+    false
+}
+
+fn or_before(captured: Option<i64>, before: Option<i64>) -> Option<i64>
+    ensures { result ≡ specs.or_before captured before }
+{
+    if captured.is_some() { captured } else { before }
+}
+
+/// The captures that steps name, without those of a file that is not listed.
+fn linked(screenshots: &[Shot], links: &[Link]) -> Vec<Event>
+    ensures { result ≡ specs.linked screenshots.now None links.now }
+{
+    let mut events = Vec::new();
+    let mut at = None;
+    for it in links {
+        if is_listed(&it.file, screenshots) {
+            at = or_before(it.captured, at);
+            events.push(Event { file: copy(&it.file), captured: it.captured, step: Some(it.step), at });
+        }
+    }
+    events
+}
+
+/// The listed images that no step names.
+fn unlinked(links: &[Link], screenshots: &[Shot]) -> Vec<Event>
+    ensures { result ≡ specs.unlinked links.now None screenshots.now }
+{
+    let mut events = Vec::new();
+    let mut at = None;
+    for it in screenshots {
+        if !is_linked(&it.file, links) {
+            at = or_before(it.captured, at);
+            events.push(Event { file: copy(&it.file), captured: it.captured, step: None, at });
+        }
+    }
+    events
+}
+
+/// The left moment is strictly later.
+fn is_later(left: Option<i64>, right: Option<i64>) -> bool
+    ensures { result ≡ specs.is_later left right }
+{
+    match (left, right) {
+        (Some(left), Some(right)) => left > right,
+        (Some(_), None) => true,
+        _ => false,
+    }
+}
+
+/// After every event that is not later, so events of the same moment keep their order.
+fn place(at: Option<i64>, events: &[Event]) -> usize
+    ensures value { result ≡ specs.place at events.now }
+    ensures bound { result ≤ length events.now }
+{
+    let mut place = 0;
+    for it in events {
+        if is_later(it.at, at) {
+            return place;
+        }
+        place += 1;
+    }
+    place
+}
+
+/// Puts the events of a list among those already in order.
+fn sort(sorted: Vec<Event>, events: Vec<Event>) -> Vec<Event>
+    ensures { result ≡ specs.sort sorted events }
+{
+    let mut sorted = sorted;
+    for it in events {
+        let place = place(it.at, &sorted);
+        sorted.insert(place, it);
+    }
+    sorted
+}
+
+fn has_step(step: u32, steps: &[u32]) -> bool
+    ensures { result ≡ specs.has_step step steps.now }
+{
+    for it in steps {
+        if *it == step {
+            return true;
+        }
+    }
+    false
+}
+
+fn start(event: Event) -> Frame
+    ensures { result ≡ specs.start event }
+{
+    let mut steps = Vec::new();
+    if let Some(step) = event.step {
+        steps.push(step);
+    }
+    Frame { file: event.file, captured: event.captured, steps }
+}
+
+/// The frame keeps the first moment it knows, and names each step once.
+fn join(frame: Frame, event: &Event) -> Frame
+    ensures { result ≡ specs.join frame event.now }
+{
+    let Frame { file, captured, steps } = frame;
+    let mut steps = steps;
+    if let Some(step) = event.step {
+        if !has_step(step, &steps) {
+            steps.push(step);
+        }
+    }
+    Frame { file, captured: or_before(captured, event.captured), steps }
+}
+
+/// One frame for each run of events with the same image.
+fn merge(events: Vec<Event>) -> Vec<Frame>
+    ensures { result ≡ specs.merge None events }
+{
+    let mut frames = Vec::new();
+    let mut last = None;
+    for it in events {
+        last = match last {
+            None => Some(start(it)),
+            Some(frame) => {
+                if same(&frame.file, &it.file) {
+                    Some(join(frame, &it))
+                } else {
+                    frames.push(frame);
+                    Some(start(it))
+                }
+            }
+        };
+    }
+    if let Some(frame) = last {
+        frames.push(frame);
+    }
+    frames
+}
+
+/// The frames of a run. The links are the captures of each step and then of its tasks, in the order of the steps.
+pub fn frames(board: &Board) -> Vec<Frame>
+    ensures { result ≡ specs.frames board.now }
+{
+    let named = linked(&board.screenshots, &board.links);
+    let others = unlinked(&board.links, &board.screenshots);
+    merge(sort(sort(Vec::new(), named), others))
+}

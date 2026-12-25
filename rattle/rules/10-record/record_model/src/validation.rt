@@ -1,0 +1,44 @@
+//! The wait for the run that validates a new case.
+
+use record_wire::{Batch, NextValidation, Pause, Validation};
+
+/// Seconds, with the time in the queue: other batches may run first.
+const LIMIT: u32 = 3600;
+/// Seconds between two questions when the console names none.
+const POLL: u32 = 30;
+
+fn has_failed(batch: &Batch) -> bool
+    ensures { result ≡ specs.has_failed batch.now }
+{
+    batch.failed > 0 || batch.errors > 0 || batch.interrupted > 0
+}
+
+/// The batch is the one run it was asked for, passed, with one model and nothing left in doubt.
+fn is_proof(batch: &Batch) -> bool
+    ensures { result ≡ specs.is_proof batch.now }
+{
+    batch.runs == 1 && batch.passed == 1 && batch.models == 1 && !batch.is_blocked && !batch.is_unverified
+}
+
+/// Any failure stops the wait at once, even in a batch that is not done. A batch that is done passes only as a full proof.
+/// Without a batch this is the first wait.
+pub fn validate_step(it: &Validation) -> NextValidation
+    ensures { result ≡ specs.validate_step it.now }
+{
+    if let Some(batch) = &it.batch {
+        if has_failed(batch) {
+            return NextValidation::Failed;
+        }
+        if batch.is_done {
+            return if is_proof(batch) { NextValidation::Passed } else { NextValidation::Stopped };
+        }
+    }
+    let seconds = match it.poll {
+        Some(seconds) => seconds,
+        None => POLL,
+    };
+    if seconds > LIMIT || it.waited > LIMIT - seconds {
+        return NextValidation::TimedOut;
+    }
+    NextValidation::Wait(Pause { seconds, waited: it.waited + seconds })
+}

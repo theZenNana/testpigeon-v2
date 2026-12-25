@@ -1,0 +1,30 @@
+//! The passes in their order, and the longest text that a report shows.
+
+use crate::lines::{headers, launches};
+use crate::logins::logins;
+use crate::pairs::pairs;
+use crate::paths::paths;
+use crate::strip::strip;
+use crate::tokens::{bearers, jwts, keys};
+
+/// Applies to every text that leaves the console. Values after a name and logins in addresses are looked for twice: a path or a
+/// value that goes can bring together the two halves of another secret, so the last two passes read what the others left.
+pub fn redact_full(text: &[u32]) -> Vec<u32>
+    ensures { result ≡ specs.redact_full text.now }
+{
+    let lines = headers(&launches(&strip(text)));
+    let shapes = keys(&jwts(&logins(&bearers(&lines))));
+    logins(&pairs(&paths(&pairs(&shapes))))
+}
+
+/// Applies to a text for a list or a report. Without its secrets, it keeps the first 2000 units, then `…` when it had more.
+pub fn redact(text: &[u32]) -> Vec<u32>
+    ensures { result ≡ specs.redact text.now }
+{
+    let mut out = redact_full(text);
+    if out.len() > 2000 {
+        out.truncate(2000);
+        out.push(8230);
+    }
+    out
+}

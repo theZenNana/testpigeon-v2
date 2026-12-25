@@ -1,0 +1,13 @@
+# expect: `strip-is_control` has goals
+# A mark without width can split the name of a secret. The mutation keeps U+200B.
+--- a/rules/06-redact/redact_model/src/strip.rt
++++ b/rules/06-redact/redact_model/src/strip.rt
+@@ -7,7 +7,7 @@
+     unit <= 8
+         || (unit >= 11 && unit <= 31)
+         || (unit >= 127 && unit <= 159)
+-        || (unit >= 8203 && unit <= 8207)
++        || (unit >= 8204 && unit <= 8207)
+         || (unit >= 8234 && unit <= 8238)
+         || (unit >= 8294 && unit <= 8297)
+ }

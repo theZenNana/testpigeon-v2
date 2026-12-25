@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.supervise_stage.specs.Lemmas.Laws use
+    bad_exit_is_a_gap, bad_exit_is_never_proved, first_call_names_the_model, logged_model_is_on_every_call,
+    no_proof_is_never_proved, summary_hides_the_log
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)

@@ -1,0 +1,26 @@
+//! One run on the machine code. The proofs cover the rules, and the vectors of the domain cover the binary.
+
+#[cfg(test)]
+use crate::playwright::step_end;
+#[cfg(test)]
+use crate::run::run_end;
+#[cfg(test)]
+use result_wire::{CaseEnd, RunFacts, Status, StepEnd, StepFacts};
+
+#[cfg(test)]
+fn text(from: &[u8]) -> Vec<u8> {
+    let mut text = Vec::new();
+    text.extend_from_slice(from);
+    text
+}
+
+#[test]
+#[partial]
+fn ends_on_machine_code() {
+    let mut cases = Vec::new();
+    cases.push(CaseEnd { status: Some(text(b"failed")), reason: Some(text(b"interrupted")) });
+    let end = run_end(&RunFacts { is_success: false, cases });
+    assert!(matches!(end.status, Status::Interrupted) && end.diagnostics.len() == 1 && end.diagnostics[0]);
+    let skipped = StepFacts { node: text(b"app.dbRowExists"), has_thrown: false, is_skipped: true, commit: None };
+    assert!(matches!(step_end(&skipped), StepEnd::SkippedDatabase));
+}

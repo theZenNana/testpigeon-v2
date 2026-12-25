@@ -1,0 +1,90 @@
+//! Tasks that no report links to a step: old summaries may lack the report sources. They stay visible, in time order.
+
+use timeline_wire::{Loose, Placed, Window};
+
+/// A task and its place in the list it came in.
+#[derive(Clone, Copy)]
+pub struct Task {
+    pub at: u64,
+    pub started: Option<i64>,
+}
+
+/// A task without a start sorts as if it started at 0.
+fn moment(started: Option<i64>) -> i64
+    ensures { result ≡ specs.moment started }
+{
+    match started {
+        Some(started) => started,
+        None => 0,
+    }
+}
+
+/// After every task that did not start later, so tasks of the same moment keep their order.
+fn place(started: Option<i64>, tasks: &[Task]) -> usize
+    ensures value { result ≡ specs.place started tasks.now }
+    ensures bound { result ≤ length tasks.now }
+{
+    let mut place = 0;
+    for it in tasks {
+        if moment(it.started) > moment(started) {
+            return place;
+        }
+        place += 1;
+    }
+    place
+}
+
+fn in_order(tasks: &[Option<i64>]) -> Vec<Task>
+    ensures { result ≡ specs.in_order [] 0 tasks.now }
+{
+    let mut sorted = Vec::new();
+    let mut at: usize = 0;
+    for started in tasks {
+        let place = place(*started, &sorted);
+        sorted.insert(place, Task { at: at as u64, started: *started });
+        at += 1;
+    }
+    sorted
+}
+
+/// The moment is between the start of the step and its end, both included. A step without an end lasts for its duration, and
+/// without a duration it is only the moment it started at.
+fn holds(step: &Window, moment: i64) -> bool
+    ensures { result ≡ specs.holds step.now moment }
+{
+    let Some(started) = step.started else {
+        return false;
+    };
+    let end = match (step.ended, step.duration) {
+        (Some(ended), _) => ended as i128,
+        (None, Some(duration)) => started as i128 + duration as i128,
+        (None, None) => started as i128,
+    };
+    started <= moment && moment as i128 <= end
+}
+
+/// The first step during which the task started.
+fn host(started: Option<i64>, steps: &[Window]) -> Option<u64>
+    ensures { result ≡ specs.host started steps.now }
+{
+    let started = started?;
+    let mut at: usize = 0;
+    for it in steps {
+        if holds(it, started) {
+            return Some(at as u64);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The tasks by their start, each with the step it goes under. One without a step stands on its own after the steps.
+pub fn place_tasks(loose: &Loose) -> Vec<Placed>
+    ensures { result ≡ specs.place_tasks loose.now }
+{
+    let mut placed = Vec::new();
+    for it in in_order(&loose.tasks) {
+        placed.push(Placed { task: it.at, step: host(it.started, &loose.steps) });
+    }
+    placed
+}

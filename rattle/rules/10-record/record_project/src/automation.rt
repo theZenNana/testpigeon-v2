@@ -1,0 +1,170 @@
+//! What a program reads through MCP: the rows of the catalog, and what a batch saved when it was queued.
+
+use record_wire::{Catalog, CatalogRow, ListedCase, Reviewers, RowKind, SavedBatch, SavedRun, StageBatch, StageCase, StageReport, StageRun};
+use tp2_model::names::{is_eval, same};
+use tp2_paths::invitations::mode_of;
+use tp2_paths::text::copy;
+use tp2_queue::lists::has;
+
+/// A case that is broken, an evaluation, or hidden stays out. An archived one enters only when asked for, so an older
+/// client that takes every case never reaches the archive. An invitation has neither a model nor reviewers. A case that
+/// knows its Playwright plan shows its stages, and any other keeps its one model. Without reviewers of its own a case
+/// has the global ones.
+fn catalog_row(it: &ListedCase, with_archive: bool) -> CatalogRow
+    ensures { result ≡ specs.catalog_row with_archive it.now }
+{
+    if it.has_error || is_eval(&it.path) || it.is_hidden || (it.is_archived && !with_archive) {
+        return CatalogRow { kind: RowKind::Out, reviewers: Reviewers::Nobody };
+    }
+    if mode_of(&it.path).is_some() {
+        return CatalogRow { kind: RowKind::Local, reviewers: Reviewers::Nobody };
+    }
+    CatalogRow {
+        kind: if it.plan.is_some() { RowKind::Staged } else { RowKind::Single },
+        reviewers: if it.has_reviews { Reviewers::Own } else { Reviewers::Global },
+    }
+}
+
+/// One row for each case, in the same order.
+pub fn catalog_rows(it: &Catalog) -> Vec<CatalogRow>
+    ensures { result ≡ specs.catalog_rows it.now }
+{
+    let mut rows = Vec::new();
+    for entry in &it.cases {
+        rows.push(catalog_row(entry, it.with_archive));
+    }
+    rows
+}
+
+/// The same names in the same order.
+fn are_same(left: &[Vec<u8>], right: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.are_same left.now right.now }
+{
+    let mut left = left;
+    let mut right = right;
+    while let [ours, more @ ..] = left {
+        let [theirs, others @ ..] = right else {
+            return false;
+        };
+        if !same(ours, theirs) {
+            return false;
+        }
+        left = more;
+        right = others;
+    }
+    right.len() == 0
+}
+
+/// Every run saved exactly these reviewers.
+fn all_ask(reviewers: &[Vec<u8>], runs: &[SavedRun]) -> bool
+    ensures { result ≡ specs.all_ask reviewers.now runs.now }
+{
+    for run in runs {
+        let is_it = match &run.reviewers {
+            Some(own) => are_same(reviewers, own),
+            None => false,
+        };
+        if !is_it {
+            return false;
+        }
+    }
+    true
+}
+
+/// The models of the runs, each once, in the order of the runs.
+fn models_of(runs: &[SavedRun]) -> Vec<Vec<u8>>
+    ensures { result ≡ specs.models_of [] runs.now }
+{
+    let mut models = Vec::new();
+    for run in runs {
+        if let Some(model) = &run.model {
+            if model.len() > 0 && !has(model, &models) {
+                models.push(copy(model));
+            }
+        }
+    }
+    models
+}
+
+/// How many runs asked for at least one reviewer.
+fn reviewed(runs: &[SavedRun]) -> usize
+    ensures { result ≡ specs.reviewed runs.now }
+{
+    let mut count = 0;
+    for run in runs {
+        let is_asked = match &run.reviewers {
+            Some(reviewers) => reviewers.len() > 0,
+            None => false,
+        };
+        if is_asked {
+            count += 1;
+        }
+    }
+    count
+}
+
+/// What the batch saved when it was queued, not the rules of today. Reviewers that differ between runs, or that nobody
+/// asked for, are not reported as the list of the batch. The first run says whether the database is checked.
+pub fn saved_batch(runs: &[SavedRun]) -> SavedBatch
+    ensures { result ≡ specs.saved_batch runs.now }
+{
+    let mut is_shared = false;
+    let mut verify_db = true;
+    if let [first, ..] = runs {
+        if let Some(reviewers) = &first.reviewers {
+            is_shared = reviewers.len() > 0 && all_ask(reviewers, runs);
+        }
+        if let Some(is_on) = first.verify_db {
+            verify_db = is_on;
+        }
+    }
+    SavedBatch { models: models_of(runs), reviewed: reviewed(runs) as u64, is_shared, verify_db }
+}
+
+/// Every run is played by Playwright. So is a batch without runs.
+fn is_engine(runs: &[StageRun]) -> bool
+    ensures { result ≡ specs.is_engine runs.now }
+{
+    for run in runs {
+        if !run.is_playwright {
+            return false;
+        }
+    }
+    true
+}
+
+fn plays(path: &[u8], runs: &[StageRun]) -> bool
+    ensures { result ≡ specs.plays path.now runs.now }
+{
+    for run in runs {
+        if same(&run.path, path) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether a case of the batch has gone through all its stages. A broken case, one without stages, and one that the batch
+/// does not play say nothing.
+fn completion(it: &StageCase, runs: &[StageRun]) -> Option<bool>
+    ensures { result ≡ specs.completion runs.now it.now }
+{
+    if it.has_error || !plays(&it.path, runs) { None } else { it.completion }
+}
+
+/// The staged cases of a batch that are complete at their revision of now. Without any staged case there is no count.
+pub fn stage_report(it: &StageBatch) -> StageReport
+    ensures { result ≡ specs.stage_report it.now }
+{
+    let mut is_staged = false;
+    let mut count: usize = 0;
+    for entry in &it.cases {
+        if let Some(is_complete) = completion(entry, &it.runs) {
+            is_staged = true;
+            if is_complete {
+                count += 1;
+            }
+        }
+    }
+    StageReport { is_engine: is_engine(&it.runs), complete: if is_staged { Some(count as u64) } else { None } }
+}

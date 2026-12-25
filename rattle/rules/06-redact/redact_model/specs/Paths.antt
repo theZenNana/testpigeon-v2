@@ -1,0 +1,58 @@
+-- The folder of a person's account in the path of a file.
+
+from Rattle.redact_text.specs use after, is_quote, is_space, is_word
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, not, true, ℕ, ◌&&◌, ◌++◌, ◌∷◌, ◌||◌
+
+-- `/home/`
+abbrev pub HOME : List ℕ
+HOME = [ 47, 104, 111, 109, 101, 47 ]
+
+-- `file:///home/`
+abbrev pub FILE_HOME : List ℕ
+FILE_HOME = [ 102, 105, 108, 101, 58, 47, 47, 47, 104, 111, 109, 101, 47 ]
+
+-- 40 is `(`, 41 `)`, 44 `,` and 58 `:`.
+abbrev pub is_stop : (unit : ℕ) → Bool
+is_stop unit = is_space unit || is_quote unit || eqb unit 40 || eqb unit 41 || eqb unit 44 || eqb unit 58
+
+abbrev pub or_text : (other text : List ℕ) → List ℕ
+or_text other [] = other
+or_text _ (unit ∷ rest) = unit ∷ rest
+
+-- `name` is the name that the reading stands in, `best` the last whole one before it. 47 is `/`.
+abbrev pub last_name : (is_account : Bool) → (best name : List ℕ) → List ℕ → List ℕ
+last_name _ best name [] = or_text best name
+last_name is_account best name (unit ∷ rest) =
+    cond (is_stop unit) (or_text best name)
+      (cond is_account (last_name (not (eqb unit 47)) best name rest)
+        (cond (eqb unit 47) (last_name false (or_text best name) [] rest) (last_name false best (name ++ (unit ∷ [])) rest)))
+
+-- 126 is `~`.
+abbrev pub path_of : (account : List ℕ) → Option (List ℕ)
+path_of [] = None
+path_of (unit ∷ rest) =
+    cond (is_stop unit || eqb unit 47) None (Some (last_name true (126 ∷ []) [] (unit ∷ rest)))
+
+abbrev pub path_at : (start text : List ℕ) → Option (List ℕ)
+path_at start text = elim (after start text) [ None ↦ None | Some account ↦ path_of account ]
+
+abbrev pub path_state : (unit : ℕ) → ℕ
+path_state unit = cond (is_word unit || eqb unit 45 || eqb unit 46 || eqb unit 47) 1 0
+
+-- The text in place of the path that starts here, and the state that drops the path.
+unfoldable pub swap_at : (at : ℕ) → List ℕ → Option (List ℕ × ℕ)
+swap_at at text =
+    cond (eqb at 0)
+      (elim (path_at HOME text) [
+        | Some name ↦ Some (name , 2)
+        | None ↦ elim (path_at FILE_HOME text) [ Some name ↦ Some (name , 3) | None ↦ None ] ])
+      None
+
+-- State 2 drops a path, state 3 the `file:` before one.
+abbrev pub paths : (at : ℕ) → List ℕ → List ℕ
+paths _ [] = []
+paths at (unit ∷ rest) =
+    cond (eqb at 3) (paths (cond (eqb unit 58) 2 3) rest)
+      (cond (eqb at 2 && not (is_stop unit)) (paths at rest)
+        (elim (swap_at at (unit ∷ rest)) [ Some swap ↦ swap.0 ++ paths swap.1 rest | None ↦ unit ∷ paths (path_state unit) rest ]))

@@ -1,0 +1,29 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.redact_model.crate.needs use lines-is_launch-returns-goal, paths-swap_at-returns-goal, tokens-is_key-returns-goal
+from Rattle.redact_model.specs.Lemmas.Clean use no_control_left
+from Rattle.redact_model.specs.Lemmas.Full use
+    every_value_is_redacted, no_credentials_left, redacted_text_fits, short_text_is_whole
+from Rattle.redact_model.specs.Lemmas.Logins use no_login_left
+from Rattle.redact_model.specs.Lemmas.Pairs use pair_step_drops_nothing
+from Rattle.redact_model.specs.Lines use is_launch
+from Rattle.redact_model.specs.Paths use swap_at
+from Rattle.redact_model.specs.Tokens use is_key
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+-- These three specs stay shut in the loops that ask them, so each loop reads one answer. Here they open.
+pub lines-is_launch-returns {𝓁} : lines-is_launch-returns-goal {𝓁}
+unfolding is_launch
+lines-is_launch-returns known = grind_qf
+
+pub tokens-is_key-returns {𝓁} : tokens-is_key-returns-goal {𝓁}
+unfolding is_key
+tokens-is_key-returns known = grind_qf
+
+pub paths-swap_at-returns {𝓁} : paths-swap_at-returns-goal {𝓁}
+unfolding swap_at
+paths-swap_at-returns known = grind_qf

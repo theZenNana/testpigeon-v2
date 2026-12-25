@@ -1,0 +1,25 @@
+-- What the projections guarantee, beyond each function on its own.
+
+from Rattle.record_project.specs.Automation use catalog_row
+from Rattle.record_project.specs.Launches use is_active, is_reviewable, rerun_actions
+from Rattle.record_project.specs.Steps use db_node, describe_step
+from Rattle.record_wire.types use
+    codec-ListedCase, codec-RerunFacts, codec-RerunOffer, codec-ReviewCase, codec-RowKind, codec-ShownStep
+from Rattle.tp2_model.specs use is_some
+from RattleGenerated.Prelude use false, true, ◌≡◌
+
+-- A client that does not ask for the archive never sees a case of it.
+pub archive_stays_out : (it : codec-ListedCase) → it.is_archived ≡ true → (catalog_row false it).kind ≡ codec-RowKind.Out
+archive_stays_out it archived = grind
+
+-- A run that still works offers no second one.
+pub active_run_offers_nothing : (it : codec-RerunFacts)
+    → is_active it.status ≡ true → rerun_actions it ≡ codec-RerunOffer.Nothing
+active_run_offers_nothing it active = grind
+
+pub active_run_is_not_reviewed : (it : codec-ReviewCase) → is_active it.status ≡ true → is_reviewable it ≡ false
+active_run_is_not_reviewed it active = grind
+
+-- A node of the database counts as a check of it, whatever its input is.
+pub database_node_is_marked : (it : codec-ShownStep) → is_some (db_node it.node) ≡ true → (describe_step it).is_db ≡ true
+database_node_is_marked it marked = grind

@@ -1,0 +1,265 @@
+//! What the title of a step is made of. The words themselves stay with the page.
+
+use crate::{
+    ASSERT, BROWSER, CHECK, CLICK, FIELD_EMPTY, FILL, FLOW_OPEN, FLOW_STEP, GOTO, HIDDEN, NO_TEXT, OPEN, OPEN_ROW, PRESS,
+    ROW_ABSENT, ROW_EXISTS, SAY, SCROLL, SEARCH, SEE, SEE_CHAT, TAP, TEXT, THREAD, TYPE, VALUE, VISIBLE,
+};
+use record_wire::{BrowserVerb, DbNode, Described, Input, Key, Keys, SetupStep, ShownStep, StepStatus, TextAt, Title, Verb, VerbAt};
+use tp2_model::names::same;
+use tp2_paths::text::after;
+
+/// The order in which a step is searched for a verb. `see-chat` stands before `see`, because a plain step is searched by
+/// its name.
+const VERBS: [Verb; 12] = [
+    Verb::Open, Verb::Goto, Verb::Search, Verb::SeeChat, Verb::See, Verb::Say, Verb::Thread, Verb::Click, Verb::Tap, Verb::Type,
+    Verb::Fill, Verb::Assert,
+];
+
+/// A title longer than this is cut.
+const TITLE_MAX: u32 = 80;
+
+fn db_node(node: &[u8]) -> Option<DbNode>
+    ensures { result ≡ specs.db_node node.now }
+{
+    if same(node, &ROW_EXISTS) {
+        return Some(DbNode::Exists);
+    }
+    if same(node, &ROW_ABSENT) {
+        return Some(DbNode::Absent);
+    }
+    if same(node, &FIELD_EMPTY) { Some(DbNode::Empty) } else { None }
+}
+
+fn word_of(verb: Verb) -> &'static [u8]
+    ensures { result.now ≡ specs.word_of verb }
+{
+    match verb {
+        Verb::Open => &OPEN,
+        Verb::Goto => &GOTO,
+        Verb::Search => &SEARCH,
+        Verb::SeeChat => &SEE_CHAT,
+        Verb::See => &SEE,
+        Verb::Say => &SAY,
+        Verb::Thread => &THREAD,
+        Verb::Click => &CLICK,
+        Verb::Tap => &TAP,
+        Verb::Type => &TYPE,
+        Verb::Fill => &FILL,
+        Verb::Assert => &ASSERT,
+    }
+}
+
+fn browser_verb(action: &[u8]) -> Option<BrowserVerb>
+    ensures { result ≡ specs.browser_verb action.now }
+{
+    if same(action, &OPEN) {
+        return Some(BrowserVerb::Open);
+    }
+    if same(action, &TEXT) {
+        return Some(BrowserVerb::Text);
+    }
+    if same(action, &CLICK) {
+        return Some(BrowserVerb::Click);
+    }
+    if same(action, &FILL) {
+        return Some(BrowserVerb::Fill);
+    }
+    if same(action, &PRESS) {
+        return Some(BrowserVerb::Press);
+    }
+    if same(action, &VALUE) {
+        return Some(BrowserVerb::Value);
+    }
+    if same(action, &VISIBLE) {
+        return Some(BrowserVerb::Visible);
+    }
+    if same(action, &HIDDEN) {
+        return Some(BrowserVerb::Hidden);
+    }
+    if same(action, &NO_TEXT) {
+        return Some(BrowserVerb::NoText);
+    }
+    if same(action, &OPEN_ROW) {
+        return Some(BrowserVerb::OpenRow);
+    }
+    if same(action, &SCROLL) { Some(BrowserVerb::Scroll) } else { None }
+}
+
+/// The part stands somewhere in the text. An empty text holds nothing.
+fn holds(part: &[u8], text: &[u8]) -> bool
+    ensures { result ≡ specs.holds part.now text.now }
+{
+    let mut rest = text;
+    while let [_, next @ ..] = rest {
+        if after(part, rest).is_some() {
+            return true;
+        }
+        rest = next;
+    }
+    false
+}
+
+/// The object has this key, with something to say under it.
+fn says(name: &[u8], keys: &[Key]) -> bool
+    ensures { result ≡ specs.says name.now keys.now }
+{
+    for key in keys {
+        if key.has_words && same(&key.name, name) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The first verb, in the order of the verbs, that the object has a value for.
+fn verb_in(keys: &[Key]) -> Option<Verb>
+    ensures { result ≡ specs.verb_in keys.now }
+{
+    for verb in &VERBS {
+        if says(word_of(*verb), keys) {
+            return Some(*verb);
+        }
+    }
+    None
+}
+
+/// The first verb that the name of the step holds.
+fn verb_of_name(name: &[u8]) -> Option<Verb>
+    ensures { result ≡ specs.verb_of_name name.now }
+{
+    for verb in &VERBS {
+        if holds(word_of(*verb), name) {
+            return Some(*verb);
+        }
+    }
+    None
+}
+
+/// The place of the first value that is a text and not blank.
+fn text_in(keys: &[Key]) -> Option<usize>
+    ensures { result ≡ specs.text_in keys.now }
+{
+    let mut at = 0;
+    for key in keys {
+        if key.is_text {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The raw object of a flow step holds only `check`. With anything else in it the step also works on the screen, and the
+/// switch of the database checks does not skip it whole.
+fn is_check(node: &[u8], raw: &Option<Vec<Key>>) -> bool
+    ensures { result ≡ specs.is_check node.now raw.now }
+{
+    let Some(raw) = raw else {
+        return false;
+    };
+    match raw.as_slice() {
+        [only] => same(&only.name, &CHECK) && same(node, &FLOW_STEP),
+        _ => false,
+    }
+}
+
+fn browser_title(node: &[u8], action: &Option<Vec<u8>>) -> Option<Title>
+    ensures { result ≡ specs.browser_title node.now action.now }
+{
+    let Some(action) = action else {
+        return None;
+    };
+    if !same(node, &BROWSER) {
+        return None;
+    }
+    Some(Title::Browser(browser_verb(action)?))
+}
+
+/// What one object says: a verb first, wherever it stands.
+fn verb_title(keys: &[Key], in_raw: bool) -> Option<Title>
+    ensures { result ≡ specs.verb_title keys.now in_raw }
+{
+    let verb = verb_in(keys)?;
+    Some(Title::Act(VerbAt { verb, in_raw }))
+}
+
+fn text_title(keys: &[Key], in_raw: bool) -> Option<Title>
+    ensures { result ≡ specs.text_title keys.now in_raw }
+{
+    let at = text_in(keys)?;
+    Some(Title::Text(TextAt { at: at as u64, in_raw }))
+}
+
+/// The raw object goes before the step's own keys, and any verb before any plain text.
+fn keys_title(it: &Keys) -> Title
+    ensures { result ≡ specs.keys_title it.now }
+{
+    if let Some(raw) = &it.raw {
+        if let Some(title) = verb_title(raw, true) {
+            return title;
+        }
+    }
+    if let Some(title) = verb_title(&it.own, false) {
+        return title;
+    }
+    if let Some(raw) = &it.raw {
+        if let Some(title) = text_title(raw, true) {
+            return title;
+        }
+    }
+    match text_title(&it.own, false) {
+        Some(title) => title,
+        None => Title::Name,
+    }
+}
+
+/// What the title of a step says, read only from its name and its input, and whether the step checks the database.
+pub fn describe_step(it: &ShownStep) -> Described
+    ensures { result ≡ specs.describe_step it.now }
+{
+    let node = db_node(&it.node);
+    let plain = match node {
+        Some(node) => Title::Node(node),
+        None => Title::Name,
+    };
+    match &it.input {
+        Input::Nothing => Described { title: plain, is_db: node.is_some() },
+        Input::Words => {
+            let title = match verb_of_name(&it.name) {
+                Some(verb) => Title::Words(verb),
+                None => plain,
+            };
+            Described { title, is_db: node.is_some() }
+        }
+        Input::Record(keys) => {
+            if let Some(node) = node {
+                return Described { title: Title::Row(node), is_db: true };
+            }
+            if is_check(&it.node, &keys.raw) {
+                return Described { title: Title::Check, is_db: true };
+            }
+            let title = match browser_title(&it.node, &keys.action) {
+                Some(title) => title,
+                None => keys_title(keys),
+            };
+            Described { title, is_db: false }
+        }
+    }
+}
+
+/// How many characters stay of a title of this length, before the mark of the cut. Nothing is cut from a title that fits.
+pub fn title_cut(chars: u32) -> Option<u32>
+    ensures { result ≡ specs.title_cut chars }
+{
+    if chars > TITLE_MAX { Some(TITLE_MAX - 1) } else { None }
+}
+
+/// The step that prepares an e2e scenario did not pass, so none of the scenario's own steps ran.
+pub fn setup_failed(step: &Option<SetupStep>) -> bool
+    ensures { result ≡ specs.setup_failed step.now }
+{
+    match step {
+        Some(step) => matches!(step.status, StepStatus::Failed | StepStatus::Error) && holds(&FLOW_OPEN, &step.name),
+        None => false,
+    }
+}

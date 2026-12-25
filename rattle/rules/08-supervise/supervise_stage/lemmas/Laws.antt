@@ -1,0 +1,47 @@
+-- What the proof of a run guarantees, beyond each function on its own.
+
+from Rattle.supervise_stage.specs.Runs use first_model, logged, logged_from, model_in, model_of, other_than
+from Rattle.supervise_stage.specs.Stage use check_stage, is_clean, playwright_gap
+from Rattle.supervise_wire.types use
+    codec-ActualModel, codec-CheckRun, codec-Evidence, codec-PlaywrightRun, codec-StageAnswer, codec-StageRun
+from Rattle.tp2_model.specs use same
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, true, ℕ, ◌&&◌, ◌∷◌, ◌≡◌
+
+-- Whatever the summary and the proof say, a run that passed did not end with another code than 0.
+pub bad_exit_is_never_proved : (it : codec-StageRun)
+    → it.has_passed ≡ true → is_clean it.code ≡ false → check_stage it ≡ codec-StageAnswer.Proved → true ≡ false
+bad_exit_is_never_proved it passed code proved = grind
+
+pub no_proof_is_never_proved : (it : codec-StageRun) → it.proof ≡ None → check_stage it ≡ codec-StageAnswer.Proved → true ≡ false
+no_proof_is_never_proved it missing proved = grind
+
+pub bad_exit_is_a_gap : (it : codec-PlaywrightRun) → is_clean it.code ≡ false → playwright_gap it ≡ None → true ≡ false
+bad_exit_is_a_gap it code none = grind
+
+-- Two runs with the same summary have the same model, whatever their logs hold.
+pub summary_hides_the_log : (it other : codec-Evidence) (model : List ℕ) (expected : Option (List ℕ))
+    → it.summary ≡ Some model → other.summary ≡ Some model → model_in it expected ≡ model_in other expected
+summary_hides_the_log it other model expected left right = grind
+
+-- Every call that proves a run names this model.
+abbrev pub is_on : (model : List ℕ) → (found : Option (List ℕ)) → Bool
+is_on _ None = true
+is_on model (Some found) = same found model
+
+abbrev pub are_on : (model : List ℕ) → List (Option codec-CheckRun) → Bool
+are_on _ [] = true
+are_on model (line ∷ rest) = is_on model (model_of line) && are_on model rest
+
+no_other_is_all : (model : List ℕ) (log : List (Option codec-CheckRun)) → other_than model log ≡ None → are_on model log ≡ true
+no_other_is_all model [] none = grind
+no_other_is_all model (line ∷ rest) none = grind (no_other_is_all model rest)
+
+-- With an expected model, the log confirms one only when all its calls are on it.
+pub logged_model_is_on_every_call : (expected : List ℕ) (log : List (Option codec-CheckRun)) (model : List ℕ)
+    → logged (Some expected) log ≡ codec-ActualModel.Used model → are_on model log ≡ true
+logged_model_is_on_every_call expected log model used = grind (no_other_is_all model log)
+
+-- Without an expected model, the first call that proves a run names it, also when later calls are on another model.
+pub first_call_names_the_model : (log : List (Option codec-CheckRun)) (model : List ℕ)
+    → first_model log ≡ Some model → logged None log ≡ codec-ActualModel.Used model
+first_call_names_the_model log model first = grind

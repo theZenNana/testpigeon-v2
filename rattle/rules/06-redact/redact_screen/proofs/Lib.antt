@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.redact_screen.specs.Lemmas.Laws use
+    key_screen_is_never_saved, long_pairing_is_never_saved, open_pairing_is_never_saved, other_instance_is_unsafe,
+    refused_word_stops_entry, secret_value_is_refused, shown_secret_is_unsafe
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)

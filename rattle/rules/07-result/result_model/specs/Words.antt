@@ -1,0 +1,103 @@
+-- The texts the rules name, written byte by byte and not read from the code: a text changed only in `src/` fails its proof.
+
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌
+
+-- `success`
+abbrev pub SUCCESS : List ℕ
+SUCCESS = [ 115, 117, 99, 99, 101, 115, 115 ]
+
+-- `failed`
+abbrev pub FAILED : List ℕ
+FAILED = [ 102, 97, 105, 108, 101, 100 ]
+
+-- `error`
+abbrev pub ERROR : List ℕ
+ERROR = [ 101, 114, 114, 111, 114 ]
+
+-- `passed`
+abbrev pub PASSED : List ℕ
+PASSED = [ 112, 97, 115, 115, 101, 100 ]
+
+-- `interrupted`
+abbrev pub INTERRUPTED : List ℕ
+INTERRUPTED = [ 105, 110, 116, 101, 114, 114, 117, 112, 116, 101, 100 ]
+
+-- `attempt-failed`
+abbrev pub ATTEMPT_FAILED : List ℕ
+ATTEMPT_FAILED = [ 97, 116, 116, 101, 109, 112, 116, 45, 102, 97, 105, 108, 101, 100 ]
+
+-- `budget-exhausted`
+abbrev pub BUDGET_EXHAUSTED : List ℕ
+BUDGET_EXHAUSTED = [ 98, 117, 100, 103, 101, 116, 45, 101, 120, 104, 97, 117, 115, 116, 101, 100 ]
+
+-- `infrastructure-error`
+abbrev pub INFRASTRUCTURE : List ℕ
+INFRASTRUCTURE = [ 105, 110, 102, 114, 97, 115, 116, 114, 117, 99, 116, 117, 114, 101, 45, 101, 114, 114, 111, 114 ]
+
+-- `fatal-error`
+abbrev pub FATAL : List ℕ
+FATAL = [ 102, 97, 116, 97, 108, 45, 101, 114, 114, 111, 114 ]
+
+-- `app.dbRowExists`
+abbrev pub ROW_EXISTS : List ℕ
+ROW_EXISTS = [ 97, 112, 112, 46, 100, 98, 82, 111, 119, 69, 120, 105, 115, 116, 115 ]
+
+-- `app.dbRowAbsent`
+abbrev pub ROW_ABSENT : List ℕ
+ROW_ABSENT = [ 97, 112, 112, 46, 100, 98, 82, 111, 119, 65, 98, 115, 101, 110, 116 ]
+
+-- `app.dbFieldEmpty`
+abbrev pub FIELD_EMPTY : List ℕ
+FIELD_EMPTY = [ 97, 112, 112, 46, 100, 98, 70, 105, 101, 108, 100, 69, 109, 112, 116, 121 ]
+
+-- `app.flowStep`
+abbrev pub FLOW_STEP : List ℕ
+FLOW_STEP = [ 97, 112, 112, 46, 102, 108, 111, 119, 83, 116, 101, 112 ]
+
+-- `SKIPPED DB`
+abbrev pub SKIPPED_DB : List ℕ
+SKIPPED_DB = [ 83, 75, 73, 80, 80, 69, 68, 32, 68, 66 ]
+
+-- `..`
+abbrev pub UP : List ℕ
+UP = [ 46, 46 ]
+
+-- `../`
+abbrev pub UP_INTO : List ℕ
+UP_INTO = [ 46, 46, 47 ]
+
+-- `https:`
+abbrev pub HTTPS : List ℕ
+HTTPS = [ 104, 116, 116, 112, 115, 58 ]
+
+-- `http:`
+abbrev pub HTTP : List ℕ
+HTTP = [ 104, 116, 116, 112, 58 ]
+
+-- `true`
+abbrev pub TRUE : List ℕ
+TRUE = [ 116, 114, 117, 101 ]
+
+-- `afterAll`
+abbrev pub AFTER_ALL : List ℕ
+AFTER_ALL = [ 97, 102, 116, 101, 114, 65, 108, 108 ]
+
+-- `large`
+abbrev pub LARGE : List ℕ
+LARGE = [ 108, 97, 114, 103, 101 ]
+
+-- `${qaId}`
+abbrev pub QA_ID : List ℕ
+QA_ID = [ 36, 123, 113, 97, 73, 100, 125 ]
+
+-- `${baseUrl}`
+abbrev pub BASE_URL : List ℕ
+BASE_URL = [ 36, 123, 98, 97, 115, 101, 85, 114, 108, 125 ]
+
+-- `claude-opus-5-5`
+abbrev pub OPUS : List ℕ
+OPUS = [ 99, 108, 97, 117, 100, 101, 45, 111, 112, 117, 115, 45, 53, 45, 53 ]
+
+-- `gemini-decision-2-opus`
+abbrev pub TRIAGE : List ℕ
+TRIAGE = [ 103, 101, 109, 105, 110, 105, 45, 100, 101, 99, 105, 115, 105, 111, 110, 45, 50, 45, 111, 112, 117, 115 ]

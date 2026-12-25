@@ -1,0 +1,106 @@
+//! What a recording may write and save.
+
+use redact_model::redact_full;
+use redact_text::MARK;
+use redact_text::search::{after, begins, contains, holds, is_same};
+use redact_wire::{Capture, Entry, Screen};
+
+/// The words that no line of a recording holds, in small letters: scripts, then the names of secrets.
+const SCRIPT: [u32; 7] = [60, 115, 99, 114, 105, 112, 116];
+const JAVASCRIPT: [u32; 11] = [106, 97, 118, 97, 115, 99, 114, 105, 112, 116, 58];
+const PASSWORD: [u32; 8] = [112, 97, 115, 115, 119, 111, 114, 100];
+const PASSWD: [u32; 6] = [112, 97, 115, 115, 119, 100];
+const SECRET: [u32; 6] = [115, 101, 99, 114, 101, 116];
+const TOKEN: [u32; 5] = [116, 111, 107, 101, 110];
+const API_KEY: [u32; 6] = [97, 112, 105, 107, 101, 121];
+const API_DASH_KEY: [u32; 7] = [97, 112, 105, 45, 107, 101, 121];
+const API_LOW_KEY: [u32; 7] = [97, 112, 105, 95, 107, 101, 121];
+const API_SPACE_KEY: [u32; 7] = [97, 112, 105, 32, 107, 101, 121];
+const BEARER: [u32; 6] = [98, 101, 97, 114, 101, 114];
+const COOKIE: [u32; 6] = [99, 111, 111, 107, 105, 101];
+const AUTHORIZATION: [u32; 13] = [97, 117, 116, 104, 111, 114, 105, 122, 97, 116, 105, 111, 110];
+
+/// `${qaId}`, the only variable that a line may name.
+const RUN_ID: [u32; 7] = [36, 123, 113, 97, 73, 100, 125];
+/// `${`
+const VARIABLE: [u32; 2] = [36, 123];
+/// `/pair`
+const PAIR: [u32; 5] = [47, 112, 97, 105, 114];
+
+/// The text has the name of a secret or the start of a script, in letters of any size.
+fn is_refused_word(text: &[u32]) -> bool
+    ensures { result ≡ specs.is_refused_word text.now }
+{
+    holds(&SCRIPT, text)
+        || holds(&JAVASCRIPT, text)
+        || holds(&PASSWORD, text)
+        || holds(&PASSWD, text)
+        || holds(&SECRET, text)
+        || holds(&TOKEN, text)
+        || holds(&API_KEY, text)
+        || holds(&API_DASH_KEY, text)
+        || holds(&API_LOW_KEY, text)
+        || holds(&API_SPACE_KEY, text)
+        || holds(&BEARER, text)
+        || holds(&COOKIE, text)
+        || holds(&AUTHORIZATION, text)
+}
+
+/// The text without each `${qaId}`. The state counts the units of one that are still to drop.
+fn without_run_id(text: &[u32]) -> Vec<u32>
+    ensures { result ≡ specs.without_run_id 0 text.now }
+{
+    let mut out = Vec::new();
+    let mut at: u8 = 0;
+    let mut rest = text;
+    while let [unit, next @ ..] = rest {
+        if at > 0 {
+            at -= 1;
+        } else if after(&RUN_ID, rest).is_some() {
+            at = 6;
+        } else {
+            out.push(*unit);
+        }
+        rest = next;
+    }
+    out
+}
+
+/// Applies to each key and each value of a recorded line. A refused word stops both. A key stops at a `$` in front, a value at
+/// any variable but `${qaId}` and at anything that redaction would change.
+pub fn refuses_entry(entry: &Entry) -> bool
+    ensures { result ≡ specs.refuses_entry entry.now }
+{
+    let text = &entry.text;
+    if is_refused_word(text) {
+        return true;
+    }
+    if entry.is_key {
+        return matches!(text[..], [36, ..]);
+    }
+    !is_same(&redact_full(text), text) || contains(&VARIABLE, &without_run_id(text))
+}
+
+/// Applies to the address of a screen before it is saved. A pairing path longer than `/pair` can hold the link itself. A screen
+/// with keys is never saved. The one of `/pair` is saved only after a pairing that passed, with nothing left in its address.
+pub fn capture_of(screen: &Screen) -> Capture
+    ensures { result ≡ specs.capture_of screen.now }
+{
+    let is_pair = begins(&PAIR, &screen.path);
+    if is_pair && !is_same(&PAIR, &screen.path) {
+        Capture::LongPairing
+    } else if holds(&API_KEY, &screen.path) || holds(&API_DASH_KEY, &screen.path) {
+        Capture::KeyScreen
+    } else if is_pair && (!screen.is_paired || screen.has_hash || screen.has_search) {
+        Capture::KeyScreen
+    } else {
+        Capture::Save
+    }
+}
+
+/// Applies to the labels of a screen: redaction finds a secret in them, or they show the mark of one.
+pub fn shows_secret(text: &[u32]) -> bool
+    ensures { result ≡ specs.shows_secret text.now }
+{
+    contains(&MARK, &redact_full(text))
+}

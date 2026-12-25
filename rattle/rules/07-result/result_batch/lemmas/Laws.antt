@@ -1,0 +1,39 @@
+-- What the end of a batch and of a local scenario guarantee, beyond each function on its own.
+
+from Rattle.result_batch.specs.Batch use batch_status, count, is_done
+from Rattle.result_batch.specs.Invitation use end_of
+from Rattle.result_batch.specs.Media use accepts_media, are_all, lacks_media
+from Rattle.result_batch.types use Error, Failed, Interrupted, Passed, Pending, Queued, Running
+from Rattle.result_wire.types use codec-Batch, codec-BatchRun, codec-LocalEnd, codec-MediaFile, codec-Outcome, codec-Status
+from Rattle.tp2_paths.types use invitations-Mode
+from RattleGenerated.Prelude use Bool, List, Option, [], eqb, false, length, true, ◌+◌, ◌∷◌, ◌≡◌
+
+-- A batch is done exactly when the runs that wait, the ones that run and the reviews to come add up to nothing.
+pub done_when_nothing_is_left : (runs : List codec-BatchRun)
+    → is_done runs ≡ eqb (count Queued runs + count Running runs + count Pending runs) 0
+done_when_nothing_is_left runs = grind
+
+-- Each run is in exactly one of the six counters.
+pub counters_share_all_runs : (runs : List codec-BatchRun)
+    → count Queued runs + count Running runs + count Passed runs + count Failed runs + count Error runs + count Interrupted runs
+        ≡ length runs
+counters_share_all_runs [] = grind
+counters_share_all_runs (it ∷ rest) = grind (counters_share_all_runs rest)
+
+-- A batch that stopped without all its reviews is done.
+pub stopped_is_done : (it : codec-Batch) → (batch_status it).is_stopped_unverified ≡ true → (batch_status it).is_done ≡ true
+stopped_is_done it stopped = grind
+
+-- A scenario that left a process running did not pass, whatever it marked.
+pub running_process_is_no_pass : (it : codec-Outcome) (mode : invitations-Mode)
+    → (end_of it mode).status ≡ codec-Status.Passed → it.is_clean ≡ true
+running_process_is_no_pass it mode passed = grind
+
+-- An empty file is never kept.
+pub empty_file_is_refused : (it : codec-MediaFile) → it.size ≡ 0 → accepts_media it ≡ false
+empty_file_is_refused it empty = grind
+
+-- A pass with a step that has no screenshot is no pass.
+pub missing_shot_is_no_pass : (it : codec-LocalEnd)
+    → it.status ≡ codec-Status.Passed → are_all it.have_shots ≡ false → lacks_media it ≡ true
+missing_shot_is_no_pass it passed missing = grind

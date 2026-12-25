@@ -1,0 +1,262 @@
+{
+  "crate": "result_wire",
+  "wire": "//rules/00-wire:tp2_wire",
+  "types": [
+    { "name": "Status", "enum": [
+      { "name": "Queued", "tag": 0 }, { "name": "Running", "tag": 1 }, { "name": "Passed", "tag": 2 },
+      { "name": "Failed", "tag": 3 }, { "name": "Error", "tag": 4 }, { "name": "Interrupted", "tag": 5 }
+    ] },
+    { "name": "SkipFlag", "enum": [ { "name": "Absent", "tag": 0 }, { "name": "Yes", "tag": 1 }, { "name": "Other", "tag": 2 } ] },
+    { "name": "RawStep", "struct": [
+      { "name": "node", "type": "bytes", "max_bytes": 65536 },
+      { "name": "status", "type": "bytes", "max_bytes": 65536 },
+      { "name": "flag", "type": "SkipFlag" },
+      { "name": "summary", "type": "Option<bytes>", "max_bytes": 65536 }
+    ] },
+    { "name": "Shown", "enum": [ { "name": "Skipped", "tag": 0 }, { "name": "Passed", "tag": 1 }, { "name": "AsWritten", "tag": 2 } ] },
+    { "name": "CaseEnd", "struct": [
+      { "name": "status", "type": "Option<bytes>", "max_bytes": 65536 },
+      { "name": "reason", "type": "Option<bytes>", "max_bytes": 65536 }
+    ] },
+    { "name": "RunFacts", "struct": [
+      { "name": "is_success", "type": "bool" },
+      { "name": "cases", "type": "Vec<CaseEnd>", "max_items": 100000 }
+    ] },
+    { "name": "RunEnd", "struct": [
+      { "name": "status", "type": "Status" },
+      { "name": "diagnostics", "type": "Vec<bool>", "max_items": 100000 }
+    ] },
+    { "name": "FileFacts", "struct": [
+      { "name": "relative", "type": "bytes", "max_bytes": 65536 },
+      { "name": "is_there", "type": "bool" },
+      { "name": "is_link", "type": "bool" },
+      { "name": "is_real", "type": "bool" },
+      { "name": "is_file", "type": "bool" }
+    ] },
+    { "name": "FileFlaw", "enum": [
+      { "name": "Outside", "tag": 0 }, { "name": "Missing", "tag": 1 }, { "name": "Symlink", "tag": 2 }, { "name": "NotFile", "tag": 3 }
+    ] },
+    { "name": "SummaryNames", "struct": [
+      { "name": "run_id", "type": "bytes", "max_bytes": 65536 },
+      { "name": "paths", "type": "Vec<bytes>", "max_items": 100000, "max_bytes": 65536 }
+    ] },
+    { "name": "NameFlaw", "enum": [ { "name": "BadRunId", "tag": 0 }, { "name": "BadPath", "tag": 1, "type": "u64" }, { "name": "NoPath", "tag": 2 } ] },
+    { "name": "Evidence", "struct": [
+      { "name": "commits", "type": "Vec<bytes>", "max_items": 100000, "max_bytes": 65536 },
+      { "name": "protocols", "type": "Vec<bytes>", "max_items": 100000, "max_bytes": 65536 }
+    ] },
+    { "name": "FoundEvidence", "struct": [ { "name": "commit", "type": "Option<u64>" }, { "name": "target", "type": "Option<u64>" } ] },
+    { "name": "FailureFacts", "struct": [
+      { "name": "has_step", "type": "bool" },
+      { "name": "has_collection", "type": "bool" },
+      { "name": "has_setup", "type": "bool" },
+      { "name": "has_reason", "type": "bool" }
+    ] },
+    { "name": "FailureSource", "enum": [
+      { "name": "Step", "tag": 0 }, { "name": "Collection", "tag": 1 }, { "name": "Setup", "tag": 2 }, { "name": "NotRun", "tag": 3 }
+    ] },
+    { "name": "StartFacts", "struct": [
+      { "name": "hash", "type": "bytes", "max_bytes": 1024 },
+      { "name": "queued_hash", "type": "bytes", "max_bytes": 1024 },
+      { "name": "verify_db", "type": "Option<bytes>", "max_bytes": 1024 },
+      { "name": "steps", "type": "u32" }
+    ] },
+    { "name": "StartFlaw", "enum": [ { "name": "Changed", "tag": 0 }, { "name": "DatabaseOff", "tag": 1 }, { "name": "NoSteps", "tag": 2 } ] },
+    { "name": "NodeFacts", "struct": [
+      { "name": "has_base_url", "type": "bool" },
+      { "name": "are_known", "type": "Vec<bool>", "max_items": 100000 }
+    ] },
+    { "name": "NodeFlaw", "enum": [ { "name": "NoBaseUrl", "tag": 0 }, { "name": "Unknown", "tag": 1, "type": "u64" } ] },
+    { "name": "Template", "struct": [
+      { "name": "text", "type": "bytes", "max_bytes": 65536 },
+      { "name": "qa_id", "type": "bytes", "max_bytes": 64 },
+      { "name": "base_url", "type": "bytes", "max_bytes": 512 }
+    ] },
+    { "name": "PhaseFacts", "struct": [
+      { "name": "phase", "type": "bytes", "max_bytes": 64 },
+      { "name": "failed", "type": "Vec<bytes>", "max_items": 16, "max_bytes": 64 }
+    ] },
+    { "name": "StepFacts", "struct": [
+      { "name": "node", "type": "bytes", "max_bytes": 1024 },
+      { "name": "has_thrown", "type": "bool" },
+      { "name": "is_skipped", "type": "bool" },
+      { "name": "commit", "type": "Option<bytes>", "max_bytes": 65536 }
+    ] },
+    { "name": "StepEnd", "enum": [
+      { "name": "Passed", "tag": 0 }, { "name": "PassedOnCommit", "tag": 1 }, { "name": "Threw", "tag": 2 }, { "name": "SkippedDatabase", "tag": 3 }
+    ] },
+    { "name": "Ran", "enum": [ { "name": "Passed", "tag": 0 }, { "name": "Failed", "tag": 1 }, { "name": "Skipped", "tag": 2 } ] },
+    { "name": "PlaywrightFacts", "struct": [
+      { "name": "steps", "type": "Vec<Ran>", "max_items": 100000 },
+      { "name": "has_setup_error", "type": "bool" },
+      { "name": "teardown_errors", "type": "u32" }
+    ] },
+    { "name": "PlaywrightEnd", "struct": [ { "name": "is_success", "type": "bool" }, { "name": "is_infrastructure", "type": "bool" } ] },
+    { "name": "ModelUse", "struct": [
+      { "name": "name", "type": "bytes", "max_bytes": 1024 },
+      { "name": "calls", "type": "Option<i64>" }
+    ] },
+    { "name": "StageFacts", "struct": [
+      { "name": "summaries", "type": "u32" },
+      { "name": "path", "type": "bytes", "max_bytes": 65536 },
+      { "name": "asked_path", "type": "bytes", "max_bytes": 65536 },
+      { "name": "status", "type": "Status" },
+      { "name": "model", "type": "bytes", "max_bytes": 1024 },
+      { "name": "stage", "type": "bytes", "max_bytes": 64 },
+      { "name": "has_plan", "type": "bool" },
+      { "name": "calls", "type": "Option<i64>" },
+      { "name": "models", "type": "Vec<ModelUse>", "max_items": 1000 }
+    ] },
+    { "name": "ProofKind", "enum": [
+      { "name": "Visual", "tag": 0 }, { "name": "Execution", "tag": 1 }, { "name": "AgentVisual", "tag": 2 }, { "name": "Triage", "tag": 3 }
+    ] },
+    { "name": "Proven", "struct": [
+      { "name": "kind", "type": "ProofKind" },
+      { "name": "needs_agent_runs", "type": "bool" },
+      { "name": "calls", "type": "i64" }
+    ] },
+    { "name": "StageVerdict", "enum": [
+      { "name": "NoSummary", "tag": 0 }, { "name": "SeveralSummaries", "tag": 1 }, { "name": "NotPassed", "tag": 2 },
+      { "name": "OtherCalls", "tag": 3 }, { "name": "NoTriagePlan", "tag": 4 }, { "name": "OtherMetric", "tag": 5 },
+      { "name": "NoPlan", "tag": 6 }, { "name": "Proven", "tag": 7, "type": "Proven" }
+    ] },
+    { "name": "Stop", "enum": [ { "name": "Aborted", "tag": 0 }, { "name": "Timeout", "tag": 1 } ] },
+    { "name": "Outcome", "struct": [
+      { "name": "path", "type": "bytes", "max_bytes": 65536 },
+      { "name": "lines", "type": "Vec<bytes>", "max_items": 65536, "max_bytes": 65536 },
+      { "name": "code", "type": "Option<i64>" },
+      { "name": "stopped", "type": "Option<Stop>" },
+      { "name": "is_clean", "type": "bool" }
+    ] },
+    { "name": "InvitationFlaw", "enum": [ { "name": "Stopped", "tag": 0 }, { "name": "LeftRunning", "tag": 1 }, { "name": "Unproved", "tag": 2 } ] },
+    { "name": "InvitationEnd", "struct": [
+      { "name": "status", "type": "Status" },
+      { "name": "steps", "type": "Vec<bool>", "max_items": 16 },
+      { "name": "flaw", "type": "Option<InvitationFlaw>" },
+      { "name": "is_blocked", "type": "bool" }
+    ] },
+    { "name": "MediaKind", "enum": [ { "name": "Shot", "tag": 0 }, { "name": "Film", "tag": 1 } ] },
+    { "name": "MediaFile", "struct": [
+      { "name": "kind", "type": "MediaKind" },
+      { "name": "is_clean", "type": "bool" },
+      { "name": "name", "type": "bytes", "max_bytes": 4096 },
+      { "name": "is_file", "type": "bool" },
+      { "name": "size", "type": "u64" },
+      { "name": "is_real", "type": "bool" },
+      { "name": "head", "type": "bytes", "max_bytes": 64 }
+    ] },
+    { "name": "ShotFacts", "struct": [
+      { "name": "statuses", "type": "Vec<bytes>", "max_items": 1000, "max_bytes": 1024 },
+      { "name": "keys", "type": "u32" }
+    ] },
+    { "name": "ShotName", "enum": [ { "name": "Failure", "tag": 0 }, { "name": "Own", "tag": 1 }, { "name": "Missing", "tag": 2 } ] },
+    { "name": "LocalEnd", "struct": [
+      { "name": "path", "type": "bytes", "max_bytes": 65536 },
+      { "name": "status", "type": "Status" },
+      { "name": "films", "type": "u32" },
+      { "name": "keys", "type": "u32" },
+      { "name": "have_shots", "type": "Vec<bool>", "max_items": 1000 }
+    ] },
+    { "name": "ReviewState", "enum": [
+      { "name": "Unasked", "tag": 0 }, { "name": "Pending", "tag": 1 }, { "name": "Attention", "tag": 2 }, { "name": "Validated", "tag": 3 }
+    ] },
+    { "name": "AskedRun", "struct": [ { "name": "status", "type": "Status" }, { "name": "required", "type": "u32" } ] },
+    { "name": "BatchRun", "struct": [
+      { "name": "status", "type": "Status" },
+      { "name": "required", "type": "u32" },
+      { "name": "review", "type": "ReviewState" },
+      { "name": "answers", "type": "u32" },
+      { "name": "is_blocked", "type": "bool" },
+      { "name": "is_target_held", "type": "bool" }
+    ] },
+    { "name": "Batch", "struct": [
+      { "name": "runs", "type": "Vec<BatchRun>", "max_items": 100000 },
+      { "name": "offset", "type": "u64" }
+    ] },
+    { "name": "StatusCounts", "struct": [
+      { "name": "queued", "type": "u64" }, { "name": "running", "type": "u64" }, { "name": "passed", "type": "u64" },
+      { "name": "failed", "type": "u64" }, { "name": "error", "type": "u64" }, { "name": "interrupted", "type": "u64" }
+    ] },
+    { "name": "ReviewCounts", "struct": [
+      { "name": "unasked", "type": "u64" }, { "name": "pending", "type": "u64" }, { "name": "attention", "type": "u64" }, { "name": "validated", "type": "u64" }
+    ] },
+    { "name": "BatchStatus", "struct": [
+      { "name": "counts", "type": "StatusCounts" },
+      { "name": "reviews", "type": "ReviewCounts" },
+      { "name": "unverified", "type": "u64" },
+      { "name": "is_done", "type": "bool" },
+      { "name": "is_stopped_unverified", "type": "bool" },
+      { "name": "is_blocked", "type": "bool" },
+      { "name": "failures", "type": "Vec<u64>", "max_items": 20 },
+      { "name": "next_offset", "type": "Option<u64>" }
+    ] },
+    { "name": "NamedStep", "struct": [
+      { "name": "name", "type": "bytes", "max_bytes": 65536 },
+      { "name": "status", "type": "bytes", "max_bytes": 65536 },
+      { "name": "is_check", "type": "bool" }
+    ] },
+    { "name": "DbFacts", "struct": [
+      { "name": "verify_db", "type": "Option<bool>" },
+      { "name": "status", "type": "Status" },
+      { "name": "steps", "type": "Vec<NamedStep>", "max_items": 100000 }
+    ] },
+    { "name": "DbStep", "enum": [ { "name": "Other", "tag": 0 }, { "name": "Check", "tag": 1 }, { "name": "Skipped", "tag": 2 } ] },
+    { "name": "DbMode", "enum": [
+      { "name": "Off", "tag": 0 }, { "name": "OffSkipped", "tag": 1, "type": "u64" }, { "name": "On", "tag": 2, "type": "u64" },
+      { "name": "OnSoFar", "tag": 3 }, { "name": "OnWithoutSteps", "tag": 4 }
+    ] },
+    { "name": "DbSummary", "struct": [
+      { "name": "mode", "type": "DbMode" },
+      { "name": "steps", "type": "Vec<DbStep>", "max_items": 100000 }
+    ] },
+    { "name": "ErrorTexts", "struct": [
+      { "name": "step", "type": "bytes", "max_bytes": 4194000 },
+      { "name": "run", "type": "bytes", "max_bytes": 4194000 }
+    ] },
+    { "name": "Whole", "enum": [ { "name": "Nothing", "tag": 0 }, { "name": "Step", "tag": 1 }, { "name": "Run", "tag": 2 }, { "name": "Both", "tag": 3 } ] },
+    { "name": "NextLine", "struct": [ { "name": "at", "type": "u64" }, { "name": "is_cut", "type": "bool" } ] },
+    { "name": "ErrorSummary", "struct": [
+      { "name": "whole", "type": "Whole" },
+      { "name": "is_first_cut", "type": "bool" },
+      { "name": "next", "type": "Option<NextLine>" },
+      { "name": "has_more", "type": "bool" }
+    ] },
+    { "name": "CaseState", "struct": [ { "name": "last", "type": "Option<Status>" }, { "name": "is_qualified", "type": "bool" } ] },
+    { "name": "Verdict", "enum": [
+      { "name": "Queued", "tag": 0 }, { "name": "Running", "tag": 1 }, { "name": "Passed", "tag": 2 }, { "name": "Failed", "tag": 3 },
+      { "name": "Error", "tag": 4 }, { "name": "Interrupted", "tag": 5 }, { "name": "Other", "tag": 6 }, { "name": "Never", "tag": 7 }
+    ] },
+    { "name": "Health", "struct": [
+      { "name": "passed", "type": "u64" }, { "name": "failed", "type": "u64" }, { "name": "error", "type": "u64" },
+      { "name": "active", "type": "u64" }, { "name": "other", "type": "u64" },
+      { "name": "verdicts", "type": "Vec<Verdict>", "max_items": 100000 }
+    ] }
+  ],
+  "operations": [
+    { "name": "step_statuses", "domain": 7, "op": 1, "kind": "n1", "request": { "type": "Vec<RawStep>", "max_items": 100000 }, "reply": { "type": "Vec<Shown>", "max_items": 100000 } },
+    { "name": "first_failed", "domain": 7, "op": 2, "kind": "n1", "request": { "type": "Vec<bytes>", "max_items": 100000, "max_bytes": 65536 }, "reply": { "type": "Option<u64>" } },
+    { "name": "run_end", "domain": 7, "op": 3, "kind": "n1", "request": { "type": "RunFacts" }, "reply": { "type": "RunEnd" } },
+    { "name": "failure_source", "domain": 7, "op": 4, "kind": "n1", "request": { "type": "FailureFacts" }, "reply": { "type": "Option<FailureSource>" } },
+    { "name": "run_evidence", "domain": 7, "op": 5, "kind": "n1", "request": { "type": "Evidence" }, "reply": { "type": "FoundEvidence" } },
+    { "name": "safe_file", "domain": 7, "op": 6, "kind": "n1", "request": { "type": "FileFacts" }, "reply": { "type": "Option<FileFlaw>" } },
+    { "name": "summary_names", "domain": 7, "op": 7, "kind": "n1", "request": { "type": "SummaryNames" }, "reply": { "type": "Option<NameFlaw>" } },
+    { "name": "playwright_start", "domain": 7, "op": 8, "kind": "n1", "request": { "type": "StartFacts" }, "reply": { "type": "Option<StartFlaw>" } },
+    { "name": "playwright_nodes", "domain": 7, "op": 9, "kind": "n1", "request": { "type": "NodeFacts" }, "reply": { "type": "Option<NodeFlaw>" } },
+    { "name": "fill_text", "domain": 7, "op": 10, "kind": "n1", "request": { "type": "Template" }, "reply": { "type": "Option<bytes>", "max_bytes": 4194304 } },
+    { "name": "step_runs", "domain": 7, "op": 11, "kind": "n1", "request": { "type": "PhaseFacts" }, "reply": { "type": "bool" } },
+    { "name": "step_end", "domain": 7, "op": 12, "kind": "n1", "request": { "type": "StepFacts" }, "reply": { "type": "StepEnd" } },
+    { "name": "playwright_end", "domain": 7, "op": 13, "kind": "n1", "request": { "type": "PlaywrightFacts" }, "reply": { "type": "PlaywrightEnd" } },
+    { "name": "prove_stage", "domain": 7, "op": 14, "kind": "n1", "request": { "type": "StageFacts" }, "reply": { "type": "StageVerdict" } },
+    { "name": "invitation_steps", "domain": 7, "op": 15, "kind": "n1", "request": { "type": "bytes", "max_bytes": 65536 }, "reply": { "type": "Option<Vec<bytes>>", "max_items": 16, "max_bytes": 64 } },
+    { "name": "invitation_end", "domain": 7, "op": 16, "kind": "n1", "request": { "type": "Outcome" }, "reply": { "type": "Option<InvitationEnd>" } },
+    { "name": "is_media_id", "domain": 7, "op": 17, "kind": "n1", "request": { "type": "bytes", "max_bytes": 65536 }, "reply": { "type": "bool" } },
+    { "name": "accepts_media", "domain": 7, "op": 18, "kind": "n1", "request": { "type": "MediaFile" }, "reply": { "type": "bool" } },
+    { "name": "shot_names", "domain": 7, "op": 19, "kind": "n1", "request": { "type": "ShotFacts" }, "reply": { "type": "Vec<ShotName>", "max_items": 1000 } },
+    { "name": "lacks_media", "domain": 7, "op": 20, "kind": "n1", "request": { "type": "LocalEnd" }, "reply": { "type": "bool" } },
+    { "name": "asks_reviews", "domain": 7, "op": 21, "kind": "n1", "request": { "type": "Vec<AskedRun>", "max_items": 100000 }, "reply": { "type": "Vec<bool>", "max_items": 100000 } },
+    { "name": "batch_status", "domain": 7, "op": 22, "kind": "n1", "request": { "type": "Batch" }, "reply": { "type": "BatchStatus" } },
+    { "name": "db_summary", "domain": 7, "op": 23, "kind": "n1", "request": { "type": "DbFacts" }, "reply": { "type": "DbSummary" } },
+    { "name": "error_summary", "domain": 7, "op": 24, "kind": "n1", "request": { "type": "ErrorTexts" }, "reply": { "type": "ErrorSummary" } },
+    { "name": "health", "domain": 7, "op": 25, "kind": "n1", "request": { "type": "Vec<CaseState>", "max_items": 100000 }, "reply": { "type": "Health" } }
+  ]
+}

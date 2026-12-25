@@ -1,0 +1,87 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌++◌, ◌+◌, ◌≡◌, ◌≤◌
+from Rattle.result_model.crate.given use
+    files-bad_path-given, playwright-fill-given, playwright-first_unknown-given, playwright-has_failed_step-given,
+    run-diagnostics-given, run-first_commit-given, run-first_page-given, run-has_failed-given, run-has_reason-given,
+    stage-most_calls-given, stage-names_only-given, step-first_failed-given, step-step_statuses-given
+use Rattle.result_model.specs as specs
+
+-- What is written, followed by what is left to write, is the whole answer.
+abbrev pub step-step_statuses {𝓁} : step-step_statuses-given {𝓁, _}
+step-step_statuses = record {
+  loop-it = λ now. now.out ++ specs.step_statuses now.it-iterator ≡ specs.step_statuses now.args.steps.now;
+}
+
+abbrev pub run-diagnostics {𝓁} : run-diagnostics-given {𝓁, _}
+run-diagnostics = record {
+  loop-it = λ now. now.out ++ specs.diagnostics now.it-iterator ≡ specs.diagnostics now.args.cases.now;
+}
+
+abbrev pub playwright-fill {𝓁} : playwright-fill-given {𝓁, _}
+playwright-fill = record {
+  loop-rest = λ now.
+      now.out ++ specs.fill_from now.inside now.args.qa_id.now now.args.base_url.now now.rest.now
+        ≡ specs.fill now.args.qa_id.now now.args.base_url.now now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+-- What is left to read gives the same answer as the whole.
+abbrev pub step-first_failed {𝓁} : step-first_failed-given {𝓁, _}
+step-first_failed = record {
+  loop-it = λ now.
+      (specs.first_failed_from now.at now.it-iterator ≡ specs.first_failed now.args.statuses.now)
+      × (now.at + length now.it-iterator ≤ length now.args.statuses.now);
+}
+
+abbrev pub run-first_commit {𝓁} : run-first_commit-given {𝓁, _}
+run-first_commit = record {
+  loop-it = λ now.
+      (specs.first_commit_from now.at now.it-iterator ≡ specs.first_commit now.args.texts.now)
+      × (now.at + length now.it-iterator ≤ length now.args.texts.now);
+}
+
+abbrev pub run-first_page {𝓁} : run-first_page-given {𝓁, _}
+run-first_page = record {
+  loop-it = λ now.
+      (specs.first_page_from now.at now.it-iterator ≡ specs.first_page now.args.protocols.now)
+      × (now.at + length now.it-iterator ≤ length now.args.protocols.now);
+}
+
+abbrev pub files-bad_path {𝓁} : files-bad_path-given {𝓁, _}
+files-bad_path = record {
+  loop-it = λ now.
+      (specs.bad_path_from now.at now.it-iterator ≡ specs.bad_path now.args.paths.now)
+      × (now.at + length now.it-iterator ≤ length now.args.paths.now);
+}
+
+abbrev pub playwright-first_unknown {𝓁} : playwright-first_unknown-given {𝓁, _}
+playwright-first_unknown = record {
+  loop-it = λ now.
+      (specs.first_unknown_from now.at now.it-iterator ≡ specs.first_unknown now.args.are_known.now)
+      × (now.at + length now.it-iterator ≤ length now.args.are_known.now);
+}
+
+abbrev pub run-has_reason {𝓁} : run-has_reason-given {𝓁, _}
+run-has_reason = record {
+  loop-it = λ now. specs.has_reason now.args.wanted.now now.it-iterator ≡ specs.has_reason now.args.wanted.now now.args.cases.now;
+}
+
+abbrev pub run-has_failed {𝓁} : run-has_failed-given {𝓁, _}
+run-has_failed = record { loop-it = λ now. specs.has_failed now.it-iterator ≡ specs.has_failed now.args.cases.now; }
+
+abbrev pub playwright-has_failed_step {𝓁} : playwright-has_failed_step-given {𝓁, _}
+playwright-has_failed_step = record {
+  loop-it = λ now. specs.has_failed_step now.it-iterator ≡ specs.has_failed_step now.args.steps.now;
+}
+
+abbrev pub stage-most_calls {𝓁} : stage-most_calls-given {𝓁, _}
+stage-most_calls = record {
+  loop-it = λ now. specs.most_from now.most now.it-iterator ≡ specs.most_calls now.args.calls now.args.models.now;
+}
+
+abbrev pub stage-names_only {𝓁} : stage-names_only-given {𝓁, _}
+stage-names_only = record {
+  loop-it = λ now. specs.names_only now.args.model.now now.it-iterator ≡ specs.names_only now.args.model.now now.args.models.now;
+}

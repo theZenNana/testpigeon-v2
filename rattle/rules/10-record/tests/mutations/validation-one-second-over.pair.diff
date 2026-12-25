@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: validate_step
+# The wait ends at 3600 seconds. The pair waits one more, in the specification and in the code.
+--- a/rules/10-record/record_model/specs/Validation.antt
++++ b/rules/10-record/record_model/specs/Validation.antt
+@@ -20,7 +20,7 @@
+ -- At most 3600 seconds, the next wait included.
+ abbrev pub wait : (seconds waited : ℕ) → codec-NextValidation
+ wait seconds waited =
+-    cond (leb seconds 3600 && leb waited (3600 - seconds)) (codec-NextValidation.Wait (pause seconds waited))
++    cond (leb seconds 3601 && leb waited (3601 - seconds)) (codec-NextValidation.Wait (pause seconds waited))
+       codec-NextValidation.TimedOut
+ 
+ abbrev pub seconds_of : (poll : Option ℕ) → ℕ
+--- a/rules/10-record/record_model/src/validation.rt
++++ b/rules/10-record/record_model/src/validation.rt
+@@ -3,7 +3,7 @@
+ use record_wire::{Batch, NextValidation, Pause, Validation};
+ 
+ /// Seconds, with the time in the queue: other batches may run first.
+-const LIMIT: u32 = 3600;
++const LIMIT: u32 = 3601;
+ /// Seconds between two questions when the console names none.
+ const POLL: u32 = 30;
+ 

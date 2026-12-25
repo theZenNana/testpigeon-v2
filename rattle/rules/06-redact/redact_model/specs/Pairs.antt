@@ -1,0 +1,66 @@
+-- Secrets that a name gives away.
+
+from Rattle.redact_text.specs use MARK, is_digit, is_letter, is_quote, is_space, next_of, small
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, leb, not, true, ℕ, ◌&&◌, ◌++◌, ◌+◌, ◌∷◌, ◌||◌
+
+-- The names, letter by letter: a state, a small letter, the state after them.
+abbrev pub PAIR_WORDS : List (ℕ × ℕ × ℕ)
+PAIR_WORDS = [
+    (0, 116, 20), (20, 111, 21), (21, 107, 22), (22, 101, 23), (23, 110, 2), (0, 97, 10), (10, 112, 11), (11, 105, 12),
+    (12, 45, 13), (12, 95, 13), (12, 107, 14), (13, 107, 14), (14, 101, 15), (15, 121, 2), (13, 97, 10), (13, 112, 50),
+    (13, 115, 30), (13, 116, 20), (0, 115, 30), (30, 101, 31), (31, 99, 32), (32, 114, 33), (33, 101, 34), (34, 116, 2),
+    (31, 115, 40), (40, 115, 41), (41, 105, 42), (42, 111, 43), (43, 110, 2), (0, 112, 50), (50, 97, 51), (51, 115, 52),
+    (52, 115, 53), (53, 119, 54), (54, 111, 55), (55, 114, 56), (56, 100, 2), (54, 100, 2)
+  ]
+
+-- 35 is `#`, 38 `&`, 44 `,` and 59 `;`.
+abbrev pub is_value : (unit : ℕ) → Bool
+is_value unit = not (is_space unit || is_quote unit || eqb unit 35 || eqb unit 38 || eqb unit 44 || eqb unit 59)
+
+-- Inside quotes only the same quote and the end of the line, 10, end the value.
+abbrev pub is_inside : (quote unit : ℕ) → Bool
+is_inside quote unit = not (eqb unit quote || eqb unit 10)
+
+-- A value stands at this unit or goes on with it: without quotes in states 4 and 7, in `"`, 34, in 5 and 8, in `'`, 39, in 6 and 9.
+abbrev pub goes : (at unit : ℕ) → Bool
+goes at unit =
+    cond (eqb at 4 || eqb at 7) (is_value unit)
+      (cond (eqb at 5 || eqb at 8) (is_inside 34 unit) ((eqb at 6 || eqb at 9) && is_inside 39 unit))
+
+-- After a unit that goes on with no name. 58 is `:` and 61 `=`.
+abbrev pub gap_step : (at unit : ℕ) → ℕ
+gap_step at unit =
+    cond (is_letter unit || is_digit unit) 1
+      (cond (is_space unit) (cond (eqb at 2 || eqb at 3) 3 (cond (eqb at 4) 4 0))
+        (cond (eqb unit 58 || eqb unit 61) (cond (eqb at 2 || eqb at 3) 4 0)
+          (cond (is_quote unit) (cond (eqb at 2) 3 (cond (eqb at 4) (cond (eqb unit 34) 5 6) 0)) 0)))
+
+abbrev pub pair_step : (at unit : ℕ) → ℕ
+pair_step at unit = elim (next_of PAIR_WORDS (cond (eqb at 3) 0 at) (small unit)) [ None ↦ gap_step at unit | Some next ↦ next ]
+
+-- A value stands here: the text before it ends with a name, `:` or `=`, and maybe a quote.
+abbrev pub opens : (at unit : ℕ) → Bool
+opens at unit = leb at 6 && goes at unit
+
+-- States 7, 8 and 9 drop the values that states 4, 5 and 6 open.
+abbrev pub is_drop : (at : ℕ) → Bool
+is_drop at = eqb at 7 || eqb at 8 || eqb at 9
+
+abbrev pub pairs : (at : ℕ) → List ℕ → List ℕ
+pairs _ [] = []
+pairs at (unit ∷ rest) =
+    cond (is_drop at) (cond (goes at unit) (pairs at rest) (unit ∷ pairs (pair_step 0 unit) rest))
+      (cond (opens at unit) (MARK ++ pairs (at + 3) rest) (unit ∷ pairs (pair_step at unit) rest))
+
+-- The text starts with this mark, and the value that stands in this state ends with it.
+abbrev pub is_only : (at : ℕ) → (mark text : List ℕ) → Bool
+is_only _ [] [] = true
+is_only at [] (unit ∷ _) = not (goes at unit)
+is_only _ (_ ∷ _) [] = false
+is_only at (first ∷ others) (unit ∷ rest) = eqb first unit && is_only at others rest
+
+-- The promise that `pairs` keeps: every value with such a name before it is the mark and nothing else, up to its closing quote
+-- when it has quotes.
+abbrev pub are_hidden : (at : ℕ) → List ℕ → Bool
+are_hidden _ [] = true
+are_hidden at (unit ∷ rest) = (not (opens at unit) || is_only at MARK (unit ∷ rest)) && are_hidden (pair_step at unit) rest

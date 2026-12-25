@@ -1,0 +1,140 @@
+//! How a whole run ended, and which of its parts say why, on which commit and on which target.
+
+use crate::{ATTEMPT_FAILED, BUDGET_EXHAUSTED, FAILED, FATAL, HTTP, HTTPS, INFRASTRUCTURE, INTERRUPTED, PASSED};
+use result_wire::{CaseEnd, Evidence, FailureFacts, FailureSource, FoundEvidence, RunEnd, RunFacts, Status};
+use tp2_model::names::same;
+use tp2_paths::identifiers::is_commit;
+
+fn is_reason(it: &CaseEnd, wanted: &[u8]) -> bool
+    ensures { result ≡ specs.is_reason it.now wanted.now }
+{
+    match &it.reason {
+        Some(reason) => same(reason, wanted),
+        None => false,
+    }
+}
+
+/// The last attempt of some case ended for this reason.
+fn has_reason(wanted: &[u8], cases: &[CaseEnd]) -> bool
+    ensures { result ≡ specs.has_reason wanted.now cases.now }
+{
+    for it in cases {
+        if is_reason(it, wanted) {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_failed(it: &CaseEnd) -> bool
+    ensures { result ≡ specs.is_failed it.now }
+{
+    match &it.status {
+        Some(status) => same(status, &FAILED),
+        None => false,
+    }
+}
+
+/// The last attempt of some case failed.
+fn has_failed(cases: &[CaseEnd]) -> bool
+    ensures { result ≡ specs.has_failed cases.now }
+{
+    for it in cases {
+        if is_failed(it) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The summary's own success is the only way to `passed`. Of the rest, an interruption comes first, then an error of the
+/// infrastructure or a run in which no case failed, and only then a failure.
+fn status_of(it: &RunFacts) -> Status
+    ensures { result ≡ specs.status_of it.now }
+{
+    if it.is_success {
+        return Status::Passed;
+    }
+    if has_reason(&INTERRUPTED, &it.cases) {
+        return Status::Interrupted;
+    }
+    if has_reason(&INFRASTRUCTURE, &it.cases) || has_reason(&FATAL, &it.cases) || !has_failed(&it.cases) {
+        Status::Error
+    } else {
+        Status::Failed
+    }
+}
+
+/// A retry reason other than a plain outcome is worth a warning.
+fn is_diagnostic(it: &CaseEnd) -> bool
+    ensures { result ≡ specs.is_diagnostic it.now }
+{
+    it.reason.is_some() && !is_reason(it, &PASSED) && !is_reason(it, &ATTEMPT_FAILED) && !is_reason(it, &BUDGET_EXHAUSTED)
+}
+
+fn diagnostics(cases: &[CaseEnd]) -> Vec<bool>
+    ensures { result ≡ specs.diagnostics cases.now }
+{
+    let mut out = Vec::new();
+    for it in cases {
+        out.push(is_diagnostic(it));
+    }
+    out
+}
+
+/// The status of a run, and which of its cases ended for a reason worth a warning.
+pub fn run_end(it: &RunFacts) -> RunEnd
+    ensures { result ≡ specs.run_end it.now }
+{
+    RunEnd { status: status_of(it), diagnostics: diagnostics(&it.cases) }
+}
+
+/// Which text is the error of the run: that of a step, then of the collection, of the setup, and of a case that did not run.
+pub fn failure_source(it: &FailureFacts) -> Option<FailureSource>
+    ensures { result ≡ specs.failure_source it.now }
+{
+    if it.has_step {
+        Some(FailureSource::Step)
+    } else if it.has_collection {
+        Some(FailureSource::Collection)
+    } else if it.has_setup {
+        Some(FailureSource::Setup)
+    } else if it.has_reason {
+        Some(FailureSource::NotRun)
+    } else {
+        None
+    }
+}
+
+fn first_commit(texts: &[Vec<u8>]) -> Option<u64>
+    ensures { result ≡ specs.first_commit texts.now }
+{
+    let mut at: usize = 0;
+    for it in texts {
+        if is_commit(it) {
+            return Some(at as u64);
+        }
+        at += 1;
+    }
+    None
+}
+
+fn first_page(protocols: &[Vec<u8>]) -> Option<u64>
+    ensures { result ≡ specs.first_page protocols.now }
+{
+    let mut at: usize = 0;
+    for it in protocols {
+        if same(it, &HTTPS) || same(it, &HTTP) {
+            return Some(at as u64);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The first output that is a commit, and the first address that is a page of the web.
+pub fn run_evidence(it: &Evidence) -> FoundEvidence
+    ensures { result ≡ specs.run_evidence it.now }
+{
+    FoundEvidence { commit: first_commit(&it.commits), target: first_page(&it.protocols) }
+}

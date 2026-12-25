@@ -1,0 +1,54 @@
+-- The reply of an agent as one message of an assistant.
+
+from Rattle.supervise_reply.specs.Words use FENCE, FENCE_END, FENCE_JSON
+from Rattle.supervise_stage.specs use one_more
+from Rattle.supervise_wire.types use
+    codec-AgentReply, codec-Args, codec-Call, codec-Content, codec-Message, codec-ReplyAnswer, codec-ReplyBody,
+    codec-ReplyText
+from Rattle.tp2_model.specs use is_some, same
+from Rattle.tp2_paths.specs use after
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, not, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+-- The two ends of a fence take 12 bytes with `json` and 8 without.
+abbrev pub fence_of : codec-ReplyText → codec-ReplyBody
+fence_of it =
+    cond (same it.head FENCE_JSON && leb 12 it.size) codec-ReplyBody.FencedJson
+      (cond (is_some (after FENCE it.head) && leb 8 it.size) codec-ReplyBody.Fenced codec-ReplyBody.Whole)
+
+abbrev pub reply_body : codec-ReplyText → codec-ReplyBody
+reply_body it =
+    cond (it.is_masked && not it.was_masked) codec-ReplyBody.Masked
+      (cond (same it.tail FENCE_END) (fence_of it) codec-ReplyBody.Whole)
+
+abbrev pub is_offered : (name : List ℕ) → (tools : List (List ℕ)) → Bool
+is_offered _ [] = false
+is_offered name (tool ∷ rest) = same tool name || is_offered name rest
+
+abbrev pub check_args : (at : ℕ) → codec-Args → Option codec-ReplyAnswer
+check_args at codec-Args.NotJson = Some (codec-ReplyAnswer.ArgumentsNotJson at)
+check_args at codec-Args.NotObject = Some (codec-ReplyAnswer.ArgumentsNotObject at)
+check_args _ codec-Args.Object = None
+
+abbrev pub check_call : (at : ℕ) → codec-Call → (tools : List (List ℕ)) → Option codec-ReplyAnswer
+check_call at it tools = cond (is_offered it.name tools) (check_args at it.args) (Some (codec-ReplyAnswer.UnknownTool at))
+
+abbrev pub calls_from : (at : ℕ) → List codec-Call → (tools : List (List ℕ)) → codec-ReplyAnswer
+calls_from _ [] _ = codec-ReplyAnswer.Calls
+calls_from at (it ∷ rest) tools =
+    elim (check_call at it tools) [ None ↦ calls_from (one_more at) rest tools | Some flaw ↦ flaw ]
+
+abbrev pub check_calls : List codec-Call → (tools : List (List ℕ)) → codec-ReplyAnswer
+check_calls calls tools = calls_from 0 calls tools
+
+abbrev pub check_content : Option codec-Content → (wants_json : Bool) → codec-ReplyAnswer
+check_content None _ = codec-ReplyAnswer.Empty
+check_content (Some content) wants_json =
+    cond content.is_empty codec-ReplyAnswer.Empty
+      (cond (wants_json && not content.is_json) codec-ReplyAnswer.ContentNotJson codec-ReplyAnswer.Content)
+
+abbrev pub check_message : codec-Message → codec-AgentReply → codec-ReplyAnswer
+check_message message it =
+    cond (eqb (length message.calls) 0) (check_content message.content it.wants_json) (check_calls message.calls it.tools)
+
+abbrev pub parse_reply : codec-AgentReply → codec-ReplyAnswer
+parse_reply it = elim it.message [ None ↦ codec-ReplyAnswer.Malformed | Some message ↦ check_message message it ]

@@ -1,0 +1,13 @@
+# expect: text-skip_spaces.*has goals
+# A tab is a space too. The mutation starts at the line feed.
+--- a/rules/05-http/http_model/src/text.rt
++++ b/rules/05-http/http_model/src/text.rt
+@@ -38,7 +38,7 @@
+ {
+     let mut rest = text;
+     while let [byte, next @ ..] = rest {
+-        if (*byte >= 9 && *byte <= 13) || *byte == 32 {
++        if (*byte >= 10 && *byte <= 13) || *byte == 32 {
+             rest = next;
+         } else if let [194, 160, after @ ..] = rest {
+             rest = after;

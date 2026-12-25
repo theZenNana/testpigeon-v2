@@ -1,0 +1,55 @@
+-- Who sends a request, and the HTTP status of each refusal.
+
+from Rattle.http_model.specs.Text use is_post
+from Rattle.http_model.specs.Words use HTTP
+from Rattle.http_wire.types use codec-Flaw, codec-GuardRequest, codec-OriginCheck
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_paths.specs use after
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, cond, false, not, ℕ, ◌&&◌
+
+abbrev pub refusal_status : codec-Flaw → ℕ
+refusal_status codec-Flaw.Foreign = 403
+refusal_status codec-Flaw.ForeignHost = 403
+refusal_status codec-Flaw.ForeignOrigin = 403
+refusal_status codec-Flaw.BadPath = 400
+refusal_status codec-Flaw.UnknownPath = 404
+refusal_status codec-Flaw.BadMethod = 405
+refusal_status codec-Flaw.NoSession = 401
+refusal_status codec-Flaw.SpentCode = 403
+refusal_status codec-Flaw.TooLarge = 413
+refusal_status codec-Flaw.NoRoom = 429
+refusal_status codec-Flaw.NoAnswer = 403
+refusal_status codec-Flaw.ForeignRedirect = 502
+refusal_status codec-Flaw.NotForm = 415
+refusal_status codec-Flaw.Unreadable = 400
+refusal_status codec-Flaw.ExpiredForm = 403
+refusal_status codec-Flaw.ExpiredLink = 403
+refusal_status codec-Flaw.NoReport = 404
+refusal_status codec-Flaw.UnknownCase = 404
+refusal_status codec-Flaw.NoRun = 404
+refusal_status codec-Flaw.BadRange = 416
+refusal_status codec-Flaw.NoConsole = 502
+refusal_status codec-Flaw.NoAccess = 500
+refusal_status codec-Flaw.NotSaved = 503
+
+abbrev pub is_sent : Option (List ℕ) → (expected : List ℕ) → Bool
+is_sent None _ = false
+is_sent (Some value) expected = same value expected
+
+abbrev pub is_own : Option (List ℕ) → (expected : List ℕ) → (is_required : Bool) → Bool
+is_own None _ is_required = not is_required
+is_own (Some origin) expected _ = same origin expected
+
+abbrev pub same_origin : codec-OriginCheck → Bool
+same_origin it = is_own it.origin it.expected it.is_required
+
+abbrev pub is_split : (scheme host origin : List ℕ) → Bool
+is_split scheme host origin = elim (after scheme origin) [ None ↦ false | Some rest ↦ same rest host ]
+
+abbrev pub is_from : Option (List ℕ) → (scheme host : List ℕ) → (is_required : Bool) → Bool
+is_from None _ _ is_required = not is_required
+is_from (Some origin) scheme host _ = is_split scheme host origin
+
+abbrev pub guard : codec-GuardRequest → Option codec-Flaw
+guard it =
+    cond (is_sent it.host it.expected && is_from it.origin HTTP it.expected (is_post it.method)) None (Some codec-Flaw.Foreign)

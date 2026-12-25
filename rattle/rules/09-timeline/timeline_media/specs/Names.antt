@@ -1,0 +1,22 @@
+-- The name of a screenshot file.
+
+from Rattle.timeline_media.specs.Words use JPEG, JPG, PNG, WEBP
+from Rattle.timeline_wire.types use codec-ImageKind
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_paths.specs.Text use word
+from Rattle.tp2_paths.types use Hex
+from RattleGenerated.Prelude use List, None, Option, Some, [], cond, drop, leb, length, take, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub kind_of : (ending : List ℕ) → Option codec-ImageKind
+kind_of ending =
+    cond (same ending JPEG || same ending JPG) (Some codec-ImageKind.Jpeg) (
+    cond (same ending PNG) (Some codec-ImageKind.Png) (
+    cond (same ending WEBP) (Some codec-ImageKind.Webp) None))
+
+-- 64 digits are a SHA-256.
+abbrev pub file_name : List ℕ → Option codec-ImageKind
+file_name name = cond (leb 64 (length name) && word Hex (take 64 name)) (kind_of (drop 64 name)) None
+
+abbrev pub file_names : List (List ℕ) → List (Option codec-ImageKind)
+file_names [] = []
+file_names (name ∷ rest) = file_name name ∷ file_names rest

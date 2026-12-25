@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.redact_evidence.crate.needs use evidence-is_link-returns-goal
+from Rattle.redact_evidence.specs.Evidence use is_link
+from Rattle.redact_evidence.specs.Lemmas.Names use names_come_back
+from Rattle.redact_evidence.specs.Lemmas.Opinion use opinion_fits, silent_status_is_refused
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+-- This spec stays shut in the loop that asks it, so the loop reads one answer. Here it opens.
+pub evidence-is_link-returns {𝓁} : evidence-is_link-returns-goal {𝓁}
+unfolding is_link
+evidence-is_link-returns known = grind_qf

@@ -1,0 +1,60 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌++◌, ◌+◌, ◌≡◌, ◌≤◌
+from Rattle.result_batch.crate.given use
+    batch-asks_reviews-given, batch-count-given, batch-failures-given, batch-is_blocked-given, invitation-marks-given,
+    invitation-walk-given, media-are_all-given, media-contains-given, media-shot_names-given
+use Rattle.result_batch.specs as specs
+
+-- What is written, followed by what is left to write, is the whole answer.
+abbrev pub batch-asks_reviews {𝓁} : batch-asks_reviews-given {𝓁, _}
+batch-asks_reviews = record {
+  loop-it = λ now. now.out ++ specs.asks_reviews now.it-iterator ≡ specs.asks_reviews now.args.runs.now;
+}
+
+abbrev pub batch-failures {𝓁} : batch-failures-given {𝓁, _}
+batch-failures = record {
+  loop-it = λ now.
+      (now.out ++ specs.failures_from now.skip now.left now.at now.it-iterator
+          ≡ specs.failures now.args.skip now.args.left now.args.runs.now)
+      × (now.at + length now.it-iterator ≤ length now.args.runs.now);
+}
+
+abbrev pub invitation-marks {𝓁} : invitation-marks-given {𝓁, _}
+invitation-marks = record {
+  loop-it = λ now. now.out ++ specs.marks now.it-iterator ≡ specs.marks now.args.lines.now;
+}
+
+abbrev pub invitation-walk {𝓁} : invitation-walk-given {𝓁, _}
+invitation-walk = record {
+  loop-key = λ now.
+      now.out ++ specs.walk now.mode now.key-iterator now.left.now ≡ specs.walk now.args.mode now.args.keys.now now.args.marks.now;
+}
+
+abbrev pub media-shot_names {𝓁} : media-shot_names-given {𝓁, _}
+media-shot_names = record {
+  loop-status = λ now.
+      (now.out ++ specs.shot_names_from now.at now.it.now.keys now.status-iterator ≡ specs.shot_names now.args.it.now)
+      × (now.at + length now.status-iterator ≤ length now.args.it.now.statuses);
+}
+
+-- What is left to read gives the same answer as the whole.
+abbrev pub batch-count {𝓁} : batch-count-given {𝓁, _}
+batch-count = record {
+  loop-it = λ now.
+      (now.count + specs.count now.counter now.it-iterator ≡ specs.count now.args.counter now.args.runs.now)
+      × (now.count + length now.it-iterator ≤ length now.args.runs.now);
+}
+
+abbrev pub batch-is_blocked {𝓁} : batch-is_blocked-given {𝓁, _}
+batch-is_blocked = record { loop-it = λ now. specs.is_blocked now.it-iterator ≡ specs.is_blocked now.args.runs.now; }
+
+abbrev pub media-contains {𝓁} : media-contains-given {𝓁, _}
+media-contains = record {
+  loop-rest = λ now. specs.contains now.part.now now.rest.now ≡ specs.contains now.part.now now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub media-are_all {𝓁} : media-are_all-given {𝓁, _}
+media-are_all = record { loop-it = λ now. specs.are_all now.it-iterator ≡ specs.are_all now.args.flags.now; }

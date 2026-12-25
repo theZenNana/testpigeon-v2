@@ -1,0 +1,13 @@
+# expect: stage-is_clean.*has goals
+# A process that a signal ended has no code. The mutation takes that for 0.
+--- a/rules/08-supervise/supervise_stage/src/stage.rt
++++ b/rules/08-supervise/supervise_stage/src/stage.rt
+@@ -13,7 +13,7 @@
+ {
+     match code {
+         Some(code) => code == 0,
+-        None => false,
++        None => true,
+     }
+ }
+ 

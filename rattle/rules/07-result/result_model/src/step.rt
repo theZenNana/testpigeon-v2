@@ -1,0 +1,76 @@
+//! What one step says: whether it read the database, and what is shown for it.
+
+use crate::{ERROR, FAILED, FIELD_EMPTY, FLOW_STEP, ROW_ABSENT, ROW_EXISTS, SKIPPED_DB, SUCCESS};
+use result_wire::{RawStep, Shown, SkipFlag};
+use tp2_model::names::same;
+use tp2_paths::text::after;
+
+/// A node that only checks the database.
+pub fn is_db_check(node: &[u8]) -> bool
+    ensures { result ≡ specs.is_db_check node.now }
+{
+    same(node, &ROW_EXISTS) || same(node, &ROW_ABSENT) || same(node, &FIELD_EMPTY)
+}
+
+/// A step of an end-to-end flow, which may check the database too.
+pub fn is_flow_step(node: &[u8]) -> bool
+    ensures { result ≡ specs.is_flow_step node.now }
+{
+    same(node, &FLOW_STEP)
+}
+
+/// A database node that succeeded without reading the database. Its flag decides; only without one does the start of its
+/// summary, as runs from before the flag have it.
+fn is_skipped(it: &RawStep) -> bool
+    ensures { result ≡ specs.is_skipped it.now }
+{
+    if !same(&it.status, &SUCCESS) || !(is_db_check(&it.node) || is_flow_step(&it.node)) {
+        return false;
+    }
+    match it.flag {
+        SkipFlag::Yes => true,
+        SkipFlag::Other => false,
+        SkipFlag::Absent => match &it.summary {
+            Some(summary) => after(&SKIPPED_DB, summary).is_some(),
+            None => false,
+        },
+    }
+}
+
+/// A skipped check is never shown as passed. A status other than `success` is shown as it is written.
+fn shown(it: &RawStep) -> Shown
+    ensures { result ≡ specs.shown it.now }
+{
+    if is_skipped(it) {
+        Shown::Skipped
+    } else if same(&it.status, &SUCCESS) {
+        Shown::Passed
+    } else {
+        Shown::AsWritten
+    }
+}
+
+/// One answer for each step of a result, in the same order.
+pub fn step_statuses(steps: &[RawStep]) -> Vec<Shown>
+    ensures { result ≡ specs.step_statuses steps.now }
+{
+    let mut out = Vec::new();
+    for it in steps {
+        out.push(shown(it));
+    }
+    out
+}
+
+/// The place of the first step that failed or ended with an error.
+pub fn first_failed(statuses: &[Vec<u8>]) -> Option<u64>
+    ensures { result ≡ specs.first_failed statuses.now }
+{
+    let mut at: usize = 0;
+    for it in statuses {
+        if same(it, &FAILED) || same(it, &ERROR) {
+            return Some(at as u64);
+        }
+        at += 1;
+    }
+    None
+}

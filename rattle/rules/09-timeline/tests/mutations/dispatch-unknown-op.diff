@@ -1,0 +1,13 @@
+# expect: `dispatch`.*has goals
+# The domain has no operation 12. The mutation answers it as the eleventh.
+--- a/rules/09-timeline/timeline_dispatch/src/lib.rt
++++ b/rules/09-timeline/timeline_dispatch/src/lib.rt
+@@ -59,7 +59,7 @@
+             let asked = flow_input_request(payload)?;
+             flow_input_reply_bytes(&flow_input(&asked))
+         }
+-        11 => {
++        11 | 12 => {
+             let asked = execution_record_request(payload)?;
+             execution_record_reply_bytes(&execution_record(&asked))
+         }

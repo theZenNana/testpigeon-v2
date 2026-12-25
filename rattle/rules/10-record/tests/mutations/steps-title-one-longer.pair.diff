@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: title_cut
+# A title of 81 characters is cut. The pair keeps it whole, in the specification and in the code.
+--- a/rules/10-record/record_project/specs/Steps.antt
++++ b/rules/10-record/record_project/specs/Steps.antt
+@@ -173,7 +173,7 @@
+ describe_step it = describe_input it.input it
+ 
+ abbrev pub title_cut : (chars : ℕ) → Option ℕ
+-title_cut chars = cond (ltb 80 chars) (Some 79) None
++title_cut chars = cond (ltb 81 chars) (Some 80) None
+ 
+ abbrev pub is_broken : codec-StepStatus → Bool
+ is_broken codec-StepStatus.Failed = true
+--- a/rules/10-record/record_project/src/steps.rt
++++ b/rules/10-record/record_project/src/steps.rt
+@@ -16,7 +16,7 @@
+ ];
+ 
+ /// A title longer than this is cut.
+-const TITLE_MAX: u32 = 80;
++const TITLE_MAX: u32 = 81;
+ 
+ fn db_node(node: &[u8]) -> Option<DbNode>
+     ensures { result ≡ specs.db_node node.now }

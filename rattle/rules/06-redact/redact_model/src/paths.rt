@@ -1,0 +1,100 @@
+//! The folder of a person's account in the path of a file.
+
+use redact_text::search::after;
+use redact_text::units::{is_quote, is_space, is_word};
+
+/// `/home/`
+const HOME: [u32; 6] = [47, 104, 111, 109, 101, 47];
+/// `file:///home/`
+const FILE_HOME: [u32; 13] = [102, 105, 108, 101, 58, 47, 47, 47, 104, 111, 109, 101, 47];
+
+/// A path ends at a space, a quote, `(`, `)`, `:` or `,`.
+fn is_stop(unit: u32) -> bool
+    ensures { result ≡ specs.is_stop unit }
+{
+    is_space(unit) || is_quote(unit) || unit == 40 || unit == 41 || unit == 44 || unit == 58
+}
+
+/// Applies after `/home/`: the last name of the path, without the name of the account, which is the first. Slashes at the end do
+/// not count. Where only the account is named the answer is `~`.
+fn last_name(text: &[u32]) -> Vec<u32>
+    ensures { result ≡ specs.last_name true (126 ∷ []) [] text.now }
+{
+    let mut best: Vec<u32> = vec![126];
+    let mut name: Vec<u32> = Vec::new();
+    let mut is_account = true;
+    for unit in text {
+        if is_stop(*unit) {
+            break;
+        }
+        if is_account {
+            is_account = *unit != 47;
+        } else if *unit != 47 {
+            name.push(*unit);
+        } else if name.len() > 0 {
+            best = name;
+            name = Vec::new();
+        }
+    }
+    if name.len() > 0 { name } else { best }
+}
+
+/// What stands for the path that starts here, or nothing when none does: this start, then the name of an account.
+fn path_at(start: &[u32], text: &[u32]) -> Option<Vec<u32>>
+    ensures { result ≡ specs.path_at start.now text.now }
+{
+    let account = after(start, text)?;
+    let [unit, ..] = account else {
+        return None;
+    };
+    if is_stop(*unit) || *unit == 47 { None } else { Some(last_name(account)) }
+}
+
+/// Where a path may start and one does: the text that stands for it, and the state that drops it.
+fn swap_at(at: u8, text: &[u32]) -> Option<(Vec<u32>, u8)>
+    ensures { result ≡ specs.swap_at at text.now }
+{
+    if at != 0 {
+        None
+    } else if let Some(name) = path_at(&HOME, text) {
+        Some((name, 2))
+    } else if let Some(name) = path_at(&FILE_HOME, text) {
+        Some((name, 3))
+    } else {
+        None
+    }
+}
+
+/// No path starts after a unit of `A-Z a-z 0-9 _ - . /`.
+fn path_state(unit: u32) -> u8
+    ensures { result ≡ specs.path_state unit }
+{
+    if is_word(unit) || unit == 45 || unit == 46 || unit == 47 { 1 } else { 0 }
+}
+
+/// Applies to a path under `/home/`, with `file://` before it or not: only its last name stays. State 0 stands where a path may
+/// start and state 1 after a unit of another path or word. State 2 drops a path, state 3 the `file:` before one.
+pub fn paths(text: &[u32]) -> Vec<u32>
+    ensures { result ≡ specs.paths 0 text.now }
+{
+    let mut out = Vec::new();
+    let mut at: u8 = 0;
+    let mut rest = text;
+    while let [unit, next @ ..] = rest {
+        if at == 3 {
+            if *unit == 58 {
+                at = 2;
+            }
+        } else if at != 2 || is_stop(*unit) {
+            if let Some(swap) = swap_at(at, rest) {
+                out.extend_from_slice(&swap.0);
+                at = swap.1;
+            } else {
+                out.push(*unit);
+                at = path_state(*unit);
+            }
+        }
+        rest = next;
+    }
+    out
+}

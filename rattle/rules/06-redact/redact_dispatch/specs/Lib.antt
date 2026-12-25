@@ -1,0 +1,57 @@
+use Rattle.redact_evidence.specs as evidence
+use Rattle.redact_model.specs as model
+use Rattle.redact_screen.specs as screen
+use Rattle.redact_wire.specs as wire
+from Rattle.redact_wire.types use codec-Answer, codec-Entry, codec-Page, codec-Screen
+from Rattle.tp2_wire.specs use then
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, leb, true, ℕ, ◌&&◌, ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- A text holds UTF-16 units, 65535 at most. The wire has room for more, and JavaScript would cut 65563 down to 27, an escape.
+abbrev pub are_units : List ℕ → Bool
+are_units [] = true
+are_units (unit ∷ rest) = leb unit 65535 && are_units rest
+
+abbrev pub are_units_there : Option (List ℕ) → Bool
+are_units_there None = true
+are_units_there (Some text) = are_units text
+
+abbrev pub is_answer : codec-Answer → Bool
+is_answer asked = are_units_there asked.status && are_units_there asked.body
+
+abbrev pub is_entry : codec-Entry → Bool
+is_entry asked = are_units asked.text
+
+abbrev pub is_screen : codec-Screen → Bool
+is_screen asked = are_units asked.path
+
+-- `secret_inputs` and `key_headings` are counts, not units.
+abbrev pub is_page : codec-Page → Bool
+is_page asked =
+    are_units asked.base_url && are_units asked.test_url && are_units asked.origin && are_units asked.case_name
+      && are_units asked.path && are_units asked.href && are_units asked.labels
+
+-- Each number is one operation of schema.json. Any other is refused, and so is a payload that is not exactly one request, or a
+-- request with a unit above 65535 in any of its texts.
+abbrev pub answer : (op : ℕ) → List ℕ → Option (List ℕ)
+answer op payload =
+    cond (eqb op 1) (then (wire.redact_request payload) λ asked. cond (are_units asked) (wire.redact_reply_bytes (model.redact asked)) None) (
+    cond (eqb op 2) (then (wire.redact_full_request payload) λ asked. cond (are_units asked) (wire.redact_full_reply_bytes (model.redact_full asked)) None) (
+    cond (eqb op 3) (then (wire.short_paths_request payload) λ asked. cond (are_units asked) (wire.short_paths_reply_bytes (model.paths 0 asked)) None) (
+    cond (eqb op 4) (then (wire.clean_evidence_request payload) λ asked. cond (are_units asked) (wire.clean_evidence_reply_bytes (evidence.clean_evidence asked)) None) (
+    cond (eqb op 5) (then (wire.opinion_text_request payload) λ asked. cond (are_units asked) (wire.opinion_text_reply_bytes (evidence.opinion_text asked)) None) (
+    cond (eqb op 6) (then (wire.read_opinion_request payload) λ asked. cond (is_answer asked) (wire.read_opinion_reply_bytes (evidence.read_opinion asked)) None) (
+    cond (eqb op 7) (then (wire.hide_names_request payload) λ asked. cond (are_units asked) (wire.hide_names_reply_bytes (evidence.hide_names 0 0 asked)) None) (
+    cond (eqb op 8) (then (wire.show_names_request payload) λ asked. cond (are_units asked) (wire.show_names_reply_bytes (evidence.show_names 0 0 asked)) None) (
+    cond (eqb op 9) (then (wire.refuses_entry_request payload) λ asked. cond (is_entry asked) (wire.refuses_entry_reply_bytes (screen.refuses_entry asked)) None) (
+    cond (eqb op 10) (then (wire.capture_of_request payload) λ asked. cond (is_screen asked) (wire.capture_of_reply_bytes (screen.capture_of asked)) None) (
+    cond (eqb op 11) (then (wire.shows_secret_request payload) λ asked. cond (are_units asked) (wire.shows_secret_reply_bytes (screen.shows_secret asked)) None) (
+    cond (eqb op 12) (then (wire.is_safe_request payload) λ asked. cond (is_page asked) (wire.is_safe_reply_bytes (screen.is_safe asked)) None) (
+    None))))))))))))
+
+pub dispatch : (op : ℕ) → List ℕ → Option (List ℕ)
+dispatch op payload = answer op payload
+
+pub dispatch_answers : (op : ℕ) (payload : List ℕ) → dispatch op payload ≡ answer op payload
+unfolding dispatch
+dispatch_answers op payload = refl

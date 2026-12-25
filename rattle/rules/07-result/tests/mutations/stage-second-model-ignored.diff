@@ -1,0 +1,13 @@
+# expect: stage-is_only.*has goals
+# A summary with two models proves nothing. The mutation looks only at the first one.
+--- a/rules/07-result/result_model/src/stage.rt
++++ b/rules/07-result/result_model/src/stage.rt
+@@ -30,7 +30,7 @@
+     ensures { result ≡ specs.is_only model.now models.now }
+ {
+     match models {
+-        [it] => same(&it.name, model),
++        [it, ..] => same(&it.name, model),
+         _ => false,
+     }
+ }

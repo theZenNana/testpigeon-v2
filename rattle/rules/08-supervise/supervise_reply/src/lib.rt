@@ -1,0 +1,37 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! What a model may be asked and which of its answers count: the request of an agent, its reply, its run, one completion of the
+//! gateway, a verdict, the double check of a stage and the client of a Playwright agent.
+
+mod agent;
+mod gateway;
+mod opus;
+mod reply;
+mod request;
+#[cfg(test)]
+mod tests;
+mod triage;
+mod verdict;
+
+pub use agent::check_run;
+pub use gateway::lite_step;
+pub use opus::opus_step;
+pub use reply::{parse_reply, reply_body};
+pub use request::prepare_request;
+pub use triage::{check_capture, triage_step};
+pub use verdict::check_verdict;
+
+// The texts the rules name.
+const DATA_IMAGE: [u8; 11] = *b"data:image/";
+const PNG: [u8; 11] = *b"png;base64,";
+const JPEG: [u8; 12] = *b"jpeg;base64,";
+const WEBP: [u8; 12] = *b"webp;base64,";
+const GIF: [u8; 11] = *b"gif;base64,";
+const JSON_OBJECT: [u8; 11] = *b"json_object";
+const JSON_SCHEMA: [u8; 11] = *b"json_schema";
+const FENCE: [u8; 4] = *b"```\n";
+const FENCE_JSON: [u8; 8] = *b"```json\n";
+const FENCE_END: [u8; 4] = *b"\n```";
+const DONE: [u8; 4] = *b"done";
+const SUB: [u8; 4] = *b"sub/";

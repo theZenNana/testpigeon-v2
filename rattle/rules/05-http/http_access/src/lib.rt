@@ -1,0 +1,15 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The gate of the console: a link made on this computer carries a code, a code gives a browser a session, and a session opens
+//! the console. TypeScript makes, hashes, stores and looks up the credentials. Here is only what their dates and counts mean.
+//! Moments are milliseconds since 1970.
+
+pub mod gate;
+pub mod issue;
+mod tests;
+pub mod token;
+
+const CONNECT_REVOKE: [u8; 19] = *b"/connect?revoke=all";
+const LOCAL_ORIGIN: [u8; 21] = *b"http://127.0.0.1:7418";
+const SESSION: [u8; 12] = *b"__Host-msqa=";

@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.supervise_reply.specs.Lemmas.Laws use
+    enough_score_never_asks_opus, malformed_verdict_never_passes, nothing_is_sent_twice, nothing_is_sent_without_a_key,
+    run_without_an_end_is_no_reply, stream_is_never_asked, unusable_decision_stops
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)

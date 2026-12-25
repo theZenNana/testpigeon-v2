@@ -1,0 +1,14 @@
+//! One run on the machine code. The proofs cover the rules, and the vectors of the domain cover the binary.
+
+use crate::search::{after, begins, contains, holds, is_same, next_of};
+use crate::units::{is_name, is_quote, is_space, small};
+
+#[test]
+#[partial]
+fn searches_on_machine_code() {
+    assert!(is_space(8233) && !is_space(8234) && is_name(45) && !is_name(46) && is_quote(39) && small(90) == 122);
+    assert!(after(&[1, 2], &[1, 2, 3]).unwrap() == [3] && after(&[1, 2], &[1]).is_none());
+    assert!(begins(&[97, 98], &[65, 98, 99]) && holds(&[98, 99], &[65, 66, 67]) && !holds(&[98, 97], &[65, 66, 67]));
+    assert!(contains(&[2, 3], &[1, 2, 3]) && !contains(&[97], &[65]) && is_same(&[1], &[1]) && !is_same(&[1], &[1, 2]));
+    assert!(next_of(&[(0, 97, 5)], 0, 97).unwrap() == 5 && next_of(&[(0, 97, 5)], 1, 97).is_none());
+}

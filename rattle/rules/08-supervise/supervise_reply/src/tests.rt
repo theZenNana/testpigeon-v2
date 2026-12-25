@@ -1,0 +1,26 @@
+//! One double check on the machine code. The proofs cover the rules, and the vectors of the domain cover the binary.
+
+use crate::{lite_step, triage_step};
+use supervise_wire::{
+    GeminiAnswer, GeminiDecision, LiteAnswer, LiteAsk, LiteStep, OpusVerdict, Said, Triage, TriageStep, VerdictText,
+};
+
+#[test]
+#[partial]
+fn opus_decides_only_below_the_threshold() {
+    let decision = GeminiDecision {
+        id: b"gen-1".to_vec(),
+        model: b"google/gemini-decision-2-20261215".to_vec(),
+        provider: b"Google AI Studio".to_vec(),
+        score: 0x3FDFFFFFFFFFFFFF,
+    };
+    let mut it = Triage { has_key: true, gemini: Some(GeminiAnswer::Decision(decision)), opus: None };
+    assert!(matches!(triage_step(&it), TriageStep::AskOpus));
+    let text = VerdictText::Said(Said { ok: false, reason_size: 1 });
+    it.opus = Some(OpusVerdict { trace: b"00000000-0000-4000-8000-000000000001".to_vec(), text });
+    assert!(matches!(triage_step(&it), TriageStep::OpusRejected));
+    it.gemini = Some(GeminiAnswer::Unusable);
+    assert!(matches!(triage_step(&it), TriageStep::Unavailable));
+    let lite = LiteAsk { model: b"sub/gpt-6".to_vec(), has_key: true, sent: Some(LiteAnswer::Status(503)) };
+    assert!(matches!(lite_step(&lite), LiteStep::BadStatus));
+}

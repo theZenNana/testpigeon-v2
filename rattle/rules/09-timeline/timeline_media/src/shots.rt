@@ -1,0 +1,127 @@
+//! The screenshots of a run in the order they were taken.
+
+use crate::SCREENSHOTS;
+use crate::names::file_name;
+use timeline_wire::{Capture, Folder, Found, Shot};
+use tp2_model::names::same;
+use tp2_paths::text::{after, copy};
+
+/// A listed file and the moment it is sorted by.
+#[derive(Drop)]
+pub struct Timed {
+    pub shot: Shot,
+    pub at: i64,
+}
+
+/// A record names a file as `./screenshots/<file>`.
+fn names_file(capture: &Capture, file: &[u8]) -> bool
+    ensures { result ≡ specs.names_file capture.now file.now }
+{
+    match after(&SCREENSHOTS, &capture.path) {
+        Some(name) => same(name, file),
+        None => false,
+    }
+}
+
+/// The first of two moments.
+fn first(found: Option<i64>, moment: i64) -> i64
+    ensures { result ≡ specs.first found moment }
+{
+    match found {
+        Some(found) => if found <= moment { found } else { moment },
+        None => moment,
+    }
+}
+
+/// The earliest moment at which the records say that a file was captured.
+fn earliest(file: &[u8], captures: &[Capture]) -> Option<i64>
+    ensures { result ≡ specs.earliest file.now None captures.now }
+{
+    let mut found = None;
+    for it in captures {
+        if names_file(it, file) {
+            found = Some(first(found, it.captured));
+        }
+    }
+    found
+}
+
+/// A file that no record names stands at the moment it was written. One with neither moment cannot be placed.
+fn timed(it: &Found, captures: &[Capture]) -> Option<Timed>
+    ensures { result ≡ specs.timed captures.now it.now }
+{
+    if file_name(&it.name).is_none() {
+        return None;
+    }
+    let captured = earliest(&it.name, captures);
+    let at = match captured {
+        Some(at) => at,
+        None => it.modified?,
+    };
+    Some(Timed { shot: Shot { file: copy(&it.name), captured }, at })
+}
+
+/// The left name comes before the right one, byte by byte.
+fn is_before(left: &[u8], right: &[u8]) -> bool
+    ensures { result ≡ specs.is_before left.now right.now }
+{
+    let mut left = left;
+    let mut right = right;
+    while let [theirs, others @ ..] = right {
+        let [ours, more @ ..] = left else {
+            return true;
+        };
+        if *ours != *theirs {
+            return *ours < *theirs;
+        }
+        left = more;
+        right = others;
+    }
+    false
+}
+
+/// Files of the same moment stand in the order of their names.
+fn goes_first(it: &Timed, other: &Timed) -> bool
+    ensures { result ≡ specs.goes_first it.now other.now }
+{
+    it.at < other.at || (it.at == other.at && is_before(&it.shot.file, &other.shot.file))
+}
+
+fn place(it: &Timed, list: &[Timed]) -> usize
+    ensures value { result ≡ specs.place_file it.now list.now }
+    ensures bound { result ≤ length list.now }
+{
+    let mut at = 0;
+    for other in list {
+        if goes_first(it, other) {
+            return at;
+        }
+        at += 1;
+    }
+    at
+}
+
+/// The screenshots of the folder, sorted.
+fn sorted(files: &[Found], captures: &[Capture]) -> Vec<Timed>
+    ensures { result ≡ specs.sorted captures.now [] files.now }
+{
+    let mut list = Vec::new();
+    for it in files {
+        if let Some(it) = timed(it, captures) {
+            let place = place(&it, &list);
+            list.insert(place, it);
+        }
+    }
+    list
+}
+
+/// The files of the folder that are screenshots, each with the moment the records give it, from the first to the last.
+pub fn screenshots(folder: &Folder) -> Vec<Shot>
+    ensures { result ≡ specs.screenshots folder.now }
+{
+    let mut shots = Vec::new();
+    for it in sorted(&folder.files, &folder.captures) {
+        shots.push(it.shot);
+    }
+    shots
+}

@@ -1,0 +1,55 @@
+-- Names of fields that look like the name of a secret.
+
+from Rattle.redact_text.specs use between, is_digit, is_word, next_of
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, not, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+-- `key`, `token`, `secret` and `password`, letter by letter: a state, a letter, the state after them. The rows that start
+-- with 1 or 2 start a word, by what stands before it.
+abbrev pub NAME_WORDS : List (ℕ × ℕ × ℕ)
+NAME_WORDS = [
+    (1, 75, 10), (2, 107, 10), (10, 101, 11), (11, 121, 9), (1, 84, 20), (2, 116, 20), (20, 111, 21), (21, 107, 22),
+    (22, 101, 23), (23, 110, 9), (1, 83, 30), (2, 115, 30), (30, 101, 31), (31, 99, 32), (32, 114, 33), (33, 101, 34),
+    (34, 116, 9), (1, 80, 40), (2, 112, 40), (40, 97, 41), (41, 115, 42), (42, 115, 43), (43, 119, 44), (44, 111, 45),
+    (45, 114, 46), (46, 100, 9)
+  ]
+
+-- 45 is `-`, 92 the backslash and 95 `_`.
+abbrev pub side_of : (side unit : ℕ) → ℕ
+side_of side unit =
+    cond (between 97 122 unit) (cond (eqb side 3) 0 1)
+      (cond (is_digit unit) 1 (cond (eqb unit 45 || eqb unit 95) 2 (cond (eqb unit 92) 3 0)))
+
+abbrev pub or_nothing : Option ℕ → ℕ
+or_nothing None = 0
+or_nothing (Some next) = next
+
+abbrev pub word_of : (at side unit : ℕ) → ℕ
+word_of at side unit =
+    elim (next_of NAME_WORDS at unit) [ None ↦ or_nothing (next_of NAME_WORDS side unit) | Some next ↦ next ]
+
+abbrev pub is_word_next : List ℕ → Bool
+is_word_next [] = false
+is_word_next (unit ∷ _) = is_word unit
+
+-- State 9 stands after a whole word.
+abbrev pub hide_names : (at side : ℕ) → List ℕ → List ℕ
+hide_names _ _ [] = []
+hide_names at side (unit ∷ rest) =
+    cond (eqb (word_of at side unit) 9 && not (is_word_next rest))
+      (unit ∷ 95 ∷ hide_names (word_of at side unit) (side_of side unit) rest)
+      (unit ∷ hide_names (word_of at side unit) (side_of side unit) rest)
+
+-- The unit is the `_` at the end of a name.
+abbrev pub is_mark : (at unit : ℕ) (rest : List ℕ) → Bool
+is_mark at unit rest = eqb at 9 && eqb unit 95 && not (is_word_next rest)
+
+abbrev pub show_names : (at side : ℕ) → List ℕ → List ℕ
+show_names _ _ [] = []
+show_names at side (unit ∷ rest) =
+    cond (is_mark at unit rest) (show_names at side rest)
+      (unit ∷ show_names (word_of at side unit) (side_of side unit) rest)
+
+-- The text has a name with a `_` at its end before anybody put one there.
+abbrev pub has_mark : (at side : ℕ) → List ℕ → Bool
+has_mark _ _ [] = false
+has_mark at side (unit ∷ rest) = is_mark at unit rest || has_mark (word_of at side unit) (side_of side unit) rest

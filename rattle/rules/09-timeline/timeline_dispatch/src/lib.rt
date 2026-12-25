@@ -1,0 +1,81 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The way into domain 09-timeline: reads the payload, asks the rule and writes the answer. No rule lives here.
+
+use timeline_media::{frames::frames, names::file_names, pick::pick_images, reads::{budget, record_path}, shots::screenshots};
+use timeline_model::{execution::execution_record, flow::flow_input, steps::{outcomes, seats}, tasks::place_tasks};
+use timeline_wire::{
+    file_names_reply_bytes, file_names_request, record_path_reply_bytes, record_path_request, budget_reply_bytes,
+    budget_request, screenshots_reply_bytes, screenshots_request, frames_reply_bytes, frames_request,
+    pick_images_reply_bytes, pick_images_request, outcomes_reply_bytes, outcomes_request, seats_reply_bytes,
+    seats_request, place_tasks_reply_bytes, place_tasks_request, flow_input_reply_bytes, flow_input_request,
+    execution_record_reply_bytes, execution_record_request,
+};
+
+/// Applies to every request that the core routes to this domain. The answer is the bytes of the reply. An unknown
+/// operation, or a payload with a wrong, missing or additional byte, gets none.
+pub fn dispatch(op: u8, payload: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.dispatch op payload.now }
+{
+    match op {
+        1 => {
+            let asked = file_names_request(payload)?;
+            file_names_reply_bytes(&file_names(&asked))
+        }
+        2 => {
+            let asked = record_path_request(payload)?;
+            record_path_reply_bytes(&record_path(&asked))
+        }
+        3 => {
+            let asked = budget_request(payload)?;
+            budget_reply_bytes(&budget(asked))
+        }
+        4 => {
+            let asked = screenshots_request(payload)?;
+            screenshots_reply_bytes(&screenshots(&asked))
+        }
+        5 => {
+            let asked = frames_request(payload)?;
+            frames_reply_bytes(&frames(&asked))
+        }
+        6 => {
+            let asked = pick_images_request(payload)?;
+            pick_images_reply_bytes(&pick_images(&asked))
+        }
+        7 => {
+            let asked = outcomes_request(payload)?;
+            outcomes_reply_bytes(&outcomes(&asked))
+        }
+        8 => {
+            let asked = seats_request(payload)?;
+            seats_reply_bytes(&seats(&asked))
+        }
+        9 => {
+            let asked = place_tasks_request(payload)?;
+            place_tasks_reply_bytes(&place_tasks(&asked))
+        }
+        10 => {
+            let asked = flow_input_request(payload)?;
+            flow_input_reply_bytes(&flow_input(&asked))
+        }
+        11 => {
+            let asked = execution_record_request(payload)?;
+            execution_record_reply_bytes(&execution_record(&asked))
+        }
+        _ => None,
+    }
+}
+
+#[test]
+#[partial]
+fn answers_on_machine_code() {
+    let nothing = [0, 0, 0, 0];
+    assert!(dispatch(1, &nothing).unwrap().as_slice() == &[0, 0, 0, 0]);
+    // A path of one letter is no record.
+    assert!(dispatch(2, &[1, 0, 0, 0, 97]).unwrap().as_slice() == &[0]);
+    // One more byte than 32 MiB is refused.
+    assert!(dispatch(3, &[0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]).unwrap().as_slice() == &[0]);
+    assert!(dispatch(7, &nothing).unwrap().as_slice() == &[0, 0, 0, 0]);
+    assert!(dispatch(0, &nothing).is_none() && dispatch(12, &nothing).is_none() && dispatch(1, &[0, 0, 0]).is_none());
+}

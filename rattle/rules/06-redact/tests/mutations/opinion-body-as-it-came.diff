@@ -1,0 +1,13 @@
+# expect: `opinion-read_opinion` has goals
+# The body of an opinion is cleaned. The mutation keeps it as the model wrote it.
+--- a/rules/06-redact/redact_evidence/src/opinion.rt
++++ b/rules/06-redact/redact_evidence/src/opinion.rt
+@@ -117,7 +117,7 @@
+     if said.len() == 0 {
+         return Reading::BadBody;
+     }
+-    let mut body = clean_evidence(said);
++    let mut body = said.to_vec();
+     body.truncate(1100);
+     Reading::Accepted(Opinion { status, body })
+ }

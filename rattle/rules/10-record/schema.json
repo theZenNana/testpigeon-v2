@@ -1,0 +1,501 @@
+{
+  "crate": "record_wire",
+  "wire": "//rules/00-wire:tp2_wire",
+  "types": [
+    { "name": "StartFacts", "struct": [
+      { "name": "id", "type": "Option<bytes>", "max_bytes": 4096 },
+      { "name": "is_env_off", "type": "bool" },
+      { "name": "verify_db", "type": "Option<bool>" }
+    ] },
+    { "name": "StartFlaw", "enum": [
+      { "name": "BadId", "tag": 0 },
+      { "name": "NoDatabase", "tag": 1 }
+    ] },
+    { "name": "Entry", "struct": [
+      { "name": "count", "type": "u32" },
+      { "name": "node", "type": "bytes", "max_bytes": 256 },
+      { "name": "is_object", "type": "bool" }
+    ] },
+    { "name": "Line", "struct": [
+      { "name": "text", "type": "bytes", "max_bytes": 1048576 },
+      { "name": "entry", "type": "Option<Entry>" }
+    ] },
+    { "name": "LineKind", "enum": [
+      { "name": "Skip", "tag": 0 },
+      { "name": "Finish", "tag": 1 },
+      { "name": "Look", "tag": 2 },
+      { "name": "Step", "tag": 3 },
+      { "name": "Refused", "tag": 4 }
+    ] },
+    { "name": "Action", "enum": [
+      { "name": "Open", "tag": 0 },
+      { "name": "Click", "tag": 1 },
+      { "name": "Fill", "tag": 2 },
+      { "name": "Press", "tag": 3 },
+      { "name": "Route", "tag": 4 },
+      { "name": "OpenRow", "tag": 5 },
+      { "name": "Upload", "tag": 6 },
+      { "name": "Switch", "tag": 7 },
+      { "name": "Pair", "tag": 8 },
+      { "name": "Reuse", "tag": 9 },
+      { "name": "Visible", "tag": 10 },
+      { "name": "Text", "tag": 11 },
+      { "name": "Value", "tag": 12 },
+      { "name": "Once", "tag": 13 },
+      { "name": "Download", "tag": 14 },
+      { "name": "Assert", "tag": 15 },
+      { "name": "Other", "tag": 16 }
+    ] },
+    { "name": "Attempt", "enum": [
+      { "name": "Wrong", "tag": 0 },
+      { "name": "Other", "tag": 1 }
+    ] },
+    { "name": "DbRow", "struct": [
+      { "name": "cube", "type": "bytes", "max_bytes": 256 },
+      { "name": "key", "type": "bytes", "max_bytes": 65536 }
+    ] },
+    { "name": "Step", "enum": [
+      { "name": "Browser", "tag": 0, "type": "Action" },
+      { "name": "Session", "tag": 1, "type": "Action" },
+      { "name": "Reload", "tag": 2 },
+      { "name": "SignIn", "tag": 3, "type": "Attempt" },
+      { "name": "RowExists", "tag": 4, "type": "DbRow" },
+      { "name": "RowAbsent", "tag": 5, "type": "DbRow" },
+      { "name": "FieldEmpty", "tag": 6, "type": "DbRow" },
+      { "name": "PairLogin", "tag": 7 }
+    ] },
+    { "name": "WrongText", "struct": [
+      { "name": "step", "type": "Step" },
+      { "name": "shown", "type": "bytes", "max_bytes": 1048576 },
+      { "name": "done", "type": "Vec<Step>", "max_items": 10000 }
+    ] },
+    { "name": "Attempted", "struct": [
+      { "name": "step", "type": "Step" },
+      { "name": "has_error", "type": "bool" },
+      { "name": "is_skipped", "type": "bool" },
+      { "name": "was_on_pair", "type": "bool" }
+    ] },
+    { "name": "StepFlaw", "enum": [
+      { "name": "Failed", "tag": 0 },
+      { "name": "SkippedDatabase", "tag": 1 }
+    ] },
+    { "name": "Evidence", "struct": [
+      { "name": "flaw", "type": "Option<StepFlaw>" },
+      { "name": "may_stay", "type": "bool" }
+    ] },
+    { "name": "Taken", "struct": [
+      { "name": "has_flaw", "type": "bool" },
+      { "name": "has_shot", "type": "bool" },
+      { "name": "may_stay", "type": "bool" },
+      { "name": "is_clean_pair", "type": "bool" }
+    ] },
+    { "name": "Outcome", "enum": [
+      { "name": "Passed", "tag": 0 },
+      { "name": "Failed", "tag": 1 },
+      { "name": "NoEvidence", "tag": 2 }
+    ] },
+    { "name": "StepEnd", "struct": [
+      { "name": "outcome", "type": "Outcome" },
+      { "name": "is_on_pair", "type": "bool" }
+    ] },
+    { "name": "Recording", "struct": [
+      { "name": "is_finished", "type": "bool" },
+      { "name": "zone", "type": "Option<bytes>", "max_bytes": 256 },
+      { "name": "steps", "type": "Vec<Step>", "max_items": 10000 }
+    ] },
+    { "name": "Finish", "enum": [
+      { "name": "Publish", "tag": 0, "type": "bool" },
+      { "name": "NoFinishLine", "tag": 1 },
+      { "name": "NoCube", "tag": 2 },
+      { "name": "NoNavigation", "tag": 3, "type": "bool" },
+      { "name": "NoCheck", "tag": 4 },
+      { "name": "NoDatabase", "tag": 5, "type": "bool" },
+      { "name": "UnseenRow", "tag": 6, "type": "u64" }
+    ] },
+    { "name": "Arg", "struct": [
+      { "name": "text", "type": "bytes", "max_bytes": 4096 },
+      { "name": "is_email", "type": "bool" }
+    ] },
+    { "name": "ZoneGroups", "struct": [
+      { "name": "zone", "type": "bytes", "max_bytes": 256 },
+      { "name": "groups", "type": "Vec<bytes>", "max_items": 1000, "max_bytes": 256 }
+    ] },
+    { "name": "CliArgs", "struct": [
+      { "name": "args", "type": "Vec<Arg>", "max_items": 1000 },
+      { "name": "zones", "type": "Vec<ZoneGroups>", "max_items": 1000 }
+    ] },
+    { "name": "PlacementAt", "struct": [
+      { "name": "zone", "type": "u64" },
+      { "name": "group", "type": "u64" }
+    ] },
+    { "name": "Login", "enum": [
+      { "name": "Reader", "tag": 0 },
+      { "name": "Admin", "tag": 1 },
+      { "name": "Account", "tag": 2, "type": "u64" },
+      { "name": "Unpaired", "tag": 3 }
+    ] },
+    { "name": "Options", "struct": [
+      { "name": "placement", "type": "Option<PlacementAt>" },
+      { "name": "login", "type": "Option<Login>" }
+    ] },
+    { "name": "CliAnswer", "enum": [
+      { "name": "Accepted", "tag": 0, "type": "Options" },
+      { "name": "BadOptions", "tag": 1 },
+      { "name": "BadPlacement", "tag": 2 }
+    ] },
+    { "name": "Batch", "struct": [
+      { "name": "passed", "type": "u32" },
+      { "name": "failed", "type": "u32" },
+      { "name": "errors", "type": "u32" },
+      { "name": "interrupted", "type": "u32" },
+      { "name": "runs", "type": "u32" },
+      { "name": "models", "type": "u32" },
+      { "name": "is_done", "type": "bool" },
+      { "name": "is_blocked", "type": "bool" },
+      { "name": "is_unverified", "type": "bool" }
+    ] },
+    { "name": "Validation", "struct": [
+      { "name": "waited", "type": "u32" },
+      { "name": "poll", "type": "Option<u32>" },
+      { "name": "batch", "type": "Option<Batch>" }
+    ] },
+    { "name": "Pause", "struct": [
+      { "name": "seconds", "type": "u32" },
+      { "name": "waited", "type": "u32" }
+    ] },
+    { "name": "NextValidation", "enum": [
+      { "name": "Wait", "tag": 0, "type": "Pause" },
+      { "name": "TimedOut", "tag": 1 },
+      { "name": "Failed", "tag": 2 },
+      { "name": "Stopped", "tag": 3 },
+      { "name": "Passed", "tag": 4 }
+    ] },
+    { "name": "Launch", "struct": [
+      { "name": "has_slug", "type": "bool" },
+      { "name": "has_title", "type": "bool" },
+      { "name": "has_options", "type": "bool" },
+      { "name": "is_offline", "type": "bool" },
+      { "name": "is_test", "type": "bool" },
+      { "name": "has_env_file", "type": "bool" },
+      { "name": "verify_db", "type": "Option<bytes>", "max_bytes": 4096 },
+      { "name": "has_history", "type": "bool" }
+    ] },
+    { "name": "LaunchFlaw", "enum": [
+      { "name": "Usage", "tag": 0 },
+      { "name": "Options", "tag": 1 },
+      { "name": "Offline", "tag": 2 },
+      { "name": "EnvFile", "tag": 3 },
+      { "name": "DatabaseOff", "tag": 4 },
+      { "name": "NoHistory", "tag": 5 }
+    ] },
+    { "name": "Screen", "struct": [
+      { "name": "has_wayland", "type": "bool" },
+      { "name": "has_x11", "type": "bool" },
+      { "name": "has_runtime", "type": "bool" },
+      { "name": "sockets", "type": "Vec<bytes>", "max_items": 10000, "max_bytes": 256 }
+    ] },
+    { "name": "Display", "enum": [
+      { "name": "Wayland", "tag": 0 },
+      { "name": "Other", "tag": 1 },
+      { "name": "Socket", "tag": 2, "type": "u64" },
+      { "name": "NoRuntime", "tag": 3 },
+      { "name": "NotOne", "tag": 4, "type": "u64" }
+    ] },
+    { "name": "Film", "struct": [
+      { "name": "login", "type": "Option<bool>" },
+      { "name": "steps", "type": "u32" },
+      { "name": "shots", "type": "u32" },
+      { "name": "is_look_pending", "type": "bool" }
+    ] },
+    { "name": "Load", "struct": [
+      { "name": "key", "type": "bytes", "max_bytes": 128 },
+      { "name": "started_at", "type": "i64" },
+      { "name": "is_reported", "type": "bool" }
+    ] },
+    { "name": "Seen", "struct": [
+      { "name": "key", "type": "bytes", "max_bytes": 128 },
+      { "name": "is_shown", "type": "bool" },
+      { "name": "is_watched", "type": "bool" }
+    ] },
+    { "name": "Tick", "struct": [
+      { "name": "load", "type": "Option<Load>" },
+      { "name": "seen", "type": "Option<Seen>" },
+      { "name": "now", "type": "i64" },
+      { "name": "limit_ms", "type": "Option<u64>" }
+    ] },
+    { "name": "Watch", "struct": [
+      { "name": "load", "type": "Option<Load>" },
+      { "name": "slow", "type": "Option<i64>" }
+    ] },
+    { "name": "Moment", "enum": [
+      { "name": "Before", "tag": 0 },
+      { "name": "Passed", "tag": 1 },
+      { "name": "Failed", "tag": 2, "type": "bool" }
+    ] },
+    { "name": "Guarded", "struct": [
+      { "name": "node", "type": "bytes", "max_bytes": 256 },
+      { "name": "is_exceeded", "type": "bool" },
+      { "name": "moment", "type": "Moment" }
+    ] },
+    { "name": "Guard", "enum": [
+      { "name": "Go", "tag": 0 },
+      { "name": "Refuse", "tag": 1 },
+      { "name": "Rethrow", "tag": 2 },
+      { "name": "Explain", "tag": 3 }
+    ] },
+    { "name": "Sent", "struct": [
+      { "name": "kind", "type": "bytes", "max_bytes": 256 },
+      { "name": "method", "type": "bytes", "max_bytes": 256 },
+      { "name": "cube", "type": "Option<bytes>", "max_bytes": 4096 }
+    ] },
+    { "name": "Received", "struct": [
+      { "name": "has_exit", "type": "bool" },
+      { "name": "is_pending", "type": "bool" },
+      { "name": "exit", "type": "bytes", "max_bytes": 256 }
+    ] },
+    { "name": "Message", "enum": [
+      { "name": "Sent", "tag": 0, "type": "Sent" },
+      { "name": "Received", "tag": 1, "type": "Received" }
+    ] },
+    { "name": "ListCall", "enum": [
+      { "name": "Ignore", "tag": 0 },
+      { "name": "Start", "tag": 1 },
+      { "name": "Done", "tag": 2, "type": "bool" }
+    ] },
+    { "name": "SlowStart", "struct": [
+      { "name": "started_at", "type": "i64" },
+      { "name": "run_started_at", "type": "i64" }
+    ] },
+    { "name": "PendingLists", "struct": [
+      { "name": "path", "type": "bytes", "max_bytes": 4096 },
+      { "name": "cubes", "type": "Vec<bytes>", "max_items": 10000, "max_bytes": 4096 }
+    ] },
+    { "name": "ListedCase", "struct": [
+      { "name": "path", "type": "bytes", "max_bytes": 1024 },
+      { "name": "has_error", "type": "bool" },
+      { "name": "is_hidden", "type": "bool" },
+      { "name": "is_archived", "type": "bool" },
+      { "name": "plan", "type": "Option<bool>" },
+      { "name": "has_reviews", "type": "bool" }
+    ] },
+    { "name": "Catalog", "struct": [
+      { "name": "with_archive", "type": "bool" },
+      { "name": "cases", "type": "Vec<ListedCase>", "max_items": 100000 }
+    ] },
+    { "name": "RowKind", "enum": [
+      { "name": "Out", "tag": 0 },
+      { "name": "Local", "tag": 1 },
+      { "name": "Single", "tag": 2 },
+      { "name": "Staged", "tag": 3 }
+    ] },
+    { "name": "Reviewers", "enum": [
+      { "name": "Nobody", "tag": 0 },
+      { "name": "Own", "tag": 1 },
+      { "name": "Global", "tag": 2 }
+    ] },
+    { "name": "CatalogRow", "struct": [
+      { "name": "kind", "type": "RowKind" },
+      { "name": "reviewers", "type": "Reviewers" }
+    ] },
+    { "name": "SavedRun", "struct": [
+      { "name": "model", "type": "Option<bytes>", "max_bytes": 256 },
+      { "name": "reviewers", "type": "Option<Vec<bytes>>", "max_items": 100, "max_bytes": 256 },
+      { "name": "verify_db", "type": "Option<bool>" }
+    ] },
+    { "name": "SavedBatch", "struct": [
+      { "name": "models", "type": "Vec<bytes>", "max_items": 100000, "max_bytes": 256 },
+      { "name": "reviewed", "type": "u64" },
+      { "name": "is_shared", "type": "bool" },
+      { "name": "verify_db", "type": "bool" }
+    ] },
+    { "name": "StageRun", "struct": [
+      { "name": "path", "type": "bytes", "max_bytes": 1024 },
+      { "name": "is_playwright", "type": "bool" }
+    ] },
+    { "name": "StageCase", "struct": [
+      { "name": "path", "type": "bytes", "max_bytes": 1024 },
+      { "name": "has_error", "type": "bool" },
+      { "name": "completion", "type": "Option<bool>" }
+    ] },
+    { "name": "StageBatch", "struct": [
+      { "name": "runs", "type": "Vec<StageRun>", "max_items": 100000 },
+      { "name": "cases", "type": "Vec<StageCase>", "max_items": 100000 }
+    ] },
+    { "name": "StageReport", "struct": [
+      { "name": "is_engine", "type": "bool" },
+      { "name": "complete", "type": "Option<u64>" }
+    ] },
+    { "name": "Key", "struct": [
+      { "name": "name", "type": "bytes", "max_bytes": 1024 },
+      { "name": "has_words", "type": "bool" },
+      { "name": "is_text", "type": "bool" }
+    ] },
+    { "name": "Keys", "struct": [
+      { "name": "raw", "type": "Option<Vec<Key>>", "max_items": 10000 },
+      { "name": "own", "type": "Vec<Key>", "max_items": 10000 },
+      { "name": "action", "type": "Option<bytes>", "max_bytes": 1024 }
+    ] },
+    { "name": "Input", "enum": [
+      { "name": "Nothing", "tag": 0 },
+      { "name": "Words", "tag": 1 },
+      { "name": "Record", "tag": 2, "type": "Keys" }
+    ] },
+    { "name": "ShownStep", "struct": [
+      { "name": "node", "type": "bytes", "max_bytes": 4096 },
+      { "name": "name", "type": "bytes", "max_bytes": 16384 },
+      { "name": "input", "type": "Input" }
+    ] },
+    { "name": "DbNode", "enum": [
+      { "name": "Exists", "tag": 0 },
+      { "name": "Absent", "tag": 1 },
+      { "name": "Empty", "tag": 2 }
+    ] },
+    { "name": "Verb", "enum": [
+      { "name": "Open", "tag": 0 },
+      { "name": "Goto", "tag": 1 },
+      { "name": "Search", "tag": 2 },
+      { "name": "SeeChat", "tag": 3 },
+      { "name": "See", "tag": 4 },
+      { "name": "Say", "tag": 5 },
+      { "name": "Thread", "tag": 6 },
+      { "name": "Click", "tag": 7 },
+      { "name": "Tap", "tag": 8 },
+      { "name": "Type", "tag": 9 },
+      { "name": "Fill", "tag": 10 },
+      { "name": "Assert", "tag": 11 }
+    ] },
+    { "name": "BrowserVerb", "enum": [
+      { "name": "Open", "tag": 0 },
+      { "name": "Text", "tag": 1 },
+      { "name": "Click", "tag": 2 },
+      { "name": "Fill", "tag": 3 },
+      { "name": "Press", "tag": 4 },
+      { "name": "Value", "tag": 5 },
+      { "name": "Visible", "tag": 6 },
+      { "name": "Hidden", "tag": 7 },
+      { "name": "NoText", "tag": 8 },
+      { "name": "OpenRow", "tag": 9 },
+      { "name": "Scroll", "tag": 10 }
+    ] },
+    { "name": "VerbAt", "struct": [
+      { "name": "verb", "type": "Verb" },
+      { "name": "in_raw", "type": "bool" }
+    ] },
+    { "name": "TextAt", "struct": [
+      { "name": "at", "type": "u64" },
+      { "name": "in_raw", "type": "bool" }
+    ] },
+    { "name": "Title", "enum": [
+      { "name": "Name", "tag": 0 },
+      { "name": "Node", "tag": 1, "type": "DbNode" },
+      { "name": "Row", "tag": 2, "type": "DbNode" },
+      { "name": "Check", "tag": 3 },
+      { "name": "Browser", "tag": 4, "type": "BrowserVerb" },
+      { "name": "Act", "tag": 5, "type": "VerbAt" },
+      { "name": "Words", "tag": 6, "type": "Verb" },
+      { "name": "Text", "tag": 7, "type": "TextAt" }
+    ] },
+    { "name": "Described", "struct": [
+      { "name": "title", "type": "Title" },
+      { "name": "is_db", "type": "bool" }
+    ] },
+    { "name": "ModelCase", "struct": [
+      { "name": "path", "type": "bytes", "max_bytes": 1024 },
+      { "name": "plan", "type": "Option<bool>" }
+    ] },
+    { "name": "ModelSource", "enum": [
+      { "name": "Auto", "tag": 0 },
+      { "name": "Saved", "tag": 1 },
+      { "name": "Stage", "tag": 2 }
+    ] },
+    { "name": "AutoLaunch", "struct": [
+      { "name": "plan", "type": "Option<bool>" },
+      { "name": "is_busy", "type": "bool" },
+      { "name": "is_e2e_ready", "type": "bool" }
+    ] },
+    { "name": "AutoOff", "enum": [
+      { "name": "Busy", "tag": 0 },
+      { "name": "Passed", "tag": 1 }
+    ] },
+    { "name": "RunStatus", "enum": [
+      { "name": "Queued", "tag": 0 },
+      { "name": "Running", "tag": 1 },
+      { "name": "Passed", "tag": 2 },
+      { "name": "Failed", "tag": 3 },
+      { "name": "Error", "tag": 4 },
+      { "name": "Interrupted", "tag": 5 }
+    ] },
+    { "name": "RerunFacts", "struct": [
+      { "name": "status", "type": "RunStatus" },
+      { "name": "is_playwright", "type": "bool" },
+      { "name": "model", "type": "bytes", "max_bytes": 256 },
+      { "name": "models", "type": "Vec<bytes>", "max_items": 1000, "max_bytes": 256 },
+      { "name": "has_valid_case", "type": "bool" },
+      { "name": "target", "type": "Option<bytes>", "max_bytes": 4096 },
+      { "name": "targets", "type": "Vec<bytes>", "max_items": 1000, "max_bytes": 4096 },
+      { "name": "test_target", "type": "bytes", "max_bytes": 4096 }
+    ] },
+    { "name": "RerunTarget", "enum": [
+      { "name": "Test", "tag": 0 },
+      { "name": "Same", "tag": 1 },
+      { "name": "Auto", "tag": 2 }
+    ] },
+    { "name": "RerunOffer", "enum": [
+      { "name": "Nothing", "tag": 0 },
+      { "name": "Dialog", "tag": 1 },
+      { "name": "Direct", "tag": 2, "type": "RerunTarget" }
+    ] },
+    { "name": "ReviewCase", "struct": [
+      { "name": "path", "type": "bytes", "max_bytes": 1024 },
+      { "name": "status", "type": "RunStatus" }
+    ] },
+    { "name": "ReviewRow", "struct": [
+      { "name": "answered", "type": "Vec<bytes>", "max_items": 1000, "max_bytes": 256 },
+      { "name": "required", "type": "Vec<bytes>", "max_items": 1000, "max_bytes": 256 }
+    ] },
+    { "name": "ReviewList", "struct": [
+      { "name": "missing", "type": "Vec<bytes>", "max_items": 1000, "max_bytes": 256 },
+      { "name": "is_shown", "type": "bool" }
+    ] },
+    { "name": "StepStatus", "enum": [
+      { "name": "Passed", "tag": 0 },
+      { "name": "Failed", "tag": 1 },
+      { "name": "Error", "tag": 2 },
+      { "name": "Other", "tag": 3 }
+    ] },
+    { "name": "SetupStep", "struct": [
+      { "name": "name", "type": "bytes", "max_bytes": 16384 },
+      { "name": "status", "type": "StepStatus" }
+    ] }
+  ],
+  "operations": [
+    { "name": "check_start", "domain": 10, "op": 1, "kind": "n1", "request": { "type": "StartFacts" }, "reply": { "type": "Option<StartFlaw>" } },
+    { "name": "read_line", "domain": 10, "op": 2, "kind": "n1", "request": { "type": "Line" }, "reply": { "type": "LineKind" } },
+    { "name": "takes_wrong_text", "domain": 10, "op": 3, "kind": "n1", "request": { "type": "WrongText" }, "reply": { "type": "bool" } },
+    { "name": "before_evidence", "domain": 10, "op": 4, "kind": "n1", "request": { "type": "Attempted" }, "reply": { "type": "Evidence" } },
+    { "name": "after_evidence", "domain": 10, "op": 5, "kind": "n1", "request": { "type": "Taken" }, "reply": { "type": "StepEnd" } },
+    { "name": "may_finish", "domain": 10, "op": 6, "kind": "n1", "request": { "type": "Recording" }, "reply": { "type": "Finish" } },
+    { "name": "read_options", "domain": 10, "op": 7, "kind": "n1", "request": { "type": "CliArgs" }, "reply": { "type": "CliAnswer" } },
+    { "name": "validate_step", "domain": 10, "op": 8, "kind": "n1", "request": { "type": "Validation" }, "reply": { "type": "NextValidation" } },
+    { "name": "check_launch", "domain": 10, "op": 9, "kind": "n1", "request": { "type": "Launch" }, "reply": { "type": "Option<LaunchFlaw>" } },
+    { "name": "pick_display", "domain": 10, "op": 10, "kind": "n1", "request": { "type": "Screen" }, "reply": { "type": "Display" } },
+    { "name": "is_film_complete", "domain": 10, "op": 11, "kind": "n1", "request": { "type": "Film" }, "reply": { "type": "bool" } },
+    { "name": "slow_event", "domain": 10, "op": 12, "kind": "n1", "request": { "type": "Tick" }, "reply": { "type": "Watch" } },
+    { "name": "route_parts", "domain": 10, "op": 13, "kind": "n1", "request": { "type": "Vec<bytes>", "max_items": 4096, "max_bytes": 8192 }, "reply": { "type": "Option<u32>" } },
+    { "name": "guard_node", "domain": 10, "op": 14, "kind": "n1", "request": { "type": "Guarded" }, "reply": { "type": "Guard" } },
+    { "name": "list_call", "domain": 10, "op": 15, "kind": "n1", "request": { "type": "Message" }, "reply": { "type": "ListCall" } },
+    { "name": "start_second", "domain": 10, "op": 16, "kind": "n1", "request": { "type": "SlowStart" }, "reply": { "type": "u64" } },
+    { "name": "pending_lists", "domain": 10, "op": 17, "kind": "n1", "request": { "type": "PendingLists" }, "reply": { "type": "Vec<u64>", "max_items": 10000 } },
+    { "name": "catalog_rows", "domain": 10, "op": 18, "kind": "n1", "request": { "type": "Catalog" }, "reply": { "type": "Vec<CatalogRow>", "max_items": 100000 } },
+    { "name": "saved_batch", "domain": 10, "op": 19, "kind": "n1", "request": { "type": "Vec<SavedRun>", "max_items": 100000 }, "reply": { "type": "SavedBatch" } },
+    { "name": "stage_report", "domain": 10, "op": 20, "kind": "n1", "request": { "type": "StageBatch" }, "reply": { "type": "StageReport" } },
+    { "name": "describe_step", "domain": 10, "op": 21, "kind": "n1", "request": { "type": "ShownStep" }, "reply": { "type": "Described" } },
+    { "name": "title_cut", "domain": 10, "op": 22, "kind": "n1", "request": { "type": "u32" }, "reply": { "type": "Option<u32>" } },
+    { "name": "case_model", "domain": 10, "op": 23, "kind": "n1", "request": { "type": "ModelCase" }, "reply": { "type": "ModelSource" } },
+    { "name": "auto_off", "domain": 10, "op": 24, "kind": "n1", "request": { "type": "AutoLaunch" }, "reply": { "type": "Option<AutoOff>" } },
+    { "name": "rerun_actions", "domain": 10, "op": 25, "kind": "n1", "request": { "type": "RerunFacts" }, "reply": { "type": "RerunOffer" } },
+    { "name": "is_reviewable", "domain": 10, "op": 26, "kind": "n1", "request": { "type": "ReviewCase" }, "reply": { "type": "bool" } },
+    { "name": "review_models", "domain": 10, "op": 27, "kind": "n1", "request": { "type": "ReviewRow" }, "reply": { "type": "ReviewList" } },
+    { "name": "setup_failed", "domain": 10, "op": 28, "kind": "n1", "request": { "type": "Option<SetupStep>" }, "reply": { "type": "bool" } }
+  ]
+}

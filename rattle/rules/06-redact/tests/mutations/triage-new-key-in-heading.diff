@@ -1,0 +1,11 @@
+# expect: `triage-is_safe` has goals
+# A screen that shows a new key is never saved. The mutation does not look at its headings.
+--- a/rules/06-redact/redact_screen/src/triage.rt
++++ b/rules/06-redact/redact_screen/src/triage.rt
+@@ -90,6 +90,5 @@
+         && !is_sign_in(&page.path)
+         && !is_sensitive(&page.href)
+         && page.secret_inputs == 0
+-        && page.key_headings == 0
+         && !shows_secret(&page.labels)
+ }

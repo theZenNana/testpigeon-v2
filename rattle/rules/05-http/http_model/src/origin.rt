@@ -1,0 +1,74 @@
+//! Who sends a request, as its Host and Origin say, and the HTTP status of each refusal.
+
+use crate::HTTP;
+use crate::text::is_post;
+use http_wire::{Flaw, GuardRequest, OriginCheck};
+use tp2_model::names::same;
+use tp2_paths::text::after;
+
+/// Applies to every refusal of the boundary. The words for it stay in TypeScript.
+pub fn refusal_status(flaw: &Flaw) -> u32
+    ensures { result ≡ specs.refusal_status flaw.now }
+{
+    match flaw {
+        Flaw::BadPath | Flaw::Unreadable => 400,
+        Flaw::NoSession => 401,
+        Flaw::Foreign | Flaw::ForeignHost | Flaw::ForeignOrigin | Flaw::SpentCode => 403,
+        Flaw::NoAnswer | Flaw::ExpiredForm | Flaw::ExpiredLink => 403,
+        Flaw::UnknownPath | Flaw::NoReport | Flaw::UnknownCase | Flaw::NoRun => 404,
+        Flaw::BadMethod => 405,
+        Flaw::TooLarge => 413,
+        Flaw::NotForm => 415,
+        Flaw::BadRange => 416,
+        Flaw::NoRoom => 429,
+        Flaw::NoAccess => 500,
+        Flaw::ForeignRedirect | Flaw::NoConsole => 502,
+        Flaw::NotSaved => 503,
+    }
+}
+
+/// A header that was sent, with exactly this text.
+pub fn is_sent(header: &Option<Vec<u8>>, expected: &[u8]) -> bool
+    ensures { result ≡ specs.is_sent header.now expected.now }
+{
+    match header {
+        Some(value) => same(value, expected),
+        None => false,
+    }
+}
+
+/// Applies to the Origin of a request. One that is there is exactly the expected one, and a missing one passes only where none
+/// is required.
+pub fn same_origin(it: &OriginCheck) -> bool
+    ensures { result ≡ specs.same_origin it.now }
+{
+    match &it.origin {
+        Some(origin) => same(origin, &it.expected),
+        None => !it.is_required,
+    }
+}
+
+/// The same check against an Origin given as its scheme and its host.
+pub fn is_from(origin: &Option<Vec<u8>>, scheme: &[u8], host: &[u8], is_required: bool) -> bool
+    ensures { result ≡ specs.is_from origin.now scheme.now host.now is_required }
+{
+    let Some(origin) = origin else {
+        return !is_required;
+    };
+    match after(scheme, origin) {
+        Some(rest) => same(rest, host),
+        None => false,
+    }
+}
+
+/// Applies to every request of the console and of the report server, unknown paths included. The Host is the one the server
+/// listens on, so no rebound DNS name gets in, and a POST names the Origin of the server.
+pub fn guard(it: &GuardRequest) -> Option<Flaw>
+    ensures { result ≡ specs.guard it.now }
+{
+    if is_sent(&it.host, &it.expected) && is_from(&it.origin, &HTTP, &it.expected, is_post(&it.method)) {
+        None
+    } else {
+        Some(Flaw::Foreign)
+    }
+}

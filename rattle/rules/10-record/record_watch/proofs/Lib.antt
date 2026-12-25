@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.record_watch.specs.Lemmas.Laws use
+    default_limit_is_5000, early_load_is_silent, free_node_always_goes, late_load_is_reported, own_limit_of_200_counts,
+    report_marks_the_load, same_load_is_reported_once
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)

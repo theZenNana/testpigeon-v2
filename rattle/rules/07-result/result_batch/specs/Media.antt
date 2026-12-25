@@ -1,0 +1,58 @@
+-- Which screenshots and films of a local scenario are kept.
+
+from Prim.Native.Nat use suc
+from Rattle.result_batch.specs.Batch use is_passed
+from Rattle.result_batch.specs.Words use COLD_CASE, EBML, FAILED, INVITATION_CASE, PAGE, PNG, WEBM
+from Rattle.result_wire.types use codec-LocalEnd, codec-MediaFile, codec-MediaKind, codec-ShotFacts, codec-ShotName
+from Rattle.tp2_model.specs use is_some, same
+from Rattle.tp2_paths.specs use after, ends, head, word
+from Rattle.tp2_paths.types use Hex
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub is_media_id : (id : List ℕ) → Bool
+is_media_id id = eqb (length id) 32 && word Hex id
+
+abbrev pub is_film : (rest : List ℕ) → Bool
+is_film rest = eqb (length rest) 37 && ends WEBM rest && is_media_id (head 32 rest)
+
+abbrev pub is_film_after : (rest : Option (List ℕ)) → (name : List ℕ) → Bool
+is_film_after None name = is_film name
+is_film_after (Some rest) _ = is_film rest
+
+abbrev pub is_film_name : (name : List ℕ) → Bool
+is_film_name name = is_film_after (after PAGE name) name
+
+abbrev pub is_kind : codec-MediaKind → codec-MediaFile → Bool
+is_kind codec-MediaKind.Shot it = is_some (after PNG it.head)
+is_kind codec-MediaKind.Film it = it.is_clean && is_film_name it.name && is_some (after EBML it.head)
+
+-- 67108864 is 64 MiB.
+abbrev pub accepts_media : codec-MediaFile → Bool
+accepts_media it = it.is_file && ltb 0 it.size && leb it.size 67108864 && it.is_real && is_kind it.kind it
+
+abbrev pub shot_name : (status : List ℕ) → (at keys : ℕ) → codec-ShotName
+shot_name status at keys = cond (same status FAILED) codec-ShotName.Failure (cond (ltb at keys) codec-ShotName.Own codec-ShotName.Missing)
+
+abbrev pub shot_names_from : (at keys : ℕ) → List (List ℕ) → List codec-ShotName
+shot_names_from _ _ [] = []
+shot_names_from at keys (status ∷ rest) = shot_name status at keys ∷ shot_names_from (suc at) keys rest
+
+abbrev pub shot_names : codec-ShotFacts → List codec-ShotName
+shot_names it = shot_names_from 0 it.keys it.statuses
+
+abbrev pub contains : (part text : List ℕ) → Bool
+contains _ [] = false
+contains part (byte ∷ rest) = is_some (after part (byte ∷ rest)) || contains part rest
+
+abbrev pub films_of : (path : List ℕ) → ℕ
+films_of path = cond (ends COLD_CASE path) 3 (cond (contains INVITATION_CASE path) 2 1)
+
+abbrev pub are_all : List Bool → Bool
+are_all [] = true
+are_all (it ∷ rest) = it && are_all rest
+
+abbrev pub lacks_media : codec-LocalEnd → Bool
+lacks_media it =
+    is_passed it.status
+      && (ltb it.films (films_of it.path) || not (eqb (length it.have_shots) it.keys) || not (are_all it.have_shots))

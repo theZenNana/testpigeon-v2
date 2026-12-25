@@ -1,0 +1,13 @@
+# expect: db-db_step.*has goals
+# Only a run with the checks off skips one on purpose. The mutation says it of any skipped check.
+--- a/rules/07-result/result_views/src/db.rt
++++ b/rules/07-result/result_views/src/db.rt
+@@ -29,7 +29,7 @@
+ {
+     if !is_db(it) {
+         DbStep::Other
+-    } else if is_off && same(&it.status, &SKIPPED) {
++    } else if same(&it.status, &SKIPPED) {
+         DbStep::Skipped
+     } else {
+         DbStep::Check

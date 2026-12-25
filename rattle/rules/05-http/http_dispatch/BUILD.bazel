@@ -1,0 +1,21 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "http_dispatch",
+    proved = True,
+    visibility = ["//visibility:public"],
+    deps = [
+        "//rules/00-wire:tp2_wire",
+        "//rules/05-http/http_access",
+        "//rules/05-http/http_model",
+        "//rules/05-http/http_wire",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "http_dispatch_test",
+    size = "small",
+    crate = ":http_dispatch",
+    proved = True,
+)

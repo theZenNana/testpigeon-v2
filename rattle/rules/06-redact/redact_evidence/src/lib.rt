@@ -1,0 +1,15 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! What a model reads and what it answers, in domain 06-redact: evidence without links and addresses, the opinion inside an
+//! answer, and the names of fields that would look like secrets to the program that starts the model.
+
+mod evidence;
+mod names;
+mod opinion;
+#[cfg(test)]
+mod tests;
+
+pub use evidence::clean_evidence;
+pub use names::{hide_names, show_names};
+pub use opinion::{opinion_text, read_opinion};

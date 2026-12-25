@@ -1,0 +1,39 @@
+//! What a child left running after its end. Chromium starts in a process group of its own, so a process counts by its group or by
+//! the private TMPDIR it carries.
+
+use supervise_wire::{Process, Sweep, SweepStep};
+
+/// A process of the run that is still alive. A zombie, state `Z`, is not.
+fn is_left(group: Option<u32>, it: &Process) -> bool
+    ensures { result ≡ specs.is_left group it.now }
+{
+    let is_grouped = match group {
+        Some(group) => it.group == group,
+        None => false,
+    };
+    it.state != 90 && (is_grouped || it.is_marked)
+}
+
+fn leftovers(group: Option<u32>, processes: &[Process]) -> Vec<u32>
+    ensures { result ≡ specs.leftovers group processes.now }
+{
+    let mut out = Vec::new();
+    for it in processes {
+        if is_left(group, it) {
+            out.push(it.pid);
+        }
+    }
+    out
+}
+
+/// One look at the processes after the end of a child, `attempt` counted from 0. Each of the first 20 looks names what to kill,
+/// and the run is clean when there is nothing to name. After them the run counts as survived, and its target stays blocked.
+pub fn sweep(it: &Sweep) -> SweepStep
+    ensures { result ≡ specs.sweep it.now }
+{
+    if it.attempt >= 20 {
+        return SweepStep::Survived;
+    }
+    let left = leftovers(it.group, &it.processes);
+    if left.len() == 0 { SweepStep::Clean } else { SweepStep::Kill(left) }
+}

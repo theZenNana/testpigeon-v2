@@ -1,0 +1,13 @@
+# expect: files-link_expiry.*has goals
+# A report link opens for one minute. The mutation adds a millisecond.
+--- a/rules/05-http/http_model/src/files.rt
++++ b/rules/05-http/http_model/src/files.rt
+@@ -7,7 +7,7 @@
+ use tp2_paths::text::{Class, after, belongs, cut, cut_last, ends, word};
+ 
+ /// How long a report link opens, in milliseconds.
+-const LINK_TTL: i64 = 60000;
++const LINK_TTL: i64 = 60001;
+ 
+ /// The largest integer that a number of JavaScript holds exactly.
+ const MAX_SAFE: i64 = 9007199254740991;

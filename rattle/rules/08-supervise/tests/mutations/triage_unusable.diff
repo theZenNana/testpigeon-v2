@@ -1,0 +1,13 @@
+# expect: triage-triage_step.*has goals
+# Without a usable decision nobody else is asked. The mutation accepts the stage.
+--- a/rules/08-supervise/supervise_reply/src/triage.rt
++++ b/rules/08-supervise/supervise_reply/src/triage.rt
+@@ -97,7 +97,7 @@
+     }
+     match &it.gemini {
+         None => TriageStep::AskGemini,
+-        Some(GeminiAnswer::Unusable) => TriageStep::Unavailable,
++        Some(GeminiAnswer::Unusable) => TriageStep::Accepted,
+         Some(GeminiAnswer::Decision(decision)) => after_decision(decision, &it.opus),
+     }
+ }

@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.redact_dispatch.crate.given use are_units-given
+use Rattle.redact_dispatch.specs as specs
+
+-- What is left to read gives the same answer as the whole.
+abbrev pub are_units {𝓁} : are_units-given {𝓁, _}
+are_units = record {
+  loop-unit = λ now. specs.are_units now.unit-iterator ≡ specs.are_units now.args.text.now;
+}

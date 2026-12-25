@@ -1,0 +1,103 @@
+//! Which page an address opens, which runs it lists, and when it is a 404.
+
+use crate::origin::is_sent;
+use crate::{CASES_PAGE, DASHBOARD_PAGE, GUIDE_PAGE, ONE, RUNS_PAGE};
+use http_wire::{Flaw, Page, PageFacts, PagePlan, RunFact, Source};
+use tp2_paths::text::after;
+
+fn are_slashes(text: &[u8]) -> bool
+    ensures { result ≡ specs.are_slashes text.now }
+{
+    for byte in text {
+        if *byte != 47 {
+            return false;
+        }
+    }
+    true
+}
+
+/// This page, with any number of `/` after its name.
+fn is_at(name: &[u8], path: &[u8]) -> bool
+    ensures { result ≡ specs.is_at name.now path.now }
+{
+    match after(name, path) {
+        Some(rest) => are_slashes(rest),
+        None => false,
+    }
+}
+
+/// Applies to the path of every page. The home page and the dashboard are the same overview.
+pub fn page_kind(path: &[u8]) -> Page
+    ensures { result ≡ specs.page_kind path.now }
+{
+    if are_slashes(path) || is_at(&DASHBOARD_PAGE, path) {
+        Page::Overview
+    } else if is_at(&CASES_PAGE, path) {
+        Page::Cases
+    } else if is_at(&RUNS_PAGE, path) {
+        Page::Runs
+    } else if is_at(&GUIDE_PAGE, path) {
+        Page::Guide
+    } else {
+        Page::Other
+    }
+}
+
+/// `/cases?case=` asks for the whole history of one case.
+fn is_named(it: &PageFacts) -> bool
+    ensures { result ≡ specs.is_named it.now }
+{
+    matches!(it.page, Page::Cases) && it.is_case_named
+}
+
+/// A case is there while the catalog has it or a run of it is left.
+fn is_found(it: &PageFacts) -> bool
+    ensures { result ≡ specs.is_found it.now }
+{
+    is_named(it) && (it.has_runs || it.is_in_catalog)
+}
+
+/// A page about a case or a run that is gone is a 404.
+fn page_flaw(it: &PageFacts) -> Option<Flaw>
+    ensures { result ≡ specs.page_flaw it.now }
+{
+    if is_named(it) && !is_found(it) {
+        return Some(Flaw::UnknownCase);
+    }
+    if matches!(it.run, RunFact::Missing) { Some(Flaw::NoRun) } else { None }
+}
+
+/// The runs that the page lists.
+fn source_of(it: &PageFacts) -> Source
+    ensures { result ≡ specs.source_of it.now }
+{
+    if is_found(it) {
+        return Source::Scenario;
+    }
+    match it.page {
+        Page::Runs => Source::History,
+        Page::Overview | Page::Cases | Page::Guide => Source::Current,
+        Page::Other => match it.run {
+            RunFact::Current | RunFact::Archived => Source::Run,
+            RunFact::NotAsked | RunFact::Missing => Source::Nothing,
+        },
+    }
+}
+
+/// The page shows the archive for an archived run, or for the history when `archive=1` asks for it.
+fn is_archive(it: &PageFacts) -> bool
+    ensures { result ≡ specs.is_archive it.now }
+{
+    match it.run {
+        RunFact::Archived => true,
+        RunFact::Current => false,
+        RunFact::NotAsked | RunFact::Missing => matches!(it.page, Page::Runs) && is_sent(&it.archive, &ONE),
+    }
+}
+
+/// Applies to every page before it is drawn: its refusal, its runs, and whether it shows the archive.
+pub fn page_plan(it: &PageFacts) -> PagePlan
+    ensures { result ≡ specs.page_plan it.now }
+{
+    PagePlan { flaw: page_flaw(it), source: source_of(it), is_archive: is_archive(it) }
+}

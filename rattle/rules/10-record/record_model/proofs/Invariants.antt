@@ -1,0 +1,65 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use false, length, ◌+◌, ◌≡◌, ◌≤◌
+from Rattle.record_model.crate.given use
+    finish-first_unseen-given, finish-last_change-given, finish-was_seen-given, launch-pick_socket-given,
+    options-is_listed-given, options-is_pair-given, options-read_flags-given, session-ends_wrong-given, steps-any-given
+use Rattle.record_model.specs as specs
+
+-- What is left to read gives the same answer as the whole.
+abbrev pub steps-any {𝓁} : steps-any-given {𝓁, _}
+steps-any = record { loop-step = λ now. specs.any now.need now.step-iterator ≡ specs.any now.args.need now.args.steps.now; }
+
+abbrev pub session-ends_wrong {𝓁} : session-ends_wrong-given {𝓁, _}
+session-ends_wrong = record {
+  loop-step = λ now. specs.ends_wrong now.is_wrong now.step-iterator ≡ specs.ends_wrong false now.args.done.now;
+}
+
+abbrev pub finish-last_change {𝓁} : finish-last_change-given {𝓁, _}
+finish-last_change = record {
+  loop-step = λ now.
+      (specs.change_from now.at now.found now.step-iterator ≡ specs.last_change now.args.steps.now)
+      × (now.at + length now.step-iterator ≤ length now.args.steps.now)
+      × (now.found ≤ now.at);
+}
+
+abbrev pub finish-was_seen {𝓁} : finish-was_seen-given {𝓁, _}
+finish-was_seen = record {
+  loop-step = λ now. specs.was_seen now.row.now now.step-iterator ≡ specs.was_seen now.args.row.now now.args.steps.now;
+}
+
+abbrev pub finish-first_unseen {𝓁} : finish-first_unseen-given {𝓁, _}
+finish-first_unseen = record {
+  loop-step = λ now.
+      (specs.unseen_from now.at now.before.now now.step-iterator ≡ specs.first_unseen now.args.steps.now)
+      × (now.at + length now.step-iterator ≤ length now.args.steps.now);
+}
+
+abbrev pub options-read_flags {𝓁} : options-read_flags-given {𝓁, _}
+options-read_flags = record {
+  loop-rest = λ now.
+      (specs.flags_from now.at now.found now.rest.now ≡ specs.read_flags now.args.args.now)
+      × (now.at + length now.rest.now ≤ length now.args.args.now);
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub options-is_listed {𝓁} : options-is_listed-given {𝓁, _}
+options-is_listed = record {
+  loop-it = λ now. specs.is_listed now.group.now now.it-iterator ≡ specs.is_listed now.args.group.now now.args.groups.now;
+}
+
+abbrev pub options-is_pair {𝓁} : options-is_pair-given {𝓁, _}
+options-is_pair = record {
+  loop-it = λ now.
+      specs.is_pair now.zone.now now.group.now now.it-iterator
+      ≡ specs.is_pair now.args.zone.now now.args.group.now now.args.zones.now;
+}
+
+abbrev pub launch-pick_socket {𝓁} : launch-pick_socket-given {𝓁, _}
+launch-pick_socket = record {
+  loop-name = λ now.
+      (specs.socket_from now.at now.count now.found now.name-iterator ≡ specs.pick_socket now.args.names.now)
+      × (now.at + length now.name-iterator ≤ length now.args.names.now)
+      × (now.count ≤ now.at);
+}

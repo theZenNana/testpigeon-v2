@@ -1,0 +1,20 @@
+//! One run on the machine code. The rules are proved, and the old answers are in the vectors of the domain.
+
+#[cfg(test)]
+use crate::gate::is_live;
+#[cfg(test)]
+use crate::issue::issue;
+#[cfg(test)]
+use crate::token::session_token;
+#[cfg(test)]
+use http_wire::{Credential, CredentialKind, IssueRequest};
+
+#[test]
+#[partial]
+fn one_answer_of_each_kind() {
+    assert!(is_live(Some(2), 1) && !is_live(Some(1), 1) && !is_live(None, 1));
+    assert!(session_token(b"a=1; __Host-msqa=0").is_none());
+    let held = vec![Credential { kind: CredentialKind::Code, expires: 5 }, Credential { kind: CredentialKind::Session, expires: 9 }];
+    let it = issue(&IssueRequest { kind: CredentialKind::Code, now: 5, held }).unwrap();
+    assert!(it.expires == 300005 && it.kept.len() == 2 && !it.kept[0] && it.kept[1]);
+}

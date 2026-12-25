@@ -1,0 +1,13 @@
+# expect: `lines-launches` has goals
+# The arguments of a launch go. The mutation writes them after the mark.
+--- a/rules/06-redact/redact_model/src/lines.rt
++++ b/rules/06-redact/redact_model/src/lines.rt
+@@ -49,7 +49,7 @@
+         } else if is_break(*unit) {
+             out.push(*unit);
+             at = 0;
+-        } else if at != 2 {
++        } else {
+             out.push(*unit);
+             at = 1;
+         }

@@ -1,0 +1,32 @@
+-- What holds for every text that leaves the console, whatever it was.
+
+from Prim.Native.Nat use ◌≤◌
+from Rattle.redact_model.specs.Full use cap, first_passes, redact, redact_full
+from Rattle.redact_model.specs.Lemmas.Logins use no_login_left
+from Rattle.redact_model.specs.Lemmas.Pairs use every_value_is_hidden, pairs_kept
+from Rattle.redact_model.specs.Logins use holds_login
+from Rattle.redact_model.specs.Pairs use are_hidden, pairs
+from RattleGenerated.Prelude use List, [], false, leb, length, take, true, ℕ, ◌++◌, ◌∷◌, ◌≡◌
+from native.List use length-append, length-take
+
+-- No address holds a name and a password.
+pub no_credentials_left : (text : List ℕ) → holds_login 0 (redact_full text) ≡ false
+no_credentials_left text = no_login_left 0 (pairs 0 (first_passes text))
+
+-- Every value behind a secret name is the mark and nothing else. The logins that go after it leave it so.
+pub every_value_is_redacted : (text : List ℕ) → are_hidden 0 (redact_full text) ≡ true
+every_value_is_redacted text = pairs_kept 0 0 (pairs 0 (first_passes text)) (every_value_is_hidden 0 (first_passes text))
+
+cap_fits : (text : List ℕ) → length (cap text) ≤ 2001
+cap_fits text = grind (length-append (take 2000 text) (8230 ∷ []), length-take 2000 text)
+
+-- A list or a report shows at most 2000 units and the `…` after them.
+pub redacted_text_fits : (text : List ℕ) → length (redact text) ≤ 2001
+redacted_text_fits text = cap_fits (redact_full text)
+
+cap_keeps : (text : List ℕ) → leb (length text) 2000 ≡ true → cap text ≡ text
+cap_keeps text fits = grind (fits)
+
+-- A text that fits loses nothing to the limit.
+pub short_text_is_whole : (text : List ℕ) → leb (length (redact_full text)) 2000 ≡ true → redact text ≡ redact_full text
+short_text_is_whole text fits = cap_keeps (redact_full text) fits

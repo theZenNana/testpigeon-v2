@@ -1,0 +1,33 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: batch_status
+# A page lists 20 runs that need a look. The pair makes it 19, in the specification and in the code.
+--- a/rules/07-result/result_batch/specs/Batch.antt
++++ b/rules/07-result/result_batch/specs/Batch.antt
+@@ -104,7 +104,7 @@
+ is_blocked (it ∷ rest) = it.is_blocked || (is_queued it.status && it.is_target_held) || is_blocked rest
+ 
+ abbrev pub next_offset : (offset bad : ℕ) → Option ℕ
+-next_offset offset bad = cond (ltb (offset + 20) bad) (Some (offset + 20)) None
++next_offset offset bad = cond (ltb (offset + 19) bad) (Some (offset + 19)) None
+ 
+ abbrev pub is_done : List codec-BatchRun → Bool
+ is_done runs = eqb (count Queued runs) 0 && eqb (count Running runs) 0 && eqb (count Pending runs) 0
+@@ -129,6 +129,6 @@
+   is_done = is_done it.runs;
+   is_stopped_unverified = is_done it.runs && ltb 0 (count Unverified it.runs);
+   is_blocked = is_blocked it.runs;
+-  failures = failures it.offset 20 it.runs;
++  failures = failures it.offset 19 it.runs;
+   next_offset = next_offset it.offset (count Bad it.runs);
+ }
+--- a/rules/07-result/result_batch/src/batch.rt
++++ b/rules/07-result/result_batch/src/batch.rt
+@@ -3,7 +3,7 @@
+ use result_wire::{AskedRun, Batch, BatchRun, BatchStatus, ReviewCounts, ReviewState, Status, StatusCounts};
+ 
+ /// Runs that need a look, on one page.
+-const PAGE: u64 = 20;
++const PAGE: u64 = 19;
+ 
+ /// The runs that a counter counts.
+ #[derive(Clone, Copy)]

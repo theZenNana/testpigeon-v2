@@ -1,0 +1,13 @@
+# expect: playwright-step_end.*has goals
+# A check that skipped the database fails its step, so its run does not pass. The mutation lets it pass.
+--- a/rules/07-result/result_model/src/playwright.rt
++++ b/rules/07-result/result_model/src/playwright.rt
+@@ -103,7 +103,7 @@
+         return StepEnd::Threw;
+     }
+     if is_db_check(&it.node) && it.is_skipped {
+-        return StepEnd::SkippedDatabase;
++        return StepEnd::Passed;
+     }
+     match &it.commit {
+         Some(commit) => if is_commit(commit) { StepEnd::PassedOnCommit } else { StepEnd::Passed },

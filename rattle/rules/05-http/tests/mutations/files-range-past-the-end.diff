@@ -1,0 +1,13 @@
+# expect: files-span.*has goals
+# The last byte of a file is at its size minus one. The mutation takes one byte more.
+--- a/rules/05-http/http_model/src/files.rt
++++ b/rules/05-http/http_model/src/files.rt
+@@ -44,7 +44,7 @@
+     if size == 0 || (first.len() == 0 && last.len() == 0) {
+         return RangeAnswer::Unsatisfiable;
+     }
+-    let top = size - 1;
++    let top = size;
+     let start = if first.len() > 0 { number(first) } else { size.saturating_sub(number(last)) };
+     let asked = if first.len() > 0 && last.len() > 0 { number(last) } else { top };
+     let end = if asked <= top { asked } else { top };

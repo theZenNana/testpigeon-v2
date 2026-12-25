@@ -1,0 +1,147 @@
+-- The texts the rules name, written byte by byte and not read from the code: a text changed only in `src/` fails its proof.
+
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌
+
+-- `GET`
+abbrev pub GET : List ℕ
+GET = [ 71, 69, 84 ]
+
+-- `POST`
+abbrev pub POST : List ℕ
+POST = [ 80, 79, 83, 84 ]
+
+-- `http://`
+abbrev pub HTTP : List ℕ
+HTTP = [ 104, 116, 116, 112, 58, 47, 47 ]
+
+-- `https://`
+abbrev pub HTTPS : List ℕ
+HTTPS = [ 104, 116, 116, 112, 115, 58, 47, 47 ]
+
+-- `127.0.0.1:7418`
+abbrev pub LOCAL_HOST : List ℕ
+LOCAL_HOST = [ 49, 50, 55, 46, 48, 46, 48, 46, 49, 58, 55, 52, 49, 56 ]
+
+-- `https`
+abbrev pub PROTO : List ℕ
+PROTO = [ 104, 116, 116, 112, 115 ]
+
+-- `/connect`
+abbrev pub CONNECT : List ℕ
+CONNECT = [ 47, 99, 111, 110, 110, 101, 99, 116 ]
+
+-- `/report/`
+abbrev pub REPORT : List ℕ
+REPORT = [ 47, 114, 101, 112, 111, 114, 116, 47 ]
+
+-- `/runs/`
+abbrev pub RUNS : List ℕ
+RUNS = [ 47, 114, 117, 110, 115, 47 ]
+
+-- `videos/`
+abbrev pub VIDEOS : List ℕ
+VIDEOS = [ 118, 105, 100, 101, 111, 115, 47 ]
+
+-- `content-type`
+abbrev pub CONTENT_TYPE : List ℕ
+CONTENT_TYPE = [ 99, 111, 110, 116, 101, 110, 116, 45, 116, 121, 112, 101 ]
+
+-- `content-length`
+abbrev pub CONTENT_LENGTH : List ℕ
+CONTENT_LENGTH = [ 99, 111, 110, 116, 101, 110, 116, 45, 108, 101, 110, 103, 116, 104 ]
+
+-- `accept-ranges`
+abbrev pub ACCEPT_RANGES : List ℕ
+ACCEPT_RANGES = [ 97, 99, 99, 101, 112, 116, 45, 114, 97, 110, 103, 101, 115 ]
+
+-- `content-range`
+abbrev pub CONTENT_RANGE : List ℕ
+CONTENT_RANGE = [ 99, 111, 110, 116, 101, 110, 116, 45, 114, 97, 110, 103, 101 ]
+
+-- `content-security-policy`
+abbrev pub CONTENT_SECURITY_POLICY : List ℕ
+CONTENT_SECURITY_POLICY = [
+    99, 111, 110, 116, 101, 110, 116, 45, 115, 101, 99, 117, 114, 105, 116, 121, 45, 112, 111, 108, 105, 99, 121 ]
+
+-- `x-content-type-options`
+abbrev pub CONTENT_TYPE_OPTIONS : List ℕ
+CONTENT_TYPE_OPTIONS = [
+    120, 45, 99, 111, 110, 116, 101, 110, 116, 45, 116, 121, 112, 101, 45, 111, 112, 116, 105, 111, 110, 115 ]
+
+-- `referrer-policy`
+abbrev pub REFERRER_POLICY : List ℕ
+REFERRER_POLICY = [ 114, 101, 102, 101, 114, 114, 101, 114, 45, 112, 111, 108, 105, 99, 121 ]
+
+-- `cross-origin-opener-policy`
+abbrev pub OPENER_POLICY : List ℕ
+OPENER_POLICY = [
+    99, 114, 111, 115, 115, 45, 111, 114, 105, 103, 105, 110, 45, 111, 112, 101, 110, 101, 114, 45, 112, 111, 108, 105, 99,
+    121 ]
+
+-- `cross-origin-resource-policy`
+abbrev pub RESOURCE_POLICY : List ℕ
+RESOURCE_POLICY = [
+    99, 114, 111, 115, 115, 45, 111, 114, 105, 103, 105, 110, 45, 114, 101, 115, 111, 117, 114, 99, 101, 45, 112, 111, 108,
+    105, 99, 121 ]
+
+-- `bytes=`
+abbrev pub BYTES : List ℕ
+BYTES = [ 98, 121, 116, 101, 115, 61 ]
+
+-- `.html`
+abbrev pub HTML : List ℕ
+HTML = [ 46, 104, 116, 109, 108 ]
+
+-- `.htm`
+abbrev pub HTM : List ℕ
+HTM = [ 46, 104, 116, 109 ]
+
+-- `report`
+abbrev pub REPORT_DIR : List ℕ
+REPORT_DIR = [ 114, 101, 112, 111, 114, 116 ]
+
+-- `..`
+abbrev pub PARENT : List ℕ
+PARENT = [ 46, 46 ]
+
+-- `.yaml`
+abbrev pub YAML : List ℕ
+YAML = [ 46, 121, 97, 109, 108 ]
+
+-- `.yml`
+abbrev pub YML : List ℕ
+YML = [ 46, 121, 109, 108 ]
+
+-- `.spec.ts`
+abbrev pub SPEC : List ℕ
+SPEC = [ 46, 115, 112, 101, 99, 46, 116, 115 ]
+
+-- `application/x-www-form-urlencoded`
+abbrev pub FORM : List ℕ
+FORM = [
+    97, 112, 112, 108, 105, 99, 97, 116, 105, 111, 110, 47, 120, 45, 119, 119, 119, 45, 102, 111, 114, 109, 45, 117, 114,
+    108, 101, 110, 99, 111, 100, 101, 100 ]
+
+-- `stdio`
+abbrev pub STDIO : List ℕ
+STDIO = [ 115, 116, 100, 105, 111 ]
+
+-- `1`
+abbrev pub ONE : List ℕ
+ONE = [ 49 ]
+
+-- `/dashboard`
+abbrev pub DASHBOARD_PAGE : List ℕ
+DASHBOARD_PAGE = [ 47, 100, 97, 115, 104, 98, 111, 97, 114, 100 ]
+
+-- `/cases`
+abbrev pub CASES_PAGE : List ℕ
+CASES_PAGE = [ 47, 99, 97, 115, 101, 115 ]
+
+-- `/runs`
+abbrev pub RUNS_PAGE : List ℕ
+RUNS_PAGE = [ 47, 114, 117, 110, 115 ]
+
+-- `/guide`
+abbrev pub GUIDE_PAGE : List ℕ
+GUIDE_PAGE = [ 47, 103, 117, 105, 100, 101 ]

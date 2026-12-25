@@ -1,0 +1,87 @@
+//! The start of a recording, and what a step leaves behind: its evidence and whether the pairing screen may stay.
+
+use crate::WRONG_SIGN_IN;
+use crate::steps::{is_change, is_database};
+use record_wire::{Action, Attempt, Attempted, Evidence, Outcome, StartFacts, StartFlaw, Step, StepEnd, StepFlaw, Taken, WrongText};
+use tp2_model::names::same;
+use tp2_paths::text::{Class, starts, word};
+
+/// A folder is named after the id: a letter or a digit, then at most 127 letters, digits, `_` or `-`.
+fn is_id(id: &[u8]) -> bool
+    ensures { result ≡ specs.is_id id.now }
+{
+    id.len() <= 128 && starts(Class::Suffix, id) && word(Class::Word, id)
+}
+
+/// A recording needs a valid id and the database checks on, in the environment and in the run.
+pub fn check_start(facts: &StartFacts) -> Option<StartFlaw>
+    ensures { result ≡ specs.check_start facts.now }
+{
+    let is_named = match &facts.id {
+        Some(id) => is_id(id),
+        None => false,
+    };
+    if !is_named {
+        return Some(StartFlaw::BadId);
+    }
+    let is_run_off = match facts.verify_db {
+        Some(is_on) => !is_on,
+        None => false,
+    };
+    if facts.is_env_off || is_run_off { Some(StartFlaw::NoDatabase) } else { None }
+}
+
+/// The last change of these steps is a sign-in with a wrong password.
+fn ends_wrong(done: &[Step]) -> bool
+    ensures { result ≡ specs.ends_wrong false done.now }
+{
+    let mut is_wrong = false;
+    for step in done {
+        if is_change(step) {
+            is_wrong = matches!(step, Step::SignIn(Attempt::Wrong));
+        }
+    }
+    is_wrong
+}
+
+/// The one text with the word `password` that a step may hold: the app's own answer to a wrong password, checked right
+/// after one was typed.
+pub fn takes_wrong_text(it: &WrongText) -> bool
+    ensures { result ≡ specs.takes_wrong_text it.now }
+{
+    matches!(&it.step, Step::Browser(Action::Text | Action::Once)) && same(&it.shown, &WRONG_SIGN_IN) && ends_wrong(&it.done)
+}
+
+/// Before the screenshot: a step that failed or skipped the database is lost. A clean pairing screen may be saved after a
+/// session pair or reuse, and it stays so only through the few steps that leave it as it is.
+pub fn before_evidence(it: &Attempted) -> Evidence
+    ensures { result ≡ specs.before_evidence it.now }
+{
+    let flaw = if it.has_error {
+        Some(StepFlaw::Failed)
+    } else if it.is_skipped && is_database(&it.step) {
+        Some(StepFlaw::SkippedDatabase)
+    } else {
+        None
+    };
+    let may_stay = match &it.step {
+        Step::Session(Action::Pair | Action::Reuse) => true,
+        Step::Session(Action::Assert) | Step::Browser(Action::Click | Action::Text) => it.was_on_pair,
+        _ => false,
+    };
+    Evidence { flaw, may_stay: flaw.is_none() && may_stay }
+}
+
+/// After the screenshot: a step passes only with one. A failed step keeps its own error and never stays on the pairing screen.
+pub fn after_evidence(it: &Taken) -> StepEnd
+    ensures { result ≡ specs.after_evidence it.now }
+{
+    let outcome = if it.has_flaw {
+        Outcome::Failed
+    } else if it.has_shot {
+        Outcome::Passed
+    } else {
+        Outcome::NoEvidence
+    };
+    StepEnd { outcome, is_on_pair: !it.has_flaw && it.may_stay && it.has_shot && it.is_clean_pair }
+}

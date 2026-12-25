@@ -1,0 +1,160 @@
+//! How a local scenario ended, from the lines with which it marks its steps and from the end of its process.
+
+use crate::media::are_all;
+use crate::{
+    ADMIN, AUTO, CHAT, CLIENT, COLD, DASHBOARD, DENIED, DONE, IDENTITY, INVITATION, LANGUAGE, LOGIN, MAIL, MULTIPLE, PORTAL,
+    READER, REFUSED, ROLE, SHARED, TENANT, VALIDATION,
+};
+use result_wire::{InvitationEnd, InvitationFlaw, Outcome, Status, Stop};
+use tp2_model::names::same;
+use tp2_paths::invitations::{Mode, mode_of};
+use tp2_paths::text::{after, copy};
+
+/// How the scenario names itself in its lines.
+fn name_of(mode: Mode) -> Vec<u8>
+    ensures { result ≡ specs.name_of mode }
+{
+    match mode {
+        Mode::Shared => copy(&SHARED),
+        Mode::Auto => copy(&AUTO),
+        Mode::Multiple => copy(&MULTIPLE),
+        Mode::Cold => copy(&COLD),
+        Mode::Refused => copy(&REFUSED),
+        Mode::Client => copy(&CLIENT),
+        Mode::Admin => copy(&ADMIN),
+        Mode::Reader => copy(&READER),
+    }
+}
+
+/// The steps that the scenario has to mark, in their order.
+fn keys_of(mode: Mode) -> Vec<Vec<u8>>
+    ensures { result ≡ specs.keys_of mode }
+{
+    let mut keys = Vec::new();
+    match mode {
+        Mode::Admin | Mode::Reader => {
+            keys.push(copy(&DASHBOARD));
+            keys.push(copy(&TENANT));
+            keys.push(copy(&ROLE));
+        }
+        Mode::Client => {
+            keys.push(copy(&LOGIN));
+            keys.push(copy(&VALIDATION));
+        }
+        Mode::Refused => {
+            keys.push(copy(&DENIED));
+            keys.push(copy(&LANGUAGE));
+        }
+        _ => {
+            keys.push(copy(&MAIL));
+            keys.push(copy(&IDENTITY));
+            keys.push(copy(&CHAT));
+            keys.push(copy(&PORTAL));
+        }
+    }
+    keys.push(copy(&DONE));
+    keys
+}
+
+/// The steps of the scenario with this path, or nothing for any other path.
+pub fn invitation_steps(path: &[u8]) -> Option<Vec<Vec<u8>>>
+    ensures { result ≡ specs.invitation_steps path.now }
+{
+    Some(keys_of(mode_of(path)?))
+}
+
+/// The line that marks a step.
+fn mark_of(mode: Mode, key: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.mark_of mode key.now }
+{
+    let mut out = copy(&INVITATION);
+    out.extend_from_slice(&name_of(mode));
+    out.push(58);
+    out.extend_from_slice(key);
+    out
+}
+
+/// The lines that mark a step, whichever it is. All others are the noise of the process.
+fn marks(lines: &[Vec<u8>]) -> Vec<Vec<u8>>
+    ensures { result ≡ specs.marks lines.now }
+{
+    let mut out = Vec::new();
+    for it in lines {
+        if after(&INVITATION, it).is_some() {
+            out.push(copy(it));
+        }
+    }
+    out
+}
+
+/// The steps that were marked in their order, up to the first one that was not.
+fn walk(mode: Mode, keys: &[Vec<u8>], marks: &[Vec<u8>]) -> Vec<bool>
+    ensures { result ≡ specs.walk mode keys.now marks.now }
+{
+    let mut out = Vec::new();
+    let mut left = marks;
+    for key in keys {
+        let [mark, rest @ ..] = left else {
+            out.push(false);
+            return out;
+        };
+        if !same(mark, &mark_of(mode, key)) {
+            out.push(false);
+            return out;
+        }
+        out.push(true);
+        left = rest;
+    }
+    out
+}
+
+/// The status of a scenario that did not pass. Only exit code 1 is a failure of the scenario itself.
+fn missed_status(stopped: Option<Stop>, code: Option<i64>) -> Status
+    ensures { result ≡ specs.missed_status stopped code }
+{
+    if matches!(stopped, Some(Stop::Aborted)) {
+        return Status::Interrupted;
+    }
+    if is_code(1, code) { Status::Failed } else { Status::Error }
+}
+
+/// Why a scenario did not pass, the first reason that applies.
+fn flaw_of(stopped: Option<Stop>, is_clean: bool) -> InvitationFlaw
+    ensures { result ≡ specs.flaw_of stopped is_clean }
+{
+    if stopped.is_some() {
+        InvitationFlaw::Stopped
+    } else if !is_clean {
+        InvitationFlaw::LeftRunning
+    } else {
+        InvitationFlaw::Unproved
+    }
+}
+
+/// The process ended by itself with this code. One that a signal stopped has no code.
+fn is_code(wanted: i64, code: Option<i64>) -> bool
+    ensures { result ≡ specs.is_code wanted code }
+{
+    match code {
+        Some(code) => code == wanted,
+        None => false,
+    }
+}
+
+/// A scenario passed when it marked each of its steps once, in order, and its process ended by itself with code 0 and left
+/// nothing running. A process left running blocks the target. A path that is no scenario gets no answer.
+pub fn invitation_end(it: &Outcome) -> Option<InvitationEnd>
+    ensures { result ≡ specs.invitation_end it.now }
+{
+    let mode = mode_of(&it.path)?;
+    let keys = keys_of(mode);
+    let marks = marks(&it.lines);
+    let steps = walk(mode, &keys, &marks);
+    let is_proven = are_all(&steps) && marks.len() == keys.len();
+    let is_blocked = !it.is_clean;
+    if is_proven && is_code(0, it.code) && it.stopped.is_none() && it.is_clean {
+        return Some(InvitationEnd { status: Status::Passed, steps, flaw: None, is_blocked });
+    }
+    let flaw = Some(flaw_of(it.stopped, it.is_clean));
+    Some(InvitationEnd { status: missed_status(it.stopped, it.code), steps, flaw, is_blocked })
+}

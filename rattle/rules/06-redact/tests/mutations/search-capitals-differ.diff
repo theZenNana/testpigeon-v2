@@ -1,0 +1,13 @@
+# expect: `search-begins` has goals
+# A word counts in letters of any size. The mutation compares the units as they are.
+--- a/rules/06-redact/redact_text/src/search.rt
++++ b/rules/06-redact/redact_text/src/search.rt
+@@ -31,7 +31,7 @@
+         let [unit, next @ ..] = rest else {
+             return false;
+         };
+-        if small(*unit) != *first {
++        if *unit != *first {
+             return false;
+         }
+         left = others;

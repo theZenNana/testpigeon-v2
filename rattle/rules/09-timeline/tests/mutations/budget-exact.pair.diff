@@ -1,0 +1,22 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: budget
+# A file that fills the 32 MiB exactly is still read. The pair refuses it, in the specification and in the code.
+--- a/rules/09-timeline/timeline_media/specs/Reads.antt
++++ b/rules/09-timeline/timeline_media/specs/Reads.antt
+@@ -41,4 +41,4 @@
+ 
+ -- 33554432 bytes are 32 MiB.
+ abbrev pub budget : codec-Reading → Option ℕ
+-budget reading = cond (leb (reading.used + reading.size) 33554432) (Some (reading.used + reading.size)) None
++budget reading = cond (leb (reading.used + reading.size) 33554431) (Some (reading.used + reading.size)) None
+--- a/rules/09-timeline/timeline_media/src/reads.rt
++++ b/rules/09-timeline/timeline_media/src/reads.rt
+@@ -5,7 +5,7 @@
+ use tp2_paths::text::{Class, belongs, ends};
+ 
+ /// 32 MiB, for all the files of one run together.
+-const LIMIT: u64 = 33554432;
++const LIMIT: u64 = 33554431;
+ 
+ /// What the segment read so far is. Two dots alone name the folder above.
+ #[derive(Clone, Copy)]

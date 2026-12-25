@@ -1,0 +1,15 @@
+# expect: steps-is_change.*has goals
+# A reload may change the screen. The mutation keeps the checks made before it.
+--- a/rules/10-record/record_model/src/steps.rt
++++ b/rules/10-record/record_model/src/steps.rt
+@@ -37,8 +37,8 @@
+     match step {
+         Step::Browser(action) => changes(*action),
+         Step::Session(action) => changes(*action),
+-        Step::Reload | Step::SignIn(_) => true,
+-        Step::RowExists(_) | Step::RowAbsent(_) | Step::FieldEmpty(_) | Step::PairLogin => false,
++        Step::SignIn(_) => true,
++        Step::Reload | Step::RowExists(_) | Step::RowAbsent(_) | Step::FieldEmpty(_) | Step::PairLogin => false,
+     }
+ }
+ 

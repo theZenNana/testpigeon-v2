@@ -1,0 +1,147 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The way into domain 06-redact: reads the payload, asks the rules and writes the answer. No rule lives here.
+
+use redact_evidence::{clean_evidence, hide_names, opinion_text, read_opinion, show_names};
+use redact_model::{paths, redact, redact_full};
+use redact_screen::{capture_of, is_safe, refuses_entry, shows_secret};
+use redact_wire as wire;
+use redact_wire::{Answer, Entry, Page, Screen};
+
+/// Applies to every text of a request. A UTF-16 unit is 65535 at most, and JavaScript would read 65563 as 27, an escape.
+fn are_units(text: &[u32]) -> bool
+    ensures { result ≡ specs.are_units text.now }
+{
+    for unit in text {
+        if *unit > 65535 {
+            return false;
+        }
+    }
+    true
+}
+
+/// A text that is missing has no wrong unit.
+fn are_units_there(text: &Option<Vec<u32>>) -> bool
+    ensures { result ≡ specs.are_units_there text.now }
+{
+    match text {
+        Some(units) => are_units(units),
+        None => true,
+    }
+}
+
+/// Both texts of an answer.
+fn is_answer(asked: &Answer) -> bool
+    ensures { result ≡ specs.is_answer asked.now }
+{
+    are_units_there(&asked.status) && are_units_there(&asked.body)
+}
+
+/// The text of a journal entry.
+fn is_entry(asked: &Entry) -> bool
+    ensures { result ≡ specs.is_entry asked.now }
+{
+    are_units(&asked.text)
+}
+
+/// The path of a screen.
+fn is_screen(asked: &Screen) -> bool
+    ensures { result ≡ specs.is_screen asked.now }
+{
+    are_units(&asked.path)
+}
+
+/// The seven texts of a page. Its two counts may be larger.
+fn is_page(asked: &Page) -> bool
+    ensures { result ≡ specs.is_page asked.now }
+{
+    are_units(&asked.base_url)
+        && are_units(&asked.test_url)
+        && are_units(&asked.origin)
+        && are_units(&asked.case_name)
+        && are_units(&asked.path)
+        && are_units(&asked.href)
+        && are_units(&asked.labels)
+}
+
+/// Applies to every request that the core routes to this domain. The answer is the bytes of the reply. An unknown
+/// operation gets none, and neither does a payload with a wrong, missing or additional byte or with a unit above 65535.
+pub fn dispatch(op: u8, payload: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.dispatch op payload.now }
+{
+    match op {
+        1 => {
+            let asked = wire::redact_request(payload)?;
+            if !are_units(&asked) { return None; }
+            wire::redact_reply_bytes(&redact(&asked))
+        }
+        2 => {
+            let asked = wire::redact_full_request(payload)?;
+            if !are_units(&asked) { return None; }
+            wire::redact_full_reply_bytes(&redact_full(&asked))
+        }
+        3 => {
+            let asked = wire::short_paths_request(payload)?;
+            if !are_units(&asked) { return None; }
+            wire::short_paths_reply_bytes(&paths(&asked))
+        }
+        4 => {
+            let asked = wire::clean_evidence_request(payload)?;
+            if !are_units(&asked) { return None; }
+            wire::clean_evidence_reply_bytes(&clean_evidence(&asked))
+        }
+        5 => {
+            let asked = wire::opinion_text_request(payload)?;
+            if !are_units(&asked) { return None; }
+            wire::opinion_text_reply_bytes(&opinion_text(&asked))
+        }
+        6 => {
+            let asked = wire::read_opinion_request(payload)?;
+            if !is_answer(&asked) { return None; }
+            wire::read_opinion_reply_bytes(&read_opinion(&asked))
+        }
+        7 => {
+            let asked = wire::hide_names_request(payload)?;
+            if !are_units(&asked) { return None; }
+            wire::hide_names_reply_bytes(&hide_names(&asked))
+        }
+        8 => {
+            let asked = wire::show_names_request(payload)?;
+            if !are_units(&asked) { return None; }
+            wire::show_names_reply_bytes(&show_names(&asked))
+        }
+        9 => {
+            let asked = wire::refuses_entry_request(payload)?;
+            if !is_entry(&asked) { return None; }
+            wire::refuses_entry_reply_bytes(&refuses_entry(&asked))
+        }
+        10 => {
+            let asked = wire::capture_of_request(payload)?;
+            if !is_screen(&asked) { return None; }
+            wire::capture_of_reply_bytes(&capture_of(&asked))
+        }
+        11 => {
+            let asked = wire::shows_secret_request(payload)?;
+            if !are_units(&asked) { return None; }
+            wire::shows_secret_reply_bytes(&shows_secret(&asked))
+        }
+        12 => {
+            let asked = wire::is_safe_request(payload)?;
+            if !is_page(&asked) { return None; }
+            wire::is_safe_reply_bytes(&is_safe(&asked))
+        }
+        _ => None,
+    }
+}
+
+#[test]
+#[partial]
+fn answers_on_machine_code() {
+    // One unit, `a`
+    let kept = dispatch(1, &[1, 0, 0, 0, 97, 0, 0, 0]).unwrap();
+    assert!(kept == [1, 0, 0, 0, 97, 0, 0, 0]);
+    assert!(dispatch(0, &[0, 0, 0, 0]).is_none() && dispatch(13, &[0, 0, 0, 0]).is_none() && dispatch(1, &[0, 0, 0]).is_none());
+    // 65535 is the last unit, 65563 is none
+    assert!(dispatch(1, &[1, 0, 0, 0, 255, 255, 0, 0]).is_some() && dispatch(1, &[1, 0, 0, 0, 27, 0, 1, 0]).is_none());
+}

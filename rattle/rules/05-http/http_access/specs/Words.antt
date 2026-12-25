@@ -1,0 +1,19 @@
+-- The texts the rules name, written byte by byte and not read from the code: a text changed only in `src/` fails its proof.
+
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌
+
+-- `/connect`
+abbrev pub CONNECT : List ℕ
+CONNECT = [ 47, 99, 111, 110, 110, 101, 99, 116 ]
+
+-- `/connect?revoke=all`
+abbrev pub REVOKE : List ℕ
+REVOKE = [ 47, 99, 111, 110, 110, 101, 99, 116, 63, 114, 101, 118, 111, 107, 101, 61, 97, 108, 108 ]
+
+-- `http://127.0.0.1:7418`
+abbrev pub LOCAL_ORIGIN : List ℕ
+LOCAL_ORIGIN = [ 104, 116, 116, 112, 58, 47, 47, 49, 50, 55, 46, 48, 46, 48, 46, 49, 58, 55, 52, 49, 56 ]
+
+-- `__Host-msqa=`
+abbrev pub SESSION : List ℕ
+SESSION = [ 95, 95, 72, 111, 115, 116, 45, 109, 115, 113, 97, 61 ]

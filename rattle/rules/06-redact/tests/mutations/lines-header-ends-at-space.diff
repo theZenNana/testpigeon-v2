@@ -1,0 +1,13 @@
+# expect: `lines-headers` has goals
+# The value of a header goes up to the end of its line. The mutation ends it at a space.
+--- a/rules/06-redact/redact_model/src/lines.rt
++++ b/rules/06-redact/redact_model/src/lines.rt
+@@ -106,7 +106,7 @@
+     let mut rest = text;
+     while let [unit, next @ ..] = rest {
+         if at == 5 {
+-            if *unit == 10 {
++            if is_space(*unit) {
+                 out.push(*unit);
+                 at = 0;
+             }

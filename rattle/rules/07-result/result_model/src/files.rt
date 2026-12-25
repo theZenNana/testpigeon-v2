@@ -1,0 +1,59 @@
+//! Which files a result may be read from, and which names it may hold.
+
+use crate::{UP, UP_INTO};
+use result_wire::{FileFacts, FileFlaw, NameFlaw, SummaryNames};
+use tp2_model::names::same;
+use tp2_paths::identifiers::is_case_path;
+use tp2_paths::text::{Class, after, word};
+
+/// The path from the root to the file stays under the root: it is not the root itself, does not go up and is not absolute.
+fn is_inside(relative: &[u8]) -> bool
+    ensures { result ≡ specs.is_inside relative.now }
+{
+    relative.len() > 0 && !same(relative, &UP) && after(&UP_INTO, relative).is_none() && !matches!(relative, [47, ..])
+}
+
+/// Why a file is not read. It has to be a regular one, under the root and reached without a symlink.
+pub fn safe_file(it: &FileFacts) -> Option<FileFlaw>
+    ensures { result ≡ specs.safe_file it.now }
+{
+    if !is_inside(&it.relative) {
+        Some(FileFlaw::Outside)
+    } else if !it.is_there {
+        Some(FileFlaw::Missing)
+    } else if it.is_link || !it.is_real {
+        Some(FileFlaw::Symlink)
+    } else if !it.is_file {
+        Some(FileFlaw::NotFile)
+    } else {
+        None
+    }
+}
+
+/// The place of the first path that is no case.
+fn bad_path(paths: &[Vec<u8>]) -> Option<u64>
+    ensures { result ≡ specs.bad_path paths.now }
+{
+    let mut at: usize = 0;
+    for it in paths {
+        if !is_case_path(it) {
+            return Some(at as u64);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// Why the names in a summary are refused: a run id of anything but letters, digits, `_` and `-`, a path that is no case, or
+/// no path at all.
+pub fn summary_names(it: &SummaryNames) -> Option<NameFlaw>
+    ensures { result ≡ specs.summary_names it.now }
+{
+    if !word(Class::Word, &it.run_id) {
+        return Some(NameFlaw::BadRunId);
+    }
+    match bad_path(&it.paths) {
+        Some(at) => Some(NameFlaw::BadPath(at)),
+        None => if it.paths.len() == 0 { Some(NameFlaw::NoPath) } else { None },
+    }
+}

@@ -1,0 +1,51 @@
+-- The texts the rules name, written byte by byte and not read from the code: a text changed only in `src/` fails its proof.
+
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌
+
+-- `data:image/`
+abbrev pub DATA_IMAGE : List ℕ
+DATA_IMAGE = [ 100, 97, 116, 97, 58, 105, 109, 97, 103, 101, 47 ]
+
+-- `png;base64,`
+abbrev pub PNG : List ℕ
+PNG = [ 112, 110, 103, 59, 98, 97, 115, 101, 54, 52, 44 ]
+
+-- `jpeg;base64,`
+abbrev pub JPEG : List ℕ
+JPEG = [ 106, 112, 101, 103, 59, 98, 97, 115, 101, 54, 52, 44 ]
+
+-- `webp;base64,`
+abbrev pub WEBP : List ℕ
+WEBP = [ 119, 101, 98, 112, 59, 98, 97, 115, 101, 54, 52, 44 ]
+
+-- `gif;base64,`
+abbrev pub GIF : List ℕ
+GIF = [ 103, 105, 102, 59, 98, 97, 115, 101, 54, 52, 44 ]
+
+-- `json_object`
+abbrev pub JSON_OBJECT : List ℕ
+JSON_OBJECT = [ 106, 115, 111, 110, 95, 111, 98, 106, 101, 99, 116 ]
+
+-- `json_schema`
+abbrev pub JSON_SCHEMA : List ℕ
+JSON_SCHEMA = [ 106, 115, 111, 110, 95, 115, 99, 104, 101, 109, 97 ]
+
+-- ````\n`
+abbrev pub FENCE : List ℕ
+FENCE = [ 96, 96, 96, 10 ]
+
+-- ````json\n`
+abbrev pub FENCE_JSON : List ℕ
+FENCE_JSON = [ 96, 96, 96, 106, 115, 111, 110, 10 ]
+
+-- `\n````
+abbrev pub FENCE_END : List ℕ
+FENCE_END = [ 10, 96, 96, 96 ]
+
+-- `done`
+abbrev pub DONE : List ℕ
+DONE = [ 100, 111, 110, 101 ]
+
+-- `sub/`
+abbrev pub SUB : List ℕ
+SUB = [ 115, 117, 98, 47 ]

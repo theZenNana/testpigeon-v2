@@ -1,0 +1,78 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use [], length, true, ◌++◌, ◌+◌, ◌≡◌, ◌≤◌
+from Rattle.timeline_model.crate.given use
+    execution-execution_record-given, execution-is_plain-given, flow-flow_input-given, steps-outcomes-given,
+    steps-seats-given, steps-started_at-given, tasks-host-given, tasks-in_order-given, tasks-place-given,
+    tasks-place_tasks-given
+use Rattle.timeline_model.specs as specs
+
+-- What is written, followed by the answer for what is left to read, is the whole answer.
+abbrev pub steps-outcomes {𝓁} : steps-outcomes-given {𝓁, _}
+steps-outcomes = record {
+  loop-it = λ now. now.outcomes ++ specs.outcomes now.it-iterator ≡ specs.outcomes now.args.details.now;
+}
+
+abbrev pub steps-started_at {𝓁} : steps-started_at-given {𝓁, _}
+steps-started_at = record {
+  loop-it = λ now.
+      (specs.first_at now.at now.started now.it-iterator ≡ specs.first_at 0 now.started now.args.saved.now)
+      × (now.at + length now.it-iterator ≤ length now.args.saved.now);
+}
+
+abbrev pub steps-seats {𝓁} : steps-seats-given {𝓁, _}
+steps-seats = record {
+  loop-it = λ now.
+      (now.seats ++ specs.seats_from now.is_paired now.saved.now now.at now.end now.it-iterator
+        ≡ specs.seats now.args.summary.now)
+      × (now.at + length now.it-iterator ≤ length now.args.summary.now.steps);
+}
+
+abbrev pub tasks-place {𝓁} : tasks-place-given {𝓁, _}
+tasks-place = record {
+  loop-it = λ now.
+      (now.place + specs.place now.started now.it-iterator ≡ specs.place now.started now.args.tasks.now)
+      × (now.place + length now.it-iterator ≤ length now.args.tasks.now);
+}
+
+abbrev pub tasks-in_order {𝓁} : tasks-in_order-given {𝓁, _}
+tasks-in_order = record {
+  loop-started = λ now.
+      (specs.in_order now.sorted now.at now.started-iterator ≡ specs.in_order [] 0 now.args.tasks.now)
+      × (now.at + length now.started-iterator ≤ length now.args.tasks.now);
+}
+
+abbrev pub tasks-host {𝓁} : tasks-host-given {𝓁, _}
+tasks-host = record {
+  loop-it = λ now.
+      (specs.host_from now.at now.started now.it-iterator ≡ specs.host_from 0 now.started now.args.steps.now)
+      × (now.at + length now.it-iterator ≤ length now.args.steps.now);
+}
+
+abbrev pub tasks-place_tasks {𝓁} : tasks-place_tasks-given {𝓁, _}
+tasks-place_tasks = record {
+  loop-it = λ now.
+      now.placed ++ specs.hosted now.args.loose.now.steps now.it-iterator ≡ specs.place_tasks now.args.loose.now;
+}
+
+abbrev pub flow-flow_input {𝓁} : flow-flow_input-given {𝓁, _}
+flow-flow_input = record {
+  loop-it = λ now.
+      now.text ++ specs.cubes now.is_first now.it-iterator
+        ≡ now.args.step.now.verb ++ specs.cubes true now.args.step.now.words;
+}
+
+abbrev pub execution-is_plain {𝓁} : execution-is_plain-given {𝓁, _}
+execution-is_plain = record {
+  loop-byte = λ now. specs.are_plain now.byte-iterator ≡ specs.are_plain now.args.text.now;
+}
+
+abbrev pub execution-execution_record {𝓁} : execution-execution_record-given {𝓁, _}
+execution-execution_record = record {
+  loop-plans = λ now.
+      (specs.record_from now.args.execution.now.verify_db now.at now.named now.plans.now now.steps.now
+        ≡ specs.record_from now.args.execution.now.verify_db 0 [] now.args.execution.now.planned now.args.execution.now.observed)
+      × (now.at + length now.plans.now ≤ length now.args.execution.now.planned);
+  loop-plans-measure = λ now. length now.plans;
+}

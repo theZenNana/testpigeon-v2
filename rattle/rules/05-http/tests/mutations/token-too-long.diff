@@ -1,0 +1,13 @@
+# expect: token-is_token.*has goals
+# A credential has exactly 64 digits. The mutation takes longer ones.
+--- a/rules/05-http/http_access/src/token.rt
++++ b/rules/05-http/http_access/src/token.rt
+@@ -8,7 +8,7 @@
+ pub fn is_token(text: &[u8]) -> bool
+     ensures { result ≡ specs.is_token text.now }
+ {
+-    text.len() == 64 && word(Class::Hex, text)
++    text.len() >= 64 && word(Class::Hex, text)
+ }
+ 
+ /// The session cookie at the start of this text, if its value is a token that ends at `;` or with the text.

@@ -1,0 +1,19 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌++◌, ◌+◌, ◌≡◌, ◌≤◌
+from Rattle.record_watch.crate.given use loading-leading-given, policy-pending_lists-given
+use Rattle.record_watch.specs as specs
+
+-- What is left to read gives the same answer as the whole.
+abbrev pub loading-leading {𝓁} : loading-leading-given {𝓁, _}
+loading-leading = record {
+  loop-part = λ now. specs.leading_from now.count now.most now.part-iterator ≡ specs.leading now.args.most now.args.parts.now;
+}
+
+abbrev pub policy-pending_lists {𝓁} : policy-pending_lists-given {𝓁, _}
+policy-pending_lists = record {
+  loop-cube = λ now.
+      (now.places ++ specs.places_from now.at now.shown.now now.cube-iterator ≡ specs.pending_lists now.args.it.now)
+      × (now.at + length now.cube-iterator ≤ length now.args.it.now.cubes);
+}

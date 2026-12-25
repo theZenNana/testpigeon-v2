@@ -1,0 +1,12 @@
+# expect: reply-parse_reply.*has goals
+# A reply that is no message is malformed. The mutation answers with the tag of an empty reply.
+--- a/rules/08-supervise/supervise_reply/src/reply.rt
++++ b/rules/08-supervise/supervise_reply/src/reply.rt
+@@ -88,6 +88,6 @@
+ {
+     match &it.message {
+         Some(message) => check_message(message, it),
+-        None => ReplyAnswer::Malformed,
++        None => ReplyAnswer::Empty,
+     }
+ }

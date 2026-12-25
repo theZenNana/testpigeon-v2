@@ -1,0 +1,18 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "redact_model",
+    proved = True,
+    visibility = ["//visibility:public"],
+    deps = [
+        "//rules/06-redact/redact_text",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "redact_model_test",
+    size = "small",
+    crate = ":redact_model",
+    proved = True,
+)

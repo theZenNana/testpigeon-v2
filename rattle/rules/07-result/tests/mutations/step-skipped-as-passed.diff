@@ -1,0 +1,13 @@
+# expect: step-shown.*has goals
+# A check that skipped the database is shown as skipped. The mutation shows it as passed.
+--- a/rules/07-result/result_model/src/step.rt
++++ b/rules/07-result/result_model/src/step.rt
+@@ -42,7 +42,7 @@
+     ensures { result ≡ specs.shown it.now }
+ {
+     if is_skipped(it) {
+-        Shown::Skipped
++        Shown::Passed
+     } else if same(&it.status, &SUCCESS) {
+         Shown::Passed
+     } else {

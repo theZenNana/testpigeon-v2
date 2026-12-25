@@ -1,0 +1,29 @@
+-- The classes of units.
+
+from RattleGenerated.Prelude use Bool, cond, eqb, leb, ℕ, ◌&&◌, ◌+◌, ◌||◌
+
+abbrev pub between : (low high unit : ℕ) → Bool
+between low high unit = leb low unit && leb unit high
+
+abbrev pub is_digit : (unit : ℕ) → Bool
+is_digit unit = between 48 57 unit
+
+abbrev pub is_letter : (unit : ℕ) → Bool
+is_letter unit = between 97 122 unit || between 65 90 unit
+
+abbrev pub is_word : (unit : ℕ) → Bool
+is_word unit = is_letter unit || is_digit unit || eqb unit 95
+
+abbrev pub is_name : (unit : ℕ) → Bool
+is_name unit = is_word unit || eqb unit 45
+
+abbrev pub is_space : (unit : ℕ) → Bool
+is_space unit =
+    between 9 13 unit || eqb unit 32 || eqb unit 160 || eqb unit 5760 || between 8192 8202 unit || between 8232 8233 unit
+      || eqb unit 8239 || eqb unit 8287 || eqb unit 12288 || eqb unit 65279
+
+abbrev pub is_quote : (unit : ℕ) → Bool
+is_quote unit = eqb unit 34 || eqb unit 39
+
+abbrev pub small : (unit : ℕ) → ℕ
+small unit = cond (between 65 90 unit) (unit + 32) unit

@@ -1,0 +1,13 @@
+# expect: invitation-invitation_end.*has goals
+# A scenario marks each step once. The mutation accepts more marks after the last step.
+--- a/rules/07-result/result_batch/src/invitation.rt
++++ b/rules/07-result/result_batch/src/invitation.rt
+@@ -150,7 +150,7 @@
+     let keys = keys_of(mode);
+     let marks = marks(&it.lines);
+     let steps = walk(mode, &keys, &marks);
+-    let is_proven = are_all(&steps) && marks.len() == keys.len();
++    let is_proven = are_all(&steps);
+     let is_blocked = !it.is_clean;
+     if is_proven && is_code(0, it.code) && it.stopped.is_none() && it.is_clean {
+         return Some(InvitationEnd { status: Status::Passed, steps, flaw: None, is_blocked });

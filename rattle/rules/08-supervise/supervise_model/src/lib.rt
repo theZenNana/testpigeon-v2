@@ -1,0 +1,45 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! What a run may start with and how it is watched: the endpoint of its model, the environment of its child, the case file it
+//! was queued with, the signals it gets and the processes it leaves behind.
+
+mod case;
+mod env;
+mod routing;
+mod sweep;
+#[cfg(test)]
+mod tests;
+mod watch;
+
+pub use case::check_case;
+pub use env::{agent_env, child_env};
+pub use routing::{is_claude, model_spec, route_model};
+pub use sweep::sweep;
+pub use watch::{limits, next_action};
+
+// The texts the rules name.
+const GPT: [u8; 8] = *b"sub/gpt-";
+const CASES: [u8; 6] = *b"cases/";
+const YAML: [u8; 5] = *b".yaml";
+const YML: [u8; 4] = *b".yml";
+const TARGET: [u8; 7] = *b"TARGET_";
+const TRUE: [u8; 4] = *b"true";
+const FALSE: [u8; 5] = *b"false";
+const SLOW_MO: [u8; 3] = *b"300";
+const DISPLAY_NAME: [u8; 9] = *b"wayland-1";
+const HOME: [u8; 4] = *b"HOME";
+const PATH: [u8; 4] = *b"PATH";
+const USER: [u8; 4] = *b"USER";
+const LOGNAME: [u8; 7] = *b"LOGNAME";
+const LANG: [u8; 4] = *b"LANG";
+const LC_ALL: [u8; 6] = *b"LC_ALL";
+const TZ: [u8; 2] = *b"TZ";
+const TMPDIR: [u8; 6] = *b"TMPDIR";
+const DISPLAY: [u8; 7] = *b"DISPLAY";
+const XAUTHORITY: [u8; 10] = *b"XAUTHORITY";
+const WAYLAND: [u8; 15] = *b"WAYLAND_DISPLAY";
+const RUNTIME: [u8; 15] = *b"XDG_RUNTIME_DIR";
+const CACHE: [u8; 14] = *b"XDG_CACHE_HOME";
+const BROWSERS: [u8; 24] = *b"PLAYWRIGHT_BROWSERS_PATH";
+const DOCKER: [u8; 11] = *b"DOCKER_HOST";

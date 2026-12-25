@@ -1,0 +1,212 @@
+{
+  "crate": "http_wire",
+  "wire": "//rules/00-wire:tp2_wire",
+  "types": [
+    { "name": "Flaw", "enum": [
+      {"name": "Foreign", "tag": 0},
+      {"name": "ForeignHost", "tag": 1},
+      {"name": "ForeignOrigin", "tag": 2},
+      {"name": "BadPath", "tag": 3},
+      {"name": "UnknownPath", "tag": 4},
+      {"name": "BadMethod", "tag": 5},
+      {"name": "NoSession", "tag": 6},
+      {"name": "SpentCode", "tag": 7},
+      {"name": "TooLarge", "tag": 8},
+      {"name": "NoRoom", "tag": 9},
+      {"name": "NoAnswer", "tag": 10},
+      {"name": "ForeignRedirect", "tag": 11},
+      {"name": "NotForm", "tag": 12},
+      {"name": "Unreadable", "tag": 13},
+      {"name": "ExpiredForm", "tag": 14},
+      {"name": "ExpiredLink", "tag": 15},
+      {"name": "NoReport", "tag": 16},
+      {"name": "UnknownCase", "tag": 17},
+      {"name": "NoRun", "tag": 18},
+      {"name": "BadRange", "tag": 19},
+      {"name": "NoConsole", "tag": 20},
+      {"name": "NoAccess", "tag": 21},
+      {"name": "NotSaved", "tag": 22}
+    ] },
+    { "name": "OriginCheck", "struct": [
+      {"name": "origin", "type": "Option<bytes>", "max_bytes": 65536},
+      {"name": "expected", "type": "bytes", "max_bytes": 65536},
+      {"name": "is_required", "type": "bool"}
+    ] },
+    { "name": "GuardRequest", "struct": [
+      {"name": "host", "type": "Option<bytes>", "max_bytes": 65536},
+      {"name": "expected", "type": "bytes", "max_bytes": 65536},
+      {"name": "origin", "type": "Option<bytes>", "max_bytes": 65536},
+      {"name": "method", "type": "bytes", "max_bytes": 65536}
+    ] },
+    { "name": "LocalRequest", "struct": [
+      {"name": "host", "type": "Option<bytes>", "max_bytes": 65536},
+      {"name": "origin", "type": "Option<bytes>", "max_bytes": 65536},
+      {"name": "url", "type": "bytes", "max_bytes": 65536},
+      {"name": "method", "type": "bytes", "max_bytes": 65536}
+    ] },
+    { "name": "LanRequest", "struct": [
+      {"name": "proto", "type": "Option<bytes>", "max_bytes": 65536},
+      {"name": "host", "type": "Option<bytes>", "max_bytes": 65536},
+      {"name": "origin", "type": "Option<bytes>", "max_bytes": 65536},
+      {"name": "url", "type": "bytes", "max_bytes": 65536},
+      {"name": "method", "type": "bytes", "max_bytes": 65536},
+      {"name": "console_host", "type": "bytes", "max_bytes": 65536},
+      {"name": "report_host", "type": "bytes", "max_bytes": 65536}
+    ] },
+    { "name": "LanRoute", "enum": [
+      {"name": "Refused", "tag": 0, "type": "Flaw"},
+      {"name": "Report", "tag": 1},
+      {"name": "Console", "tag": 2}
+    ] },
+    { "name": "AccessEnd", "struct": [
+      {"name": "is_allowed", "type": "bool"},
+      {"name": "is_answered", "type": "bool"}
+    ] },
+    { "name": "AfterAccess", "enum": [{"name": "Forward", "tag": 0}, {"name": "Refuse", "tag": 1}, {"name": "Leave", "tag": 2}] },
+    { "name": "ForwardRequest", "struct": [
+      {"name": "is_report", "type": "bool"},
+      {"name": "url", "type": "bytes", "max_bytes": 65536},
+      {"name": "method", "type": "bytes", "max_bytes": 65536},
+      {"name": "range", "type": "Option<bytes>", "max_bytes": 65536},
+      {"name": "content_length", "type": "Option<bytes>", "max_bytes": 65536}
+    ] },
+    { "name": "Crossing", "struct": [
+      {"name": "has_range", "type": "bool"},
+      {"name": "is_post", "type": "bool"},
+      {"name": "has_length", "type": "bool"}
+    ] },
+    { "name": "Redirect", "struct": [
+      {"name": "location", "type": "bytes", "max_bytes": 65536},
+      {"name": "report_origin", "type": "bytes", "max_bytes": 65536},
+      {"name": "report_host", "type": "bytes", "max_bytes": 65536}
+    ] },
+    { "name": "ConnectRequest", "struct": [
+      {"name": "origin", "type": "Option<bytes>", "max_bytes": 65536},
+      {"name": "url", "type": "bytes", "max_bytes": 65536},
+      {"name": "method", "type": "bytes", "max_bytes": 65536}
+    ] },
+    { "name": "LocalAnswer", "enum": [
+      {"name": "Refused", "tag": 0, "type": "Flaw"},
+      {"name": "Page", "tag": 1},
+      {"name": "Revoke", "tag": 2},
+      {"name": "Issue", "tag": 3}
+    ] },
+    { "name": "PublicRequest", "struct": [
+      {"name": "url", "type": "bytes", "max_bytes": 65536},
+      {"name": "method", "type": "bytes", "max_bytes": 65536},
+      {"name": "session", "type": "Option<i64>"},
+      {"name": "now", "type": "i64"}
+    ] },
+    { "name": "PublicAnswer", "enum": [
+      {"name": "Refused", "tag": 0, "type": "Flaw"},
+      {"name": "Page", "tag": 1},
+      {"name": "Connect", "tag": 2},
+      {"name": "Console", "tag": 3}
+    ] },
+    { "name": "RedeemRequest", "struct": [
+      {"name": "code", "type": "Option<bytes>", "max_bytes": 65536},
+      {"name": "session", "type": "Option<i64>"},
+      {"name": "live_until", "type": "Option<i64>"},
+      {"name": "now", "type": "i64"}
+    ] },
+    { "name": "RedeemAnswer", "enum": [
+      {"name": "Refused", "tag": 0, "type": "Flaw"},
+      {"name": "Already", "tag": 1},
+      {"name": "Issue", "tag": 2}
+    ] },
+    { "name": "CredentialKind", "enum": [{"name": "Session", "tag": 0}, {"name": "Code", "tag": 1}] },
+    { "name": "Credential", "struct": [
+      {"name": "kind", "type": "CredentialKind"},
+      {"name": "expires", "type": "i64"}
+    ] },
+    { "name": "IssueRequest", "struct": [
+      {"name": "kind", "type": "CredentialKind"},
+      {"name": "now", "type": "i64"},
+      {"name": "held", "type": "Vec<Credential>", "max_items": 10000}
+    ] },
+    { "name": "Issued", "struct": [
+      {"name": "expires", "type": "i64"},
+      {"name": "kept", "type": "Vec<bool>", "max_items": 10000}
+    ] },
+    { "name": "BodyKind", "enum": [{"name": "Code", "tag": 0}, {"name": "Form", "tag": 1}] },
+    { "name": "ReportLink", "struct": [
+      {"name": "expires", "type": "Option<i64>"},
+      {"name": "now", "type": "i64"},
+      {"name": "is_signed", "type": "bool"}
+    ] },
+    { "name": "RangeRequest", "struct": [
+      {"name": "header", "type": "Option<bytes>", "max_bytes": 65536},
+      {"name": "size", "type": "u64"}
+    ] },
+    { "name": "Span", "struct": [
+      {"name": "start", "type": "u64"},
+      {"name": "end", "type": "u64"}
+    ] },
+    { "name": "RangeAnswer", "enum": [
+      {"name": "Whole", "tag": 0},
+      {"name": "Unsatisfiable", "tag": 1},
+      {"name": "Part", "tag": 2, "type": "Span"}
+    ] },
+    { "name": "FormHead", "struct": [
+      {"name": "content_type", "type": "Option<bytes>", "max_bytes": 65536},
+      {"name": "content_length", "type": "Option<bytes>", "max_bytes": 65536}
+    ] },
+    { "name": "FormBody", "struct": [
+      {"name": "is_read", "type": "bool"},
+      {"name": "tokens", "type": "u32"},
+      {"name": "is_token_right", "type": "bool"}
+    ] },
+    { "name": "Sender", "struct": [
+      {"name": "client", "type": "Option<bytes>", "max_bytes": 65536},
+      {"name": "is_rerun", "type": "bool"}
+    ] },
+    { "name": "ReportPath", "struct": [
+      {"name": "path", "type": "Option<bytes>", "max_bytes": 65536},
+      {"name": "root_name", "type": "bytes", "max_bytes": 65536},
+      {"name": "rest", "type": "bytes", "max_bytes": 65536}
+    ] },
+    { "name": "Page", "enum": [{"name": "Overview", "tag": 0}, {"name": "Cases", "tag": 1}, {"name": "Runs", "tag": 2}, {"name": "Guide", "tag": 3}, {"name": "Other", "tag": 4}] },
+    { "name": "RunFact", "enum": [{"name": "NotAsked", "tag": 0}, {"name": "Missing", "tag": 1}, {"name": "Current", "tag": 2}, {"name": "Archived", "tag": 3}] },
+    { "name": "PageFacts", "struct": [
+      {"name": "page", "type": "Page"},
+      {"name": "is_case_named", "type": "bool"},
+      {"name": "has_runs", "type": "bool"},
+      {"name": "is_in_catalog", "type": "bool"},
+      {"name": "run", "type": "RunFact"},
+      {"name": "archive", "type": "Option<bytes>", "max_bytes": 65536}
+    ] },
+    { "name": "Source", "enum": [{"name": "Scenario", "tag": 0}, {"name": "History", "tag": 1}, {"name": "Current", "tag": 2}, {"name": "Run", "tag": 3}, {"name": "Nothing", "tag": 4}] },
+    { "name": "PagePlan", "struct": [
+      {"name": "flaw", "type": "Option<Flaw>"},
+      {"name": "source", "type": "Source"},
+      {"name": "is_archive", "type": "bool"}
+    ] }
+  ],
+  "operations": [
+    { "name": "refusal_status", "domain": 5, "op": 1, "kind": "n1", "request": {"type": "Flaw"}, "reply": {"type": "u32"} },
+    { "name": "same_origin", "domain": 5, "op": 2, "kind": "n1", "request": {"type": "OriginCheck"}, "reply": {"type": "bool"} },
+    { "name": "guard", "domain": 5, "op": 3, "kind": "n1", "request": {"type": "GuardRequest"}, "reply": {"type": "Option<Flaw>"} },
+    { "name": "local_gate", "domain": 5, "op": 4, "kind": "n1", "request": {"type": "LocalRequest"}, "reply": {"type": "Option<Flaw>"} },
+    { "name": "lan_gate", "domain": 5, "op": 5, "kind": "n1", "request": {"type": "LanRequest"}, "reply": {"type": "LanRoute"} },
+    { "name": "after_access", "domain": 5, "op": 6, "kind": "n1", "request": {"type": "AccessEnd"}, "reply": {"type": "AfterAccess"} },
+    { "name": "crossing", "domain": 5, "op": 7, "kind": "n2", "request": {"type": "ForwardRequest"}, "reply": {"type": "Crossing"} },
+    { "name": "is_passed_back", "domain": 5, "op": 8, "kind": "n1", "request": {"type": "bytes", "max_bytes": 65536}, "reply": {"type": "bool"} },
+    { "name": "public_location", "domain": 5, "op": 9, "kind": "n2", "request": {"type": "Redirect"}, "reply": {"type": "Option<bytes>", "max_bytes": 131136} },
+    { "name": "local_access", "domain": 5, "op": 10, "kind": "n1", "request": {"type": "ConnectRequest"}, "reply": {"type": "LocalAnswer"} },
+    { "name": "session_token", "domain": 5, "op": 11, "kind": "n2", "request": {"type": "bytes", "max_bytes": 65536}, "reply": {"type": "Option<bytes>", "max_bytes": 64} },
+    { "name": "authorize", "domain": 5, "op": 12, "kind": "n2", "request": {"type": "PublicRequest"}, "reply": {"type": "PublicAnswer"} },
+    { "name": "redeem", "domain": 5, "op": 13, "kind": "n2", "request": {"type": "RedeemRequest"}, "reply": {"type": "RedeemAnswer"} },
+    { "name": "issue", "domain": 5, "op": 14, "kind": "n1", "request": {"type": "IssueRequest"}, "reply": {"type": "Option<Issued>"} },
+    { "name": "body_limit", "domain": 5, "op": 15, "kind": "n1", "request": {"type": "BodyKind"}, "reply": {"type": "u32"} },
+    { "name": "link_expiry", "domain": 5, "op": 16, "kind": "n1", "request": {"type": "i64"}, "reply": {"type": "Option<i64>"} },
+    { "name": "valid_link", "domain": 5, "op": 17, "kind": "n2", "request": {"type": "ReportLink"}, "reply": {"type": "bool"} },
+    { "name": "byte_range", "domain": 5, "op": 18, "kind": "n1", "request": {"type": "RangeRequest"}, "reply": {"type": "RangeAnswer"} },
+    { "name": "form_head", "domain": 5, "op": 19, "kind": "n1", "request": {"type": "FormHead"}, "reply": {"type": "Option<Flaw>"} },
+    { "name": "form_body", "domain": 5, "op": 20, "kind": "n1", "request": {"type": "FormBody"}, "reply": {"type": "Option<Flaw>"} },
+    { "name": "takes_adapter_token", "domain": 5, "op": 21, "kind": "n1", "request": {"type": "Sender"}, "reply": {"type": "bool"} },
+    { "name": "is_report", "domain": 5, "op": 22, "kind": "n1", "request": {"type": "ReportPath"}, "reply": {"type": "bool"} },
+    { "name": "page_kind", "domain": 5, "op": 23, "kind": "n1", "request": {"type": "bytes", "max_bytes": 65536}, "reply": {"type": "Page"} },
+    { "name": "page_plan", "domain": 5, "op": 24, "kind": "n1", "request": {"type": "PageFacts"}, "reply": {"type": "PagePlan"} },
+    { "name": "spec_name", "domain": 5, "op": 25, "kind": "n1", "request": {"type": "bytes", "max_bytes": 65536}, "reply": {"type": "bytes", "max_bytes": 65600} }
+  ]
+}

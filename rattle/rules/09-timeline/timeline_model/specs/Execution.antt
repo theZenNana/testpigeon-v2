@@ -1,0 +1,71 @@
+-- Whether what was observed of a deterministic run fits its plan.
+
+from Prim.Native.Nat use suc
+from Rattle.timeline_model.specs.Words use CASE, FALSE, FIELD_EMPTY, PASSED, ROW_ABSENT, ROW_EXISTS, SKIPPED
+from Rattle.timeline_wire.types use
+    codec-Execution, codec-ExecutionRecord, codec-NamedStep, codec-ObservedStep, codec-PlannedStep
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_paths.specs.Text use belongs, word
+from Rattle.tp2_paths.types use Name
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ, ◌&&◌, ◌++◌, ◌∷◌, ◌||◌
+
+-- 36 is `$`.
+abbrev pub are_plain : List ℕ → Bool
+are_plain [] = true
+are_plain (byte ∷ rest) = (eqb byte 36 || belongs Name byte) && are_plain rest
+
+abbrev pub is_plain : List ℕ → Bool
+is_plain text = ltb 0 (length text) && leb (length text) 80 && are_plain text
+
+abbrev pub shows_action : Option (List ℕ) → Bool
+shows_action None = false
+shows_action (Some action) = leb (length action) 40 && word Name action
+
+-- 32 is a space.
+abbrev pub expected : codec-PlannedStep → List ℕ
+expected it = cond (same it.phase CASE) it.node (it.phase ++ 32 ∷ it.node)
+
+abbrev pub is_off : (verify_db : Option (List ℕ)) → Bool
+is_off None = false
+is_off (Some verify) = same verify FALSE
+
+abbrev pub may_skip : (node : List ℕ) → (verify_db : Option (List ℕ)) → Bool
+may_skip node verify_db = is_off verify_db && (same node ROW_EXISTS || same node ROW_ABSENT || same node FIELD_EMPTY)
+
+-- 9223372036854775808 is the sign bit: from it on, a score is below 0.
+abbrev pub is_time : (duration : Option ℕ) → Bool
+is_time None = false
+is_time (Some bits) = ltb bits 9223372036854775808
+
+abbrev pub is_passed : (verify_db : Option (List ℕ)) → codec-PlannedStep → codec-ObservedStep → Bool
+is_passed verify_db plan seen = same seen.status PASSED || same seen.status SKIPPED && may_skip plan.node verify_db
+
+abbrev pub flaw :
+  (verify_db : Option (List ℕ)) → (at : ℕ) → codec-PlannedStep → codec-ObservedStep → Option codec-ExecutionRecord
+flaw verify_db at plan seen =
+    cond (not (is_plain plan.phase && is_plain plan.node)) (Some (codec-ExecutionRecord.NotPlain at)) (
+    cond (not (same seen.name (expected plan)))
+      (Some (codec-ExecutionRecord.Renamed (record { step = at; expected = expected plan }))) (
+    cond (not (is_passed verify_db plan seen)) (Some (codec-ExecutionRecord.NotPassed at)) (
+    cond (is_time seen.duration) None (Some (codec-ExecutionRecord.NoDuration at)))))
+
+abbrev pub named : codec-PlannedStep → codec-NamedStep
+named plan = record { expected = expected plan; shows_action = shows_action plan.action }
+
+-- `done`: the steps before the place `at`, which all fit.
+abbrev pub record_from :
+  (verify_db : Option (List ℕ)) → (at : ℕ) → (done : List codec-NamedStep) → List codec-PlannedStep
+    → List codec-ObservedStep → codec-ExecutionRecord
+record_from _ _ done [] _ = codec-ExecutionRecord.Ready done
+record_from _ _ _ (_ ∷ _) [] = codec-ExecutionRecord.OtherCount
+record_from verify_db at done (plan ∷ plans) (seen ∷ steps) =
+    elim (flaw verify_db at plan seen) [
+      Some it ↦ it
+    | None ↦ record_from verify_db (suc at) (done ++ [ named plan ]) plans steps
+    ]
+
+abbrev pub execution_record : codec-Execution → codec-ExecutionRecord
+execution_record it =
+    cond (eqb (length it.planned) 0 || not (eqb (length it.planned) (length it.observed))) codec-ExecutionRecord.OtherCount
+      (record_from it.verify_db 0 [] it.planned it.observed)

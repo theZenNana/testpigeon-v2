@@ -1,0 +1,79 @@
+//! What every form of the console passes before its fields are read.
+
+use crate::origin::is_sent;
+use crate::text::{lowered, number, skip_spaces};
+use crate::{FORM, STDIO};
+use http_wire::{BodyKind, Flaw, FormBody, FormHead, Sender};
+use tp2_paths::text::{Class, after, word};
+
+/// The most bytes of a form, which fits a selection of about a thousand cases.
+const MAX_FORM: u32 = 262144;
+
+/// The most characters of a body that carries a code. A code has 64.
+const MAX_CODE: u32 = 256;
+
+/// Applies where TypeScript reads a body. It stops there and refuses the request.
+pub fn body_limit(kind: &BodyKind) -> u32
+    ensures { result ≡ specs.body_limit kind.now }
+{
+    match kind {
+        BodyKind::Code => MAX_CODE,
+        BodyKind::Form => MAX_FORM,
+    }
+}
+
+/// The type of an HTML form, in any case, with or without parameters.
+fn is_form(content_type: &[u8]) -> bool
+    ensures { result ≡ specs.is_form content_type.now }
+{
+    let small = lowered(content_type);
+    match after(&FORM, &small) {
+        Some(rest) => matches!(skip_spaces(rest), [] | [59, ..]),
+        None => false,
+    }
+}
+
+/// Digits that write more than a form may have.
+fn is_too_long(length: &[u8]) -> bool
+    ensures { result ≡ specs.is_too_long length.now }
+{
+    word(Class::Digit, length) && number(length) > MAX_FORM as u64
+}
+
+/// Applies before the body of a form is read. A length that is missing or is no number is left to the limit of the reader.
+pub fn form_head(it: &FormHead) -> Option<Flaw>
+    ensures { result ≡ specs.form_head it.now }
+{
+    let is_right = match &it.content_type {
+        Some(content_type) => is_form(content_type),
+        None => false,
+    };
+    if !is_right {
+        return Some(Flaw::NotForm);
+    }
+    match &it.content_length {
+        Some(length) => if is_too_long(length) { Some(Flaw::TooLarge) } else { None },
+        None => None,
+    }
+}
+
+/// Applies after the body was read. The token is there exactly once, and it is the right one, compared outside in constant time.
+pub fn form_body(it: &FormBody) -> Option<Flaw>
+    ensures { result ≡ specs.form_body it.now }
+{
+    if !it.is_read {
+        Some(Flaw::Unreadable)
+    } else if it.tokens == 1 && it.is_token_right {
+        None
+    } else {
+        Some(Flaw::ExpiredForm)
+    }
+}
+
+/// Applies to a form that starts runs. The adapter of the MCP client has a token of its own, which opens only a new launch and
+/// never the rerun of a run.
+pub fn takes_adapter_token(it: &Sender) -> bool
+    ensures { result ≡ specs.takes_adapter_token it.now }
+{
+    !it.is_rerun && is_sent(&it.client, &STDIO)
+}

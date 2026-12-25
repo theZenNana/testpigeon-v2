@@ -1,0 +1,91 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use [], false, length, ◌++◌, ◌+◌, ◌≡◌, ◌≤◌
+from Rattle.record_project.crate.given use
+    automation-all_ask-given, automation-are_same-given, automation-catalog_rows-given, automation-is_engine-given,
+    automation-models_of-given, automation-plays-given, automation-reviewed-given, automation-stage_report-given,
+    launches-review_models-given, steps-holds-given, steps-says-given, steps-text_in-given, steps-verb_in-given,
+    steps-verb_of_name-given
+use Rattle.record_project.specs as specs
+
+-- What is left to read gives the same answer as the whole.
+abbrev pub automation-catalog_rows {𝓁} : automation-catalog_rows-given {𝓁, _}
+automation-catalog_rows = record {
+  loop-entry = λ now.
+      now.rows ++ specs.rows now.args.it.now.with_archive now.entry-iterator ≡ specs.catalog_rows now.args.it.now;
+}
+
+abbrev pub automation-are_same {𝓁} : automation-are_same-given {𝓁, _}
+automation-are_same = record {
+  loop-left = λ now. specs.are_same now.left.now now.right.now ≡ specs.are_same now.args.left.now now.args.right.now;
+  loop-left-measure = λ now. length now.left;
+}
+
+abbrev pub automation-all_ask {𝓁} : automation-all_ask-given {𝓁, _}
+automation-all_ask = record {
+  loop-run = λ now. specs.all_ask now.reviewers.now now.run-iterator ≡ specs.all_ask now.args.reviewers.now now.args.runs.now;
+}
+
+abbrev pub automation-models_of {𝓁} : automation-models_of-given {𝓁, _}
+automation-models_of = record {
+  loop-run = λ now. specs.models_of now.models now.run-iterator ≡ specs.models_of [] now.args.runs.now;
+}
+
+abbrev pub automation-reviewed {𝓁} : automation-reviewed-given {𝓁, _}
+automation-reviewed = record {
+  loop-run = λ now.
+      (now.count + specs.reviewed now.run-iterator ≡ specs.reviewed now.args.runs.now)
+      × (now.count + length now.run-iterator ≤ length now.args.runs.now);
+}
+
+abbrev pub automation-is_engine {𝓁} : automation-is_engine-given {𝓁, _}
+automation-is_engine = record { loop-run = λ now. specs.is_engine now.run-iterator ≡ specs.is_engine now.args.runs.now; }
+
+abbrev pub automation-plays {𝓁} : automation-plays-given {𝓁, _}
+automation-plays = record {
+  loop-run = λ now. specs.plays now.path.now now.run-iterator ≡ specs.plays now.args.path.now now.args.runs.now;
+}
+
+abbrev pub automation-stage_report {𝓁} : automation-stage_report-given {𝓁, _}
+automation-stage_report = record {
+  loop-entry = λ now.
+      (specs.complete_from now.args.it.now.runs now.is_staged now.count now.entry-iterator
+          ≡ specs.complete_from now.args.it.now.runs false 0 now.args.it.now.cases)
+      × (now.count + length now.entry-iterator ≤ length now.args.it.now.cases);
+}
+
+abbrev pub launches-review_models {𝓁} : launches-review_models-given {𝓁, _}
+launches-review_models = record {
+  loop-model = λ now.
+      now.missing ++ specs.missing now.args.it.now.answered now.model-iterator
+      ≡ specs.missing now.args.it.now.answered now.args.it.now.required;
+}
+
+abbrev pub steps-holds {𝓁} : steps-holds-given {𝓁, _}
+steps-holds = record {
+  loop-rest = λ now. specs.holds now.part.now now.rest.now ≡ specs.holds now.args.part.now now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub steps-says {𝓁} : steps-says-given {𝓁, _}
+steps-says = record {
+  loop-key = λ now. specs.says now.name.now now.key-iterator ≡ specs.says now.args.name.now now.args.keys.now;
+}
+
+abbrev pub steps-verb_in {𝓁} : steps-verb_in-given {𝓁, _}
+steps-verb_in = record {
+  loop-verb = λ now. specs.verb_from now.verb-iterator now.keys.now ≡ specs.verb_in now.args.keys.now;
+}
+
+abbrev pub steps-verb_of_name {𝓁} : steps-verb_of_name-given {𝓁, _}
+steps-verb_of_name = record {
+  loop-verb = λ now. specs.named_from now.verb-iterator now.name.now ≡ specs.verb_of_name now.args.name.now;
+}
+
+abbrev pub steps-text_in {𝓁} : steps-text_in-given {𝓁, _}
+steps-text_in = record {
+  loop-key = λ now.
+      (specs.text_from now.at now.key-iterator ≡ specs.text_in now.args.keys.now)
+      × (now.at + length now.key-iterator ≤ length now.args.keys.now);
+}

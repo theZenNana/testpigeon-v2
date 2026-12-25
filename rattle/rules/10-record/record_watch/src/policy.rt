@@ -1,0 +1,81 @@
+//! What a load that took too long stops, and what its report says about the lists the page was waiting for.
+
+use crate::{CUBES_LIST, CUBE_PAGE, EVAL, FLOW_CLOSE, FLOW_STEP, REQUEST, SUCCESS};
+use record_wire::{Guard, Guarded, ListCall, Message, Moment, PendingLists, SlowStart};
+use tp2_model::names::same;
+use tp2_paths::text::{Class, after, cut, word};
+
+/// Whether a node goes on after a load took too long. An evaluation and the teardown always run. A step of a ported flow
+/// is never cut, because it may hold a write or its undo. Any other node is refused before and after it runs. An error of
+/// the node itself then also names the load, unless it is that very refusal.
+pub fn guard_node(it: &Guarded) -> Guard
+    ensures { result ≡ specs.guard_node it.now }
+{
+    let is_free = same(&it.node, &EVAL) || same(&it.node, &FLOW_CLOSE);
+    match it.moment {
+        Moment::Before | Moment::Passed => {
+            if it.is_exceeded && !is_free && !same(&it.node, &FLOW_STEP) { Guard::Refuse } else { Guard::Go }
+        }
+        Moment::Failed(is_own) => {
+            if it.is_exceeded && !is_free && !is_own { Guard::Explain } else { Guard::Rethrow }
+        }
+    }
+}
+
+/// `<pack>/<cube>`, both of small letters, digits and `-`.
+fn is_cube(cube: &[u8]) -> bool
+    ensures { result ≡ specs.is_cube cube.now }
+{
+    match cut(47, cube) {
+        Some((pack, name)) => word(Class::Slug, pack) && word(Class::Slug, name),
+        None => false,
+    }
+}
+
+/// What one message of the page's socket means for the timing of its lists. Only the request for a list of a valid cube
+/// starts one, and only the end of a pending request ends one.
+pub fn list_call(it: &Message) -> ListCall
+    ensures { result ≡ specs.list_call it.now }
+{
+    match it {
+        Message::Sent(sent) => {
+            let is_valid = match &sent.cube {
+                Some(cube) => is_cube(cube),
+                None => false,
+            };
+            if same(&sent.kind, &REQUEST) && same(&sent.method, &CUBES_LIST) && is_valid { ListCall::Start } else { ListCall::Ignore }
+        }
+        Message::Received(received) => {
+            if received.has_exit && received.is_pending { ListCall::Done(same(&received.exit, &SUCCESS)) } else { ListCall::Ignore }
+        }
+    }
+}
+
+/// The second of the run in which the load started. A load from before the run counts from its start, and so does a
+/// difference outside 64 bits.
+pub fn start_second(it: &SlowStart) -> u64
+    ensures { result ≡ specs.start_second it.now }
+{
+    match it.started_at.checked_sub(it.run_started_at) {
+        Some(elapsed) if elapsed > 0 => elapsed as u64 / 1000,
+        _ => 0,
+    }
+}
+
+/// The places of the pending lists of the cube that this page shows.
+pub fn pending_lists(it: &PendingLists) -> Vec<u64>
+    ensures { result ≡ specs.pending_lists it.now }
+{
+    let mut places = Vec::new();
+    let Some(shown) = after(&CUBE_PAGE, &it.path) else {
+        return places;
+    };
+    let mut at: usize = 0;
+    for cube in &it.cubes {
+        if same(cube, shown) {
+            places.push(at as u64);
+        }
+        at += 1;
+    }
+    places
+}

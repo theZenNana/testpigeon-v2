@@ -1,0 +1,52 @@
+-- What stops the recorder before it opens a browser, which display it uses, and when its film is whole.
+
+from Prim.Native.Nat use suc
+from Rattle.record_model.specs.Words use TRUE, WAYLAND
+from Rattle.record_wire.types use codec-Display, codec-Film, codec-Launch, codec-LaunchFlaw, codec-Screen
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_paths.specs use after, word
+from Rattle.tp2_paths.types use text-Class
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, not, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub is_database_off : Option (List ℕ) → Bool
+is_database_off None = false
+is_database_off (Some value) = not (same value TRUE)
+
+abbrev pub check_launch : codec-Launch → Option codec-LaunchFlaw
+check_launch it =
+    cond (not it.has_slug || not it.has_title) (Some codec-LaunchFlaw.Usage) (
+    cond (not it.has_options) (Some codec-LaunchFlaw.Options) (
+    cond (it.is_offline || it.is_test) (Some codec-LaunchFlaw.Offline) (
+    cond it.has_env_file (Some codec-LaunchFlaw.EnvFile) (
+    cond (is_database_off it.verify_db) (Some codec-LaunchFlaw.DatabaseOff) (
+    cond it.has_history None (Some codec-LaunchFlaw.NoHistory))))))
+
+abbrev pub is_number : Option (List ℕ) → Bool
+is_number None = false
+is_number (Some text) = word text-Class.Digit text
+
+abbrev pub is_socket : List ℕ → Bool
+is_socket name = is_number (after WAYLAND name)
+
+-- `at` names are read, `count` of them are sockets and the last of those stands at `found`.
+abbrev pub socket_from : (at count found : ℕ) → List (List ℕ) → codec-Display
+socket_from _ count found [] = cond (eqb count 1) (codec-Display.Socket found) (codec-Display.NotOne count)
+socket_from at count found (name ∷ rest) =
+    cond (is_socket name) (socket_from (suc at) (suc count) at rest) (socket_from (suc at) count found rest)
+
+abbrev pub pick_socket : List (List ℕ) → codec-Display
+pick_socket names = socket_from 0 0 0 names
+
+abbrev pub pick_display : codec-Screen → codec-Display
+pick_display it =
+    cond it.has_wayland codec-Display.Wayland (
+    cond it.has_x11 codec-Display.Other (
+    cond (not it.has_runtime) codec-Display.NoRuntime (pick_socket it.sockets)))
+
+abbrev pub is_passed : (login : Option Bool) → Bool
+is_passed None = false
+is_passed (Some passed) = passed
+
+abbrev pub is_film_complete : codec-Film → Bool
+is_film_complete it = is_passed it.login && eqb it.shots it.steps && not it.is_look_pending

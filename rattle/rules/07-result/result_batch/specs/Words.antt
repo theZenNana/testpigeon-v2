@@ -1,0 +1,115 @@
+-- The texts the rules name, written byte by byte and not read from the code: a text changed only in `src/` fails its proof.
+
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌
+
+-- `invitation:`
+abbrev pub INVITATION : List ℕ
+INVITATION = [ 105, 110, 118, 105, 116, 97, 116, 105, 111, 110, 58 ]
+
+-- `shared`
+abbrev pub SHARED : List ℕ
+SHARED = [ 115, 104, 97, 114, 101, 100 ]
+
+-- `auto`
+abbrev pub AUTO : List ℕ
+AUTO = [ 97, 117, 116, 111 ]
+
+-- `multiple`
+abbrev pub MULTIPLE : List ℕ
+MULTIPLE = [ 109, 117, 108, 116, 105, 112, 108, 101 ]
+
+-- `cold`
+abbrev pub COLD : List ℕ
+COLD = [ 99, 111, 108, 100 ]
+
+-- `refused`
+abbrev pub REFUSED : List ℕ
+REFUSED = [ 114, 101, 102, 117, 115, 101, 100 ]
+
+-- `client`
+abbrev pub CLIENT : List ℕ
+CLIENT = [ 99, 108, 105, 101, 110, 116 ]
+
+-- `admin`
+abbrev pub ADMIN : List ℕ
+ADMIN = [ 97, 100, 109, 105, 110 ]
+
+-- `reader`
+abbrev pub READER : List ℕ
+READER = [ 114, 101, 97, 100, 101, 114 ]
+
+-- `dashboard`
+abbrev pub DASHBOARD : List ℕ
+DASHBOARD = [ 100, 97, 115, 104, 98, 111, 97, 114, 100 ]
+
+-- `tenant`
+abbrev pub TENANT : List ℕ
+TENANT = [ 116, 101, 110, 97, 110, 116 ]
+
+-- `role`
+abbrev pub ROLE : List ℕ
+ROLE = [ 114, 111, 108, 101 ]
+
+-- `login`
+abbrev pub LOGIN : List ℕ
+LOGIN = [ 108, 111, 103, 105, 110 ]
+
+-- `validation`
+abbrev pub VALIDATION : List ℕ
+VALIDATION = [ 118, 97, 108, 105, 100, 97, 116, 105, 111, 110 ]
+
+-- `denied`
+abbrev pub DENIED : List ℕ
+DENIED = [ 100, 101, 110, 105, 101, 100 ]
+
+-- `language`
+abbrev pub LANGUAGE : List ℕ
+LANGUAGE = [ 108, 97, 110, 103, 117, 97, 103, 101 ]
+
+-- `mail`
+abbrev pub MAIL : List ℕ
+MAIL = [ 109, 97, 105, 108 ]
+
+-- `identity`
+abbrev pub IDENTITY : List ℕ
+IDENTITY = [ 105, 100, 101, 110, 116, 105, 116, 121 ]
+
+-- `chat`
+abbrev pub CHAT : List ℕ
+CHAT = [ 99, 104, 97, 116 ]
+
+-- `portal`
+abbrev pub PORTAL : List ℕ
+PORTAL = [ 112, 111, 114, 116, 97, 108 ]
+
+-- `done`
+abbrev pub DONE : List ℕ
+DONE = [ 100, 111, 110, 101 ]
+
+-- The bytes 89504e470d0a1a0a
+abbrev pub PNG : List ℕ
+PNG = [ 137, 80, 78, 71, 13, 10, 26, 10 ]
+
+-- The bytes 1a45dfa3
+abbrev pub EBML : List ℕ
+EBML = [ 26, 69, 223, 163 ]
+
+-- `page@`
+abbrev pub PAGE : List ℕ
+PAGE = [ 112, 97, 103, 101, 64 ]
+
+-- `.webm`
+abbrev pub WEBM : List ℕ
+WEBM = [ 46, 119, 101, 98, 109 ]
+
+-- `failed`
+abbrev pub FAILED : List ℕ
+FAILED = [ 102, 97, 105, 108, 101, 100 ]
+
+-- `/invitation-cold.ts`
+abbrev pub COLD_CASE : List ℕ
+COLD_CASE = [ 47, 105, 110, 118, 105, 116, 97, 116, 105, 111, 110, 45, 99, 111, 108, 100, 46, 116, 115 ]
+
+-- `/invitation-`
+abbrev pub INVITATION_CASE : List ℕ
+INVITATION_CASE = [ 47, 105, 110, 118, 105, 116, 97, 116, 105, 111, 110, 45 ]

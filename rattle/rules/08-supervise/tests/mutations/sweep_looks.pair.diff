@@ -1,0 +1,22 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: sweep
+# The processes are looked at 20 times. The pair looks once more in the specification and in the code.
+--- a/rules/08-supervise/supervise_model/specs/Sweep.antt
++++ b/rules/08-supervise/supervise_model/specs/Sweep.antt
+@@ -19,4 +19,4 @@
+ if_left left = cond (eqb (length left) 0) codec-SweepStep.Clean (codec-SweepStep.Kill left)
+ 
+ abbrev pub sweep : codec-Sweep → codec-SweepStep
+-sweep it = cond (leb 20 it.attempt) codec-SweepStep.Survived (if_left (leftovers it.group it.processes))
++sweep it = cond (leb 21 it.attempt) codec-SweepStep.Survived (if_left (leftovers it.group it.processes))
+--- a/rules/08-supervise/supervise_model/src/sweep.rt
++++ b/rules/08-supervise/supervise_model/src/sweep.rt
+@@ -31,7 +31,7 @@
+ pub fn sweep(it: &Sweep) -> SweepStep
+     ensures { result ≡ specs.sweep it.now }
+ {
+-    if it.attempt >= 20 {
++    if it.attempt >= 21 {
+         return SweepStep::Survived;
+     }
+     let left = leftovers(it.group, &it.processes);

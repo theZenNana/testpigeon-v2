@@ -1,0 +1,14 @@
+# expect: launch-check_launch.*has goals
+# The recorder refuses to start next to an `.env` file. The mutation starts.
+--- a/rules/10-record/record_model/src/launch.rt
++++ b/rules/10-record/record_model/src/launch.rt
+@@ -18,9 +18,6 @@
+     }
+     if it.is_offline || it.is_test {
+         return Some(LaunchFlaw::Offline);
+-    }
+-    if it.has_env_file {
+-        return Some(LaunchFlaw::EnvFile);
+     }
+     let is_off = match &it.verify_db {
+         Some(value) => !same(value, &TRUE),

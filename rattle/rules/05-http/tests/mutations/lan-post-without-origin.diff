@@ -1,0 +1,16 @@
+# expect: lan-lan_gate.*has goals
+# A POST from the network names its Origin. The mutation asks no request for one.
+--- a/rules/05-http/http_model/src/lan.rt
++++ b/rules/05-http/http_model/src/lan.rt
+@@ -86,9 +86,9 @@
+     }
+     let is_required = is_post(&it.method);
+     let is_own = if is_report {
+-        is_from(&it.origin, &HTTPS, &it.report_host, is_required)
++        is_from(&it.origin, &HTTPS, &it.report_host, false)
+     } else {
+-        is_from(&it.origin, &HTTPS, &it.console_host, is_required)
++        is_from(&it.origin, &HTTPS, &it.console_host, false)
+     };
+     if !is_own {
+         return LanRoute::Refused(Flaw::ForeignOrigin);

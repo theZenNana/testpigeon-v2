@@ -1,0 +1,13 @@
+# expect: runs-logged.*has goals
+# A call on another model than the expected one is a refusal. The mutation ignores the mismatch.
+--- a/rules/08-supervise/supervise_stage/src/runs.rt
++++ b/rules/08-supervise/supervise_stage/src/runs.rt
+@@ -81,7 +81,7 @@
+     };
+     match expected {
+         Some(expected) => match other_than(expected, log) {
+-            Some(other) => ActualModel::Other(copy(other)),
++            Some(_) => ActualModel::Used(copy(expected)),
+             None => ActualModel::Used(copy(expected)),
+         },
+         None => ActualModel::Used(copy(first)),

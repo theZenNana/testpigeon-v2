@@ -1,0 +1,13 @@
+# expect: issue-issue.*has goals
+# A link opens for 5 minutes. The mutation doubles that.
+--- a/rules/05-http/http_access/src/issue.rt
++++ b/rules/05-http/http_access/src/issue.rt
+@@ -3,7 +3,7 @@
+ use http_wire::{Credential, CredentialKind, IssueRequest, Issued};
+ 
+ /// A link opens for 5 minutes.
+-const CODE_TTL: i64 = 300000;
++const CODE_TTL: i64 = 600000;
+ /// A session lasts 365 days.
+ const SESSION_TTL: i64 = 31536000000;
+ 

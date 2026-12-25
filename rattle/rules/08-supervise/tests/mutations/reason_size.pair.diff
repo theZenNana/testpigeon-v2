@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: check_verdict
+# A reason has at most 500 characters. The pair allows one more in the specification and in the code.
+--- a/rules/08-supervise/supervise_reply/specs/Verdict.antt
++++ b/rules/08-supervise/supervise_reply/specs/Verdict.antt
+@@ -5,7 +5,7 @@
+ from RattleGenerated.Prelude use Bool, None, Option, Some, cond, false, true
+ 
+ abbrev pub said_ok : codec-Said → Option Bool
+-said_ok it = cond (between 1 500 it.reason_size) (Some it.ok) None
++said_ok it = cond (between 1 501 it.reason_size) (Some it.ok) None
+ 
+ abbrev pub verdict_of : Option Bool → codec-VerdictAnswer
+ verdict_of None = codec-VerdictAnswer.Invalid
+--- a/rules/08-supervise/supervise_reply/src/verdict.rt
++++ b/rules/08-supervise/supervise_reply/src/verdict.rt
+@@ -6,7 +6,7 @@
+ pub fn said_ok(it: &Said) -> Option<bool>
+     ensures { result ≡ specs.said_ok it.now }
+ {
+-    if it.reason_size >= 1 && it.reason_size <= 500 { Some(it.ok) } else { None }
++    if it.reason_size >= 1 && it.reason_size <= 501 { Some(it.ok) } else { None }
+ }
+ 
+ /// Applies to the check of a screen and to the check of an execution: only a text that is a full verdict with `ok` passes.

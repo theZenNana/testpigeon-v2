@@ -1,0 +1,73 @@
+-- How a whole run ended, and which of its parts say why, on which commit and on which target.
+
+from Prim.Native.Nat use suc
+from Rattle.result_model.specs.Words use
+    ATTEMPT_FAILED, BUDGET_EXHAUSTED, FAILED, FATAL, HTTP, HTTPS, INFRASTRUCTURE, INTERRUPTED, PASSED
+from Rattle.result_wire.types use
+    codec-CaseEnd, codec-Evidence, codec-FailureFacts, codec-FailureSource, codec-FoundEvidence, codec-RunEnd, codec-RunFacts,
+    codec-Status
+from Rattle.tp2_model.specs use is_some, same
+from Rattle.tp2_paths.specs use is_commit
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, not, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub is_text : Option (List ℕ) → (wanted : List ℕ) → Bool
+is_text None _ = false
+is_text (Some text) wanted = same text wanted
+
+abbrev pub is_reason : codec-CaseEnd → (wanted : List ℕ) → Bool
+is_reason it wanted = is_text it.reason wanted
+
+abbrev pub has_reason : (wanted : List ℕ) → List codec-CaseEnd → Bool
+has_reason _ [] = false
+has_reason wanted (it ∷ rest) = is_reason it wanted || has_reason wanted rest
+
+abbrev pub is_failed : codec-CaseEnd → Bool
+is_failed it = is_text it.status FAILED
+
+abbrev pub has_failed : List codec-CaseEnd → Bool
+has_failed [] = false
+has_failed (it ∷ rest) = is_failed it || has_failed rest
+
+abbrev pub is_error : List codec-CaseEnd → Bool
+is_error cases = has_reason INFRASTRUCTURE cases || has_reason FATAL cases || not (has_failed cases)
+
+abbrev pub status_of : codec-RunFacts → codec-Status
+status_of it =
+    cond it.is_success codec-Status.Passed (
+    cond (has_reason INTERRUPTED it.cases) codec-Status.Interrupted (
+    cond (is_error it.cases) codec-Status.Error codec-Status.Failed))
+
+abbrev pub is_diagnostic : codec-CaseEnd → Bool
+is_diagnostic it =
+    is_some it.reason && not (is_reason it PASSED) && not (is_reason it ATTEMPT_FAILED) && not (is_reason it BUDGET_EXHAUSTED)
+
+abbrev pub diagnostics : List codec-CaseEnd → List Bool
+diagnostics [] = []
+diagnostics (it ∷ rest) = is_diagnostic it ∷ diagnostics rest
+
+abbrev pub run_end : codec-RunFacts → codec-RunEnd
+run_end it = record { status = status_of it; diagnostics = diagnostics it.cases }
+
+abbrev pub failure_source : codec-FailureFacts → Option codec-FailureSource
+failure_source it =
+    cond it.has_step (Some codec-FailureSource.Step) (
+    cond it.has_collection (Some codec-FailureSource.Collection) (
+    cond it.has_setup (Some codec-FailureSource.Setup) (
+    cond it.has_reason (Some codec-FailureSource.NotRun) None)))
+
+abbrev pub first_commit_from : (at : ℕ) → List (List ℕ) → Option ℕ
+first_commit_from _ [] = None
+first_commit_from at (it ∷ rest) = cond (is_commit it) (Some at) (first_commit_from (suc at) rest)
+
+abbrev pub first_commit : List (List ℕ) → Option ℕ
+first_commit texts = first_commit_from 0 texts
+
+abbrev pub first_page_from : (at : ℕ) → List (List ℕ) → Option ℕ
+first_page_from _ [] = None
+first_page_from at (it ∷ rest) = cond (same it HTTPS || same it HTTP) (Some at) (first_page_from (suc at) rest)
+
+abbrev pub first_page : List (List ℕ) → Option ℕ
+first_page protocols = first_page_from 0 protocols
+
+abbrev pub run_evidence : codec-Evidence → codec-FoundEvidence
+run_evidence it = record { commit = first_commit it.commits; target = first_page it.protocols }

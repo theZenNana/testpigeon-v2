@@ -1,0 +1,14 @@
+# expect: `logins-logins` has goals
+# The name goes with the password. The mutation writes both after the mark.
+--- a/rules/06-redact/redact_model/src/logins.rt
++++ b/rules/06-redact/redact_model/src/logins.rt
+@@ -62,8 +62,8 @@
+     let mut rest = text;
+     while let [unit, next @ ..] = rest {
+         if at == 3 {
++            out.push(*unit);
+             if *unit == 64 {
+-                out.push(*unit);
+                 at = 0;
+             }
+         } else if at == 2 && *unit == 58 && is_login(next) {

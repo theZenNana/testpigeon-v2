@@ -1,0 +1,16 @@
+# expect: `opinion-status_of` has goals
+# Only three words are a status. The mutation takes any other one for unclear.
+--- a/rules/06-redact/redact_evidence/src/opinion.rt
++++ b/rules/06-redact/redact_evidence/src/opinion.rt
+@@ -92,10 +92,8 @@
+         Some(Status::Confirmed)
+     } else if is_same(&DISPUTED, text) {
+         Some(Status::Disputed)
+-    } else if is_same(&UNCLEAR, text) {
++    } else {
+         Some(Status::Unclear)
+-    } else {
+-        None
+     }
+ }
+ 

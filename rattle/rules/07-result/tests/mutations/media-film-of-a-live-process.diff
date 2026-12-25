@@ -1,0 +1,13 @@
+# expect: media-accepts_media.*has goals
+# A film is whole only after its process is gone. The mutation keeps it before that.
+--- a/rules/07-result/result_batch/src/media.rt
++++ b/rules/07-result/result_batch/src/media.rt
+@@ -42,7 +42,7 @@
+     }
+     match it.kind {
+         MediaKind::Shot => after(&PNG, &it.head).is_some(),
+-        MediaKind::Film => it.is_clean && is_film_name(&it.name) && after(&EBML, &it.head).is_some(),
++        MediaKind::Film => is_film_name(&it.name) && after(&EBML, &it.head).is_some(),
+     }
+ }
+ 

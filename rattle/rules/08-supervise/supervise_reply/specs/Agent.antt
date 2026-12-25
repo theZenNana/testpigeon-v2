@@ -1,0 +1,42 @@
+-- One run of agent-run in two answers.
+
+from Rattle.supervise_reply.specs.Words use DONE
+from Rattle.supervise_wire.types use codec-AgentAnswer, codec-AgentRun, codec-RunAsk, codec-RunFlaw, codec-RunStep
+from Rattle.tp2_model.specs use is_uuid, same
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, false, not, true, ◌&&◌, ◌||◌
+
+abbrev pub malformed : codec-RunFlaw
+malformed = record { is_malformed = true; bad_id = false; bad_runner = false; bad_model = false; }
+
+abbrev pub fields : (bad_id bad_runner bad_model : Bool) → Option codec-RunFlaw
+fields bad_id bad_runner bad_model =
+    cond (bad_id || bad_runner || bad_model)
+      (Some (record { is_malformed = false; bad_id = bad_id; bad_runner = bad_runner; bad_model = bad_model; })) None
+
+abbrev pub check_fields : codec-RunAsk → codec-AgentRun → Option codec-RunFlaw
+check_fields ask run =
+    fields (not (is_uuid run.run_id)) (not (same run.runner ask.runner)) (not (same run.model ask.model))
+
+abbrev pub check_end : (alive done : codec-AgentRun) → codec-RunStep
+check_end alive done =
+    cond (same done.run_id alive.run_id)
+      (cond (same done.state DONE && done.has_text) codec-RunStep.Reply codec-RunStep.NoReply)
+      codec-RunStep.OtherRun
+
+abbrev pub check_answer : codec-RunAsk → (alive : codec-AgentRun) → codec-AgentAnswer → codec-RunStep
+check_answer _ _ codec-AgentAnswer.NotJson = codec-RunStep.DoneNotJson
+check_answer _ _ codec-AgentAnswer.Malformed = codec-RunStep.DoneInvalid malformed
+check_answer ask alive (codec-AgentAnswer.Run done) =
+    elim (check_fields ask done) [ None ↦ check_end alive done | Some flaw ↦ codec-RunStep.DoneInvalid flaw ]
+
+abbrev pub check_done : codec-RunAsk → (alive : codec-AgentRun) → codec-RunStep
+check_done ask alive = elim ask.done [ None ↦ codec-RunStep.Attach | Some answer ↦ check_answer ask alive answer ]
+
+abbrev pub check_alive : codec-RunAsk → codec-AgentAnswer → codec-RunStep
+check_alive _ codec-AgentAnswer.NotJson = codec-RunStep.AliveNotJson
+check_alive _ codec-AgentAnswer.Malformed = codec-RunStep.AliveInvalid malformed
+check_alive ask (codec-AgentAnswer.Run alive) =
+    elim (check_fields ask alive) [ None ↦ check_done ask alive | Some flaw ↦ codec-RunStep.AliveInvalid flaw ]
+
+abbrev pub check_run : codec-RunAsk → codec-RunStep
+check_run ask = check_alive ask ask.alive

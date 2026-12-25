@@ -1,0 +1,84 @@
+-- The reason a child gave on stderr.
+
+from Prim.Native.Nat use suc
+from Rattle.supervise_stage.specs.Words use
+    CODE_AGENT, CODE_ANSWER, CODE_CAPTURE, CODE_CASE, CODE_ERROR, CODE_GEMINI, CODE_LITELLM, CODE_MODEL, CODE_PLAN,
+    CODE_PROOF, CODE_REFUSED, CODE_REPLY, CODE_STEP, CODE_SUMMARY, MARK
+from Rattle.supervise_stage.types use reason-Place
+from Rattle.supervise_wire.types use codec-ChildReason, codec-Refusal
+from Rattle.tp2_paths.specs use after, between
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub step_in : reason-Place → (byte : ℕ) → reason-Place
+step_in reason-Place.Start _ = reason-Place.Inside
+step_in reason-Place.Inside _ = reason-Place.Inside
+step_in reason-Place.Lead byte = cond (eqb byte 128) reason-Place.Middle reason-Place.Inside
+step_in reason-Place.Middle byte = cond (eqb byte 168 || eqb byte 169) reason-Place.Start reason-Place.Inside
+
+-- 10 is `\n`, 13 `\r`; 226 128 168 and 226 128 169 are U+2028 and U+2029.
+abbrev pub step : reason-Place → (byte : ℕ) → reason-Place
+step place byte =
+    cond (eqb byte 10 || eqb byte 13) reason-Place.Start (cond (eqb byte 226) reason-Place.Lead (step_in place byte))
+
+abbrev pub is_start : reason-Place → Bool
+is_start reason-Place.Start = true
+is_start reason-Place.Inside = false
+is_start reason-Place.Lead = false
+is_start reason-Place.Middle = false
+
+abbrev pub is_separator : List ℕ → Bool
+is_separator (a ∷ b ∷ c ∷ _) = eqb a 226 && eqb b 128 && (eqb c 168 || eqb c 169)
+is_separator _ = false
+
+abbrev pub ends_line : List ℕ → Bool
+ends_line [] = true
+ends_line (byte ∷ rest) = eqb byte 10 || eqb byte 13 || is_separator (byte ∷ rest)
+
+-- `size`: how many bytes the code has so far.
+abbrev pub code_from : (size : ℕ) → List ℕ → Bool
+code_from size [] = ltb 0 size
+code_from size (byte ∷ rest) =
+    cond (between 97 122 byte || eqb byte 45) (cond (leb 40 size) false (code_from (suc size) rest))
+      (ltb 0 size && ends_line (byte ∷ rest))
+
+abbrev pub is_code : List ℕ → Bool
+is_code text = code_from 0 text
+
+abbrev pub is_line : (code text : List ℕ) → Bool
+is_line code text = elim (after code text) [ None ↦ false | Some rest ↦ ends_line rest ]
+
+abbrev pub named : codec-Refusal → codec-ChildReason
+named refusal = codec-ChildReason.Named refusal
+
+abbrev pub reason_of : (line : List ℕ) → codec-ChildReason
+reason_of line =
+    cond (is_line CODE_GEMINI line) (named codec-Refusal.GeminiError) (
+    cond (is_line CODE_CAPTURE line) (named codec-Refusal.CaptureError) (
+    cond (is_line CODE_REFUSED line) (named codec-Refusal.ModelRefused) (
+    cond (is_line CODE_MODEL line) (named codec-Refusal.WrongModel) (
+    cond (is_line CODE_PROOF line) (named codec-Refusal.MissingProof) (
+    cond (is_line CODE_ANSWER line) (named codec-Refusal.NoAnswer) (
+    cond (is_line CODE_AGENT line) (named codec-Refusal.AgentRunFailed) (
+    cond (is_line CODE_REPLY line) (named codec-Refusal.InvalidReply) (
+    cond (is_line CODE_LITELLM line) (named codec-Refusal.LitellmFailed) (
+    cond (is_line CODE_STEP line) (named codec-Refusal.StepMismatch) (
+    cond (is_line CODE_PLAN line) (named codec-Refusal.NoPlan) (
+    cond (is_line CODE_SUMMARY line) (named codec-Refusal.NoSummary) (
+    cond (is_line CODE_CASE line) (named codec-Refusal.CaseChanged) (
+    cond (is_line CODE_ERROR line) (named codec-Refusal.Unexpected) codec-ChildReason.Silent)))))))))))))
+
+abbrev pub marker : (line : List ℕ) → Option codec-ChildReason
+marker line = elim (after MARK line) [ None ↦ None | Some code ↦ cond (is_code code) (Some (reason_of code)) None ]
+
+abbrev pub newer : Option codec-ChildReason → (found : codec-ChildReason) → codec-ChildReason
+newer None found = found
+newer (Some reason) _ = reason
+
+abbrev pub reason_from : (found : codec-ChildReason) → reason-Place → List ℕ → codec-ChildReason
+reason_from found _ [] = found
+reason_from found place (byte ∷ rest) =
+    reason_from (cond (is_start place) (newer (marker (byte ∷ rest)) found) found) (step place byte) rest
+
+abbrev pub child_reason : (stderr : List ℕ) → codec-ChildReason
+child_reason stderr = reason_from codec-ChildReason.Silent reason-Place.Start stderr

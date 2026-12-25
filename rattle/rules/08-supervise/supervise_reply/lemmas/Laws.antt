@@ -1,0 +1,41 @@
+-- What the answers of the models guarantee, beyond each function on its own.
+
+from Rattle.supervise_reply.specs.Agent use check_run
+from Rattle.supervise_reply.specs.Gateway use lite_step
+from Rattle.supervise_reply.specs.Opus use opus_step
+from Rattle.supervise_reply.specs.Triage use triage_step
+from Rattle.supervise_reply.specs.Verdict use check_verdict
+from Rattle.supervise_wire.types use
+    codec-GeminiAnswer, codec-GeminiDecision, codec-LiteAnswer, codec-LiteAsk, codec-LiteStep, codec-OpusAsk,
+    codec-OpusStep, codec-RunAsk, codec-RunStep, codec-Triage, codec-TriageStep, codec-VerdictAnswer, codec-VerdictAsk,
+    codec-VerdictText
+from RattleGenerated.Prelude use None, Some, false, leb, true, ◌≡◌
+
+-- One request to the gateway, whatever its answer was.
+pub nothing_is_sent_twice : (ask : codec-LiteAsk) (answer : codec-LiteAnswer)
+    → ask.sent ≡ Some answer → lite_step ask ≡ codec-LiteStep.Send → true ≡ false
+nothing_is_sent_twice ask answer sent again = grind
+
+pub nothing_is_sent_without_a_key : (ask : codec-LiteAsk) → ask.has_key ≡ false → lite_step ask ≡ codec-LiteStep.NoKey
+nothing_is_sent_without_a_key ask none = grind
+
+-- A start alone is no reply.
+pub run_without_an_end_is_no_reply : (ask : codec-RunAsk) → ask.done ≡ None → check_run ask ≡ codec-RunStep.Reply → true ≡ false
+run_without_an_end_is_no_reply ask none reply = grind
+
+-- From 0.5 up Opus is never asked, whatever it said before.
+pub enough_score_never_asks_opus : (it : codec-Triage) (decision : codec-GeminiDecision)
+    → it.gemini ≡ Some (codec-GeminiAnswer.Decision decision) → leb 4602678819172646912 decision.score ≡ true
+    → triage_step it ≡ codec-TriageStep.AskOpus → true ≡ false
+enough_score_never_asks_opus it decision answer enough ask = grind
+
+pub unusable_decision_stops : (it : codec-Triage)
+    → it.has_key ≡ true → it.gemini ≡ Some codec-GeminiAnswer.Unusable → triage_step it ≡ codec-TriageStep.Unavailable
+unusable_decision_stops it key answer = grind
+
+pub malformed_verdict_never_passes : (it : codec-VerdictAsk)
+    → it.text ≡ codec-VerdictText.Malformed → check_verdict it ≡ codec-VerdictAnswer.Accepted → true ≡ false
+malformed_verdict_never_passes it malformed accepted = grind
+
+pub stream_is_never_asked : (it : codec-OpusAsk) → it.is_stream ≡ true → opus_step it ≡ codec-OpusStep.Ask → true ≡ false
+stream_is_never_asked it stream ask = grind

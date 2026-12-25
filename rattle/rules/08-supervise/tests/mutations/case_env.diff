@@ -1,0 +1,14 @@
+# expect: case-check_case.*has goals
+# A .env in the engine would replace the model and the target. The mutation runs the case next to it.
+--- a/rules/08-supervise/supervise_model/src/case.rt
++++ b/rules/08-supervise/supervise_model/src/case.rt
+@@ -81,9 +81,6 @@
+     if it.pack_has_env {
+         return Some(CaseFlaw::PackEnv);
+     }
+-    if it.engine_has_env {
+-        return Some(CaseFlaw::EngineEnv);
+-    }
+     if !is_case(&it.path) {
+         return Some(CaseFlaw::BadPath);
+     }

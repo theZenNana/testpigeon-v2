@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: redact_full
+# A key has at least 10 units after its start. The pair takes 9, in the specification and in the code, so the proof still passes.
+--- a/rules/06-redact/redact_model/specs/Tokens.antt
++++ b/rules/06-redact/redact_model/specs/Tokens.antt
+@@ -110,7 +110,7 @@
+ -- 45 is `-` and 95 `_`.
+ abbrev pub is_joined : List ℕ → Bool
+ is_joined [] = false
+-is_joined (unit ∷ rest) = (eqb unit 45 || eqb unit 95) && is_long 10 rest
++is_joined (unit ∷ rest) = (eqb unit 45 || eqb unit 95) && is_long 9 rest
+ 
+ abbrev pub is_key_of : (start text : List ℕ) → Bool
+ is_key_of start text = elim (after start text) [ None ↦ false | Some rest ↦ is_joined rest ]
+--- a/rules/06-redact/redact_model/src/tokens.rt
++++ b/rules/06-redact/redact_model/src/tokens.rt
+@@ -162,7 +162,7 @@
+     ensures { result ≡ specs.is_key_of start.now text.now }
+ {
+     match after(start, text) {
+-        Some([unit, rest @ ..]) => (*unit == 45 || *unit == 95) && is_long(10, rest),
++        Some([unit, rest @ ..]) => (*unit == 45 || *unit == 95) && is_long(9, rest),
+         _ => false,
+     }
+ }

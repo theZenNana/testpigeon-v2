@@ -1,0 +1,162 @@
+//! The reason a child gave on stderr: its last line of the form `MSQA_STAGE_REFUSED <code>`. Nothing else of stderr is read.
+
+use crate::{
+    CODE_AGENT, CODE_ANSWER, CODE_CAPTURE, CODE_CASE, CODE_ERROR, CODE_GEMINI, CODE_LITELLM, CODE_MODEL, CODE_PLAN,
+    CODE_PROOF, CODE_REFUSED, CODE_REPLY, CODE_STEP, CODE_SUMMARY, MARK,
+};
+use supervise_wire::{ChildReason, Refusal};
+use tp2_paths::text::after;
+
+/// Where the next byte stands. A line ends with `\n`, `\r`, U+2028 or U+2029, the last two being E2 80 A8 and E2 80 A9 in UTF-8.
+#[derive(Clone, Copy)]
+pub enum Place {
+    Start,
+    Inside,
+    /// After E2.
+    Lead,
+    /// After E2 80.
+    Middle,
+}
+
+fn step(place: Place, byte: u8) -> Place
+    ensures { result ≡ specs.step place byte }
+{
+    if byte == 10 || byte == 13 {
+        return Place::Start;
+    }
+    if byte == 226 {
+        return Place::Lead;
+    }
+    match place {
+        Place::Lead if byte == 128 => Place::Middle,
+        Place::Middle if byte == 168 || byte == 169 => Place::Start,
+        _ => Place::Inside,
+    }
+}
+
+fn is_start(place: Place) -> bool
+    ensures { result ≡ specs.is_start place }
+{
+    match place {
+        Place::Start => true,
+        Place::Inside | Place::Lead | Place::Middle => false,
+    }
+}
+
+/// The line ends here.
+fn ends_line(text: &[u8]) -> bool
+    ensures { result ≡ specs.ends_line text.now }
+{
+    match text {
+        [] => true,
+        [226, 128, 168 | 169, ..] => true,
+        [byte, ..] => *byte == 10 || *byte == 13,
+    }
+}
+
+/// The rest of the line is a code: 1 to 40 of `a-z -`.
+fn is_code(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_code text.now }
+{
+    let mut size: usize = 0;
+    let mut rest = text;
+    while let [byte, next @ ..] = rest {
+        if !((*byte >= 97 && *byte <= 122) || *byte == 45) {
+            return size > 0 && ends_line(rest);
+        }
+        if size >= 40 {
+            return false;
+        }
+        size += 1;
+        rest = next;
+    }
+    size > 0
+}
+
+/// The rest of the line is exactly this code.
+fn is_line(code: &[u8], text: &[u8]) -> bool
+    ensures { result ≡ specs.is_line code.now text.now }
+{
+    match after(code, text) {
+        Some(rest) => ends_line(rest),
+        None => false,
+    }
+}
+
+/// The refusal a code names. A code nobody knows names none.
+fn reason_of(line: &[u8]) -> ChildReason
+    ensures { result ≡ specs.reason_of line.now }
+{
+    if is_line(&CODE_GEMINI, line) {
+        return ChildReason::Named(Refusal::GeminiError);
+    }
+    if is_line(&CODE_CAPTURE, line) {
+        return ChildReason::Named(Refusal::CaptureError);
+    }
+    if is_line(&CODE_REFUSED, line) {
+        return ChildReason::Named(Refusal::ModelRefused);
+    }
+    if is_line(&CODE_MODEL, line) {
+        return ChildReason::Named(Refusal::WrongModel);
+    }
+    if is_line(&CODE_PROOF, line) {
+        return ChildReason::Named(Refusal::MissingProof);
+    }
+    if is_line(&CODE_ANSWER, line) {
+        return ChildReason::Named(Refusal::NoAnswer);
+    }
+    if is_line(&CODE_AGENT, line) {
+        return ChildReason::Named(Refusal::AgentRunFailed);
+    }
+    if is_line(&CODE_REPLY, line) {
+        return ChildReason::Named(Refusal::InvalidReply);
+    }
+    if is_line(&CODE_LITELLM, line) {
+        return ChildReason::Named(Refusal::LitellmFailed);
+    }
+    if is_line(&CODE_STEP, line) {
+        return ChildReason::Named(Refusal::StepMismatch);
+    }
+    if is_line(&CODE_PLAN, line) {
+        return ChildReason::Named(Refusal::NoPlan);
+    }
+    if is_line(&CODE_SUMMARY, line) {
+        return ChildReason::Named(Refusal::NoSummary);
+    }
+    if is_line(&CODE_CASE, line) {
+        return ChildReason::Named(Refusal::CaseChanged);
+    }
+    if is_line(&CODE_ERROR, line) {
+        return ChildReason::Named(Refusal::Unexpected);
+    }
+    ChildReason::Silent
+}
+
+/// The reason in this line, or nothing when the line is no marker.
+fn marker(line: &[u8]) -> Option<ChildReason>
+    ensures { result ≡ specs.marker line.now }
+{
+    match after(&MARK, line) {
+        Some(code) if is_code(code) => Some(reason_of(code)),
+        _ => None,
+    }
+}
+
+/// The reason of the last marker of stderr. A last marker with an unknown code hides the ones before it.
+pub fn child_reason(stderr: &[u8]) -> ChildReason
+    ensures { result ≡ specs.child_reason stderr.now }
+{
+    let mut found = ChildReason::Silent;
+    let mut place = Place::Start;
+    let mut rest = stderr;
+    while let [byte, next @ ..] = rest {
+        if is_start(place) {
+            if let Some(reason) = marker(rest) {
+                found = reason;
+            }
+        }
+        place = step(place, *byte);
+        rest = next;
+    }
+    found
+}

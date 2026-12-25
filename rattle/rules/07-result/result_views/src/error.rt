@@ -1,0 +1,212 @@
+//! The short form of an error: its first line, and the line with the values when the error compares two.
+
+use crate::{AT, CARET, ELLIPSIS, EXPECTED, GOT};
+use result_wire::{ErrorSummary, ErrorTexts, NextLine, Whole};
+use tp2_model::names::same;
+use tp2_notes::text::{is_within, space};
+use tp2_paths::text::{after, copy, ends, head};
+use tp2_plan::text::trimmed;
+
+/// UTF-16 units of a line that is shown.
+const MOST: usize = 180;
+
+/// The first line that says something, after the first line of the error.
+#[derive(Drop)]
+pub struct Told {
+    /// Its place among the lines of the text.
+    pub at: u64,
+    /// The line without whitespace at either end.
+    pub text: Vec<u8>,
+    /// It had no such whitespace.
+    pub is_bare: bool,
+}
+
+/// The step says all that the run says. The run may hold the same error cut short, with an ellipsis at its end.
+fn is_repeated(step: &[u8], run: &[u8]) -> bool
+    ensures { result ≡ specs.is_repeated step.now run.now }
+{
+    if ends(&ELLIPSIS, run) { after(&head(run.len() - 3, run), step).is_some() } else { after(run, step).is_some() }
+}
+
+/// Which of the two errors make up the text.
+fn whole_of(step: &[u8], run: &[u8]) -> Whole
+    ensures { result ≡ specs.whole_of step.now run.now }
+{
+    if is_repeated(step, run) {
+        if step.len() == 0 { Whole::Nothing } else { Whole::Step }
+    } else if step.len() == 0 {
+        Whole::Run
+    } else {
+        Whole::Both
+    }
+}
+
+/// The text itself. An empty line separates the error of the step from the one of the run.
+fn text_of(whole: Whole, step: &[u8], run: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.text_of whole step.now run.now }
+{
+    match whole {
+        Whole::Nothing => Vec::new(),
+        Whole::Step => copy(step),
+        Whole::Run => copy(run),
+        Whole::Both => {
+            let mut out = copy(step);
+            out.push(10);
+            out.push(10);
+            out.extend_from_slice(run);
+            out
+        }
+    }
+}
+
+/// The lines of a text. An empty text has one, which is empty.
+fn lines(text: &[u8]) -> Vec<Vec<u8>>
+    ensures { result ≡ specs.lines text.now }
+{
+    let mut out = Vec::new();
+    let mut line = Vec::new();
+    for byte in text {
+        if *byte == 10 {
+            out.push(line);
+            line = Vec::new();
+        } else {
+            line.push(*byte);
+        }
+    }
+    out.push(line);
+    out
+}
+
+/// The text from its first character that is no whitespace.
+fn start_of(text: &[u8]) -> &[u8]
+    ensures { result.now ≡ specs.start_of text.now }
+{
+    let mut inside: usize = 0;
+    let mut rest = text;
+    while let [_, next @ ..] = rest {
+        if inside > 0 {
+            inside -= 1;
+        } else {
+            let size = space(rest);
+            if size == 0 {
+                return rest;
+            }
+            inside = size - 1;
+        }
+        rest = next;
+    }
+    rest
+}
+
+/// A frame of a stack: whitespace, then `at `.
+fn is_frame(line: &[u8]) -> bool
+    ensures { result ≡ specs.is_frame line.now }
+{
+    let rest = start_of(line);
+    rest.len() < line.len() && after(&AT, rest).is_some()
+}
+
+/// The first line that is neither blank, nor a frame of a stack, nor the mark under a place in the code.
+fn first_told(lines: &[Vec<u8>]) -> Option<Told>
+    ensures { result ≡ specs.first_told lines.now }
+{
+    let mut at: usize = 1;
+    for line in lines {
+        let text = trimmed(line);
+        if text.len() > 0 && !same(&text, &CARET) && !is_frame(line) {
+            let is_bare = same(&text, line);
+            return Some(Told { at: at as u64, text, is_bare });
+        }
+        at = at.saturating_add(1);
+    }
+    None
+}
+
+/// A letter without an accent, a digit or `_`: what a word is made of.
+fn is_letter(byte: u8) -> bool
+    ensures { result ≡ specs.is_letter byte }
+{
+    (byte >= 48 && byte <= 57) || (byte >= 65 && byte <= 90) || byte == 95 || (byte >= 97 && byte <= 122)
+}
+
+/// The text starts with this word, in capitals or not, and the word ends there.
+fn starts_word(word: &[u8], text: &[u8]) -> bool
+    ensures { result ≡ specs.starts_word word.now text.now }
+{
+    let mut left = word;
+    let mut rest = text;
+    while let [first, others @ ..] = left {
+        let [byte, next @ ..] = rest else {
+            return false;
+        };
+        let small = if *byte >= 65 && *byte <= 90 { *byte + 32 } else { *byte };
+        if small != *first {
+            return false;
+        }
+        left = others;
+        rest = next;
+    }
+    match rest {
+        [byte, ..] => !is_letter(*byte),
+        [] => true,
+    }
+}
+
+/// `got` or `expected` stands in the text as a word of its own.
+fn compares(text: &[u8]) -> bool
+    ensures { result ≡ specs.compares text.now }
+{
+    let mut is_inside = false;
+    let mut rest = text;
+    while let [byte, next @ ..] = rest {
+        if !is_inside && (starts_word(&GOT, rest) || starts_word(&EXPECTED, rest)) {
+            return true;
+        }
+        is_inside = is_letter(*byte);
+        rest = next;
+    }
+    false
+}
+
+/// The line is shown as it is. One of 181 units that already ends with an ellipsis is cut to itself.
+fn is_kept(line: &[u8]) -> bool
+    ensures { result ≡ specs.is_kept line.now }
+{
+    is_within(line, MOST) || (is_within(line, 181) && ends(&ELLIPSIS, line))
+}
+
+/// The line that is shown after the first one: only in an error that compares two values, which puts them there.
+fn next_of(first: &[u8], rest: &[Vec<u8>]) -> Option<Told>
+    ensures { result ≡ specs.next_of first.now rest.now }
+{
+    let told = first_told(rest)?;
+    if compares(first) || compares(&told.text) { Some(told) } else { None }
+}
+
+/// What the page shows of these lines, and whether they hold more than that.
+fn brief(whole: Whole, lines: &[Vec<u8>]) -> ErrorSummary
+    ensures { result ≡ specs.brief whole lines.now }
+{
+    let [first, rest @ ..] = lines else {
+        return ErrorSummary { whole, is_first_cut: false, next: None, has_more: false };
+    };
+    let is_first_cut = !is_within(first, MOST);
+    match next_of(first, rest) {
+        Some(told) => {
+            let is_all = is_kept(first) && rest.len() == 1 && told.is_bare && is_kept(&told.text);
+            let next = Some(NextLine { at: told.at, is_cut: !is_within(&told.text, MOST) });
+            ErrorSummary { whole, is_first_cut, next, has_more: !is_all }
+        }
+        None => ErrorSummary { whole, is_first_cut, next: None, has_more: !(is_kept(first) && rest.len() == 0) },
+    }
+}
+
+/// The short form of the errors of a step and of its run.
+pub fn error_summary(it: &ErrorTexts) -> ErrorSummary
+    ensures { result ≡ specs.error_summary it.now }
+{
+    let step = trimmed(&it.step);
+    let run = trimmed(&it.run);
+    let whole = whole_of(&step, &run);
+    brief(whole, &lines(&text_of(whole, &step, &run)))
+}

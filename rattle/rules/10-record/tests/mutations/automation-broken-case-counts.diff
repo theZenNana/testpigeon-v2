@@ -1,0 +1,13 @@
+# expect: automation-completion.*has goals
+# A broken case says nothing about its stages. The mutation counts it.
+--- a/rules/10-record/record_project/src/automation.rt
++++ b/rules/10-record/record_project/src/automation.rt
+@@ -149,7 +149,7 @@
+ fn completion(it: &StageCase, runs: &[StageRun]) -> Option<bool>
+     ensures { result ≡ specs.completion runs.now it.now }
+ {
+-    if it.has_error || !plays(&it.path, runs) { None } else { it.completion }
++    if !plays(&it.path, runs) { None } else { it.completion }
+ }
+ 
+ /// The staged cases of a batch that are complete at their revision of now. Without any staged case there is no count.

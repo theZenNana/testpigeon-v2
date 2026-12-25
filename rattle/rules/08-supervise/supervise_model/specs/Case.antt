@@ -1,0 +1,53 @@
+-- The case file as it was queued.
+
+from Rattle.supervise_model.specs.Words use CASES, YAML, YML
+from Rattle.supervise_model.types use case-Segment
+from Rattle.supervise_wire.types use codec-CaseFile, codec-CaseFlaw
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_paths.specs use after, ends
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, not, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub is_name : case-Segment → Bool
+is_name case-Segment.Empty = false
+is_name case-Segment.Dot = false
+is_name case-Segment.Dots = false
+is_name case-Segment.Name = true
+
+abbrev pub after_dot : case-Segment → case-Segment
+after_dot case-Segment.Empty = case-Segment.Dot
+after_dot case-Segment.Dot = case-Segment.Dots
+after_dot case-Segment.Dots = case-Segment.Name
+after_dot case-Segment.Name = case-Segment.Name
+
+-- 47 is `/` and 46 `.`.
+abbrev pub normal_from : case-Segment → List ℕ → Bool
+normal_from segment [] = is_name segment
+normal_from segment (byte ∷ rest) =
+    cond (eqb byte 47) (is_name segment && normal_from case-Segment.Empty rest)
+      (normal_from (cond (eqb byte 46) (after_dot segment) case-Segment.Name) rest)
+
+abbrev pub is_normal : List ℕ → Bool
+is_normal text = normal_from case-Segment.Empty text
+
+abbrev pub is_case : (path : List ℕ) → Bool
+is_case path = elim (after CASES path) [ None ↦ false | Some rest ↦ is_normal rest && (ends YAML rest || ends YML rest) ]
+
+abbrev pub is_unchanged : (queued : List ℕ) → (actual : Option (List ℕ)) → Bool
+is_unchanged _ None = false
+is_unchanged queued (Some actual) = same actual queued
+
+abbrev pub check_digest : (queued actual : Option (List ℕ)) → Option codec-CaseFlaw
+check_digest None _ = Some codec-CaseFlaw.NoHash
+check_digest (Some queued) actual =
+    cond (ltb 0 (length queued))
+      (cond (is_unchanged queued actual) None (Some codec-CaseFlaw.Changed))
+      (Some codec-CaseFlaw.NoHash)
+
+abbrev pub check_case : codec-CaseFile → Option codec-CaseFlaw
+check_case it =
+    cond it.pack_has_env (Some codec-CaseFlaw.PackEnv) (
+    cond it.engine_has_env (Some codec-CaseFlaw.EngineEnv) (
+    cond (not (is_case it.path)) (Some codec-CaseFlaw.BadPath) (
+    cond (not it.is_in_place) (Some codec-CaseFlaw.NotRegular)
+      (check_digest it.queued it.actual))))

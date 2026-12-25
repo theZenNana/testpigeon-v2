@@ -1,0 +1,13 @@
+# expect: `paths-last_name` has goals
+# The name of the account never stays. The mutation takes it for the name of a file.
+--- a/rules/06-redact/redact_model/src/paths.rt
++++ b/rules/06-redact/redact_model/src/paths.rt
+@@ -22,7 +22,7 @@
+ {
+     let mut best: Vec<u32> = vec![126];
+     let mut name: Vec<u32> = Vec::new();
+-    let mut is_account = true;
++    let mut is_account = false;
+     for unit in text {
+         if is_stop(*unit) {
+             break;

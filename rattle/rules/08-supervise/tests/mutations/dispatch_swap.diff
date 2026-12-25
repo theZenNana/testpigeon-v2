@@ -1,0 +1,13 @@
+# expect: `run_rules` has goals
+# Each operation asks its own rule. The mutation asks the rule of agent-run for the environment of a child.
+--- a/rules/08-supervise/supervise_dispatch/src/lib.rt
++++ b/rules/08-supervise/supervise_dispatch/src/lib.rt
+@@ -26,7 +26,7 @@
+ {
+     match op {
+         1 => model_spec_reply_bytes(&model_spec(&model_spec_request(payload)?)),
+-        2 => child_env_reply_bytes(&child_env(&child_env_request(payload)?)),
++        2 => agent_env_reply_bytes(&agent_env(&agent_env_request(payload)?)),
+         3 => agent_env_reply_bytes(&agent_env(&agent_env_request(payload)?)),
+         4 => check_case_reply_bytes(&check_case(&check_case_request(payload)?)),
+         5 => sweep_reply_bytes(&sweep(&sweep_request(payload)?)),

@@ -1,0 +1,79 @@
+//! When a run that says it passed has really passed: a stage only with its proof and exit 0, a Playwright case only on exit 0 with
+//! steps that all passed.
+
+use crate::PASSED;
+use crate::reason::child_reason;
+use crate::runs::model_in;
+use supervise_wire::{ActualModel, ChildReason, PlaywrightGap, PlaywrightRun, StageAnswer, StageRun, Unproven};
+use tp2_model::names::same;
+
+/// The process ended by itself with code 0. One that a signal ended has no code.
+fn is_clean(code: Option<u32>) -> bool
+    ensures { result ≡ specs.is_clean code }
+{
+    match code {
+        Some(code) => code == 0,
+        None => false,
+    }
+}
+
+/// The reason of the child counts only when there is no proof at all: a proof that is there but wrong says enough by itself.
+fn reason_for(it: &StageRun) -> Option<ChildReason>
+    ensures { result ≡ specs.reason_for it.now }
+{
+    if it.is_missing { Some(child_reason(&it.stderr)) } else { None }
+}
+
+/// A run that did not pass keeps its own status, so a missing proof adds nothing to it.
+fn unproven(it: &StageRun, other_model: Option<Vec<u8>>) -> StageAnswer
+    ensures { result ≡ specs.unproven it.now other_model }
+{
+    if !it.has_passed {
+        return StageAnswer::Quiet;
+    }
+    StageAnswer::Unproven(Unproven { other_model, child: reason_for(it) })
+}
+
+/// Applies to a run with a stage. Its model is the one of the proof, and neither the summary nor the log of the checks may name
+/// another. A run that passed must also have ended with 0.
+pub fn check_stage(it: &StageRun) -> StageAnswer
+    ensures { result ≡ specs.check_stage it.now }
+{
+    if it.proof.is_none() {
+        return unproven(it, None);
+    }
+    if let ActualModel::Other(other) = model_in(&it.evidence, &it.proof) {
+        return unproven(it, Some(other));
+    }
+    if it.has_passed && !is_clean(it.code) { StageAnswer::BadExit } else { StageAnswer::Proved }
+}
+
+/// The place of the first step that did not pass.
+fn first_unpassed(statuses: &[Vec<u8>]) -> Option<u32>
+    ensures { result ≡ specs.first_unpassed statuses.now }
+{
+    let mut at: u32 = 0;
+    for status in statuses {
+        if !same(status, &PASSED) {
+            return Some(at);
+        }
+        at = at.saturating_add(1);
+    }
+    None
+}
+
+/// Applies to a Playwright run whose summary says it passed: what shows that it did not.
+pub fn playwright_gap(it: &PlaywrightRun) -> Option<PlaywrightGap>
+    ensures { result ≡ specs.playwright_gap it.now }
+{
+    if !is_clean(it.code) {
+        return Some(PlaywrightGap::Exit);
+    }
+    if it.statuses.len() == 0 {
+        return Some(PlaywrightGap::NoSteps);
+    }
+    match first_unpassed(&it.statuses) {
+        Some(at) => Some(PlaywrightGap::Step(at)),
+        None => None,
+    }
+}

@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.timeline_model.specs.Lemmas.Laws use
+    accepted_is_complete, empty_plan_is_refused, failure_stays, no_task_is_lost, no_verb_shows_nothing, only_passed_fits,
+    tasks_are_sorted
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)

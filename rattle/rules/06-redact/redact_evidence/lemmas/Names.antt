@@ -1,0 +1,20 @@
+-- The model reads and writes other names, and the console gets its own back.
+
+from Rattle.redact_evidence.specs.Names use has_mark, hide_names, is_mark, is_word_next, show_names, side_of, word_of
+from RattleGenerated.Prelude use List, [], false, ℕ, ◌∷◌, ◌≡◌
+from std.Path use refl
+
+same_next : (at side : ℕ) (text : List ℕ) → is_word_next (hide_names at side text) ≡ is_word_next text
+same_next _ _ [] = refl
+same_next at side (unit ∷ rest) = grind
+
+names_come_back_from : (at side : ℕ) (text : List ℕ) → has_mark at side text ≡ false
+    → show_names at side (hide_names at side text) ≡ text
+names_come_back_from _ _ [] _ = refl
+names_come_back_from at side (unit ∷ rest) unmarked =
+    grind (unmarked, same_next (word_of at side unit) (side_of side unit) rest,
+      names_come_back_from (word_of at side unit) (side_of side unit) rest)
+
+-- A text in which no such name had a `_` at its end comes back as it was.
+pub names_come_back : (text : List ℕ) → has_mark 0 0 text ≡ false → show_names 0 0 (hide_names 0 0 text) ≡ text
+names_come_back text unmarked = names_come_back_from 0 0 text unmarked

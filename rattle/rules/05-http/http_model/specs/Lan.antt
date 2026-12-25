@@ -1,0 +1,120 @@
+-- The gateway in front of the console: which requests go on, and what crosses it in each direction.
+
+from Rattle.http_model.specs.Origin use is_from, is_sent
+from Rattle.http_model.specs.Text use is_get, is_post, lacks, path_of
+from Rattle.http_model.specs.Words use
+    ACCEPT_RANGES, CONNECT, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_SECURITY_POLICY, CONTENT_TYPE, CONTENT_TYPE_OPTIONS, HTTP,
+    HTTPS, LOCAL_HOST, OPENER_POLICY, PROTO, REFERRER_POLICY, REPORT, RESOURCE_POLICY, RUNS, VIDEOS
+from Rattle.http_wire.types use
+    codec-AccessEnd, codec-AfterAccess, codec-Crossing, codec-Flaw, codec-ForwardRequest, codec-LanRequest, codec-LanRoute,
+    codec-LocalRequest, codec-Redirect
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_paths.specs use after, cut, word
+from Rattle.tp2_paths.types use Digit, Part
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, not, true, ℕ, ◌&&◌, ◌++◌, ◌∷◌, ◌||◌
+
+-- 47 is `/` and 92 is `\`.
+abbrev pub is_plain : (was_slash : Bool) → List ℕ → Bool
+is_plain _ [] = true
+is_plain was_slash (byte ∷ rest) = not (eqb byte 92 || (eqb byte 47 && was_slash)) && is_plain (eqb byte 47) rest
+
+abbrev pub is_rooted : List ℕ → Bool
+is_rooted [] = false
+is_rooted (first ∷ _) = eqb first 47
+
+abbrev pub is_local : List ℕ → Bool
+is_local url = is_rooted url && is_plain false url
+
+abbrev pub is_connect : List ℕ → Bool
+is_connect url = same (path_of url) CONNECT
+
+abbrev pub local_gate : codec-LocalRequest → Option codec-Flaw
+local_gate it =
+    cond (not (is_sent it.host LOCAL_HOST) || not (is_from it.origin HTTP LOCAL_HOST false)) (Some codec-Flaw.Foreign) (
+    cond (not (is_connect it.url)) (Some codec-Flaw.UnknownPath) (
+    cond (is_get it.method || is_post it.method) None (Some codec-Flaw.BadMethod)))
+
+abbrev pub is_report_link : List ℕ → Bool
+is_report_link url = elim (after REPORT (path_of url)) [ None ↦ false | Some id ↦ word Part id ]
+
+abbrev pub report_route : (url method : List ℕ) → codec-LanRoute
+report_route url method =
+    cond (not (is_get method)) (codec-LanRoute.Refused codec-Flaw.BadMethod) (
+    cond (is_report_link url) codec-LanRoute.Report (codec-LanRoute.Refused codec-Flaw.UnknownPath))
+
+abbrev pub console_route : (method : List ℕ) → codec-LanRoute
+console_route method =
+    cond (is_get method || is_post method) codec-LanRoute.Console (codec-LanRoute.Refused codec-Flaw.BadMethod)
+
+-- `is_report`: the request names the host of the reports.
+abbrev pub route : codec-LanRequest → (is_report : Bool) → codec-LanRoute
+route it is_report =
+    cond (not (is_sent it.proto PROTO) || not (is_report || is_sent it.host it.console_host))
+      (codec-LanRoute.Refused codec-Flaw.ForeignHost) (
+    cond (not (is_local it.url)) (codec-LanRoute.Refused codec-Flaw.BadPath) (
+    cond (not (cond is_report
+        (is_from it.origin HTTPS it.report_host (is_post it.method))
+        (is_from it.origin HTTPS it.console_host (is_post it.method))))
+      (codec-LanRoute.Refused codec-Flaw.ForeignOrigin) (
+    cond is_report (report_route it.url it.method) (console_route it.method))))
+
+abbrev pub lan_gate : codec-LanRequest → codec-LanRoute
+lan_gate it = route it (is_sent it.host it.report_host)
+
+abbrev pub after_access : codec-AccessEnd → codec-AfterAccess
+after_access it =
+    cond it.is_answered codec-AfterAccess.Leave (cond it.is_allowed codec-AfterAccess.Forward codec-AfterAccess.Refuse)
+
+abbrev pub is_video_of : (run rest : List ℕ) → Bool
+is_video_of run rest = elim (after VIDEOS rest) [ None ↦ false | Some file ↦ ltb 0 (length run) && word Part file ]
+
+abbrev pub is_run_video : List ℕ → Bool
+is_run_video text = elim (cut 47 text) [ None ↦ false | Some it ↦ is_video_of it.0 it.1 ]
+
+abbrev pub is_video : List ℕ → Bool
+is_video url = elim (after RUNS (path_of url)) [ None ↦ false | Some rest ↦ is_run_video rest ]
+
+abbrev pub is_filled : Option (List ℕ) → Bool
+is_filled None = false
+is_filled (Some text) = ltb 0 (length text)
+
+abbrev pub is_number : Option (List ℕ) → Bool
+is_number None = false
+is_number (Some text) = word Digit text
+
+abbrev pub crossing : codec-ForwardRequest → codec-Crossing
+crossing it = record {
+  has_range = not it.is_report && is_get it.method && is_filled it.range && is_video it.url;
+  is_post = is_post it.method;
+  has_length = is_post it.method && is_number it.content_length;
+}
+
+abbrev pub is_passed_back : List ℕ → Bool
+is_passed_back name =
+    same name CONTENT_TYPE || same name CONTENT_LENGTH || same name ACCEPT_RANGES || same name CONTENT_RANGE
+      || same name CONTENT_SECURITY_POLICY || same name CONTENT_TYPE_OPTIONS || same name REFERRER_POLICY
+      || same name OPENER_POLICY || same name RESOURCE_POLICY
+
+abbrev pub is_one_path : List ℕ → Bool
+is_one_path [] = false
+is_one_path (first ∷ []) = eqb first 47
+is_one_path (first ∷ second ∷ _) = eqb first 47 && not (eqb second 47)
+
+abbrev pub is_relative : List ℕ → Bool
+is_relative location = is_one_path location && lacks 92 location
+
+-- 35 is `#` and 63 is `?`.
+abbrev pub is_signed : (rest : List ℕ) → Bool
+is_signed rest = elim (cut 63 rest) [ None ↦ false | Some it ↦ word Part it.0 && lacks 35 rest && lacks 92 rest ]
+
+abbrev pub is_signed_path : List ℕ → Bool
+is_signed_path path = elim (after REPORT path) [ None ↦ false | Some rest ↦ is_signed rest ]
+
+abbrev pub moved : (host : List ℕ) → (path : Option (List ℕ)) → Option (List ℕ)
+moved _ None = None
+moved host (Some path) = cond (is_signed_path path) (Some (HTTPS ++ host ++ path)) None
+
+abbrev pub public_location : codec-Redirect → Option (List ℕ)
+public_location it =
+    cond (is_relative it.location) (Some it.location) (moved it.report_host (after it.report_origin it.location))

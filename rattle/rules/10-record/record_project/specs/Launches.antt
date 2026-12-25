@@ -1,0 +1,67 @@
+-- What the pages offer for a case or a finished run.
+
+from Rattle.record_wire.types use
+    codec-AutoLaunch, codec-AutoOff, codec-ModelCase, codec-ModelSource, codec-RerunFacts, codec-RerunOffer, codec-RerunTarget,
+    codec-ReviewCase, codec-ReviewList, codec-ReviewRow, codec-RunStatus
+from Rattle.tp2_model.specs use is_eval, is_some, same
+from Rattle.tp2_paths.specs use mode_of
+from Rattle.tp2_queue.specs use has
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, not, true, ℕ, ◌&&◌, ◌++◌, ◌∷◌, ◌||◌
+
+abbrev pub case_model : codec-ModelCase → codec-ModelSource
+case_model it =
+    cond (is_some (mode_of it.path)) codec-ModelSource.Auto
+      (cond (is_some it.plan) codec-ModelSource.Stage codec-ModelSource.Saved)
+
+abbrev pub auto_off : codec-AutoLaunch → Option codec-AutoOff
+auto_off it =
+    cond (not (is_some it.plan)) None (
+    cond it.is_busy (Some codec-AutoOff.Busy) (
+    cond it.is_e2e_ready (Some codec-AutoOff.Passed) None))
+
+abbrev pub is_active : codec-RunStatus → Bool
+is_active codec-RunStatus.Queued = true
+is_active codec-RunStatus.Running = true
+is_active codec-RunStatus.Passed = false
+is_active codec-RunStatus.Failed = false
+is_active codec-RunStatus.Error = false
+is_active codec-RunStatus.Interrupted = false
+
+abbrev pub is_shared_target : (test_target : List ℕ) → List (List ℕ) → Bool
+is_shared_target _ [] = false
+is_shared_target test_target (only ∷ []) = same only test_target
+is_shared_target _ (_ ∷ _ ∷ _) = false
+
+abbrev pub is_there : Option (List ℕ) → List (List ℕ) → Bool
+is_there None _ = false
+is_there (Some target) targets = ltb 0 (length target) && has target targets
+
+abbrev pub is_nothing : codec-RerunFacts → Bool
+is_nothing it = eqb (length it.targets) 0 || is_active it.status || it.is_playwright
+
+abbrev pub is_lost : codec-RerunFacts → Bool
+is_lost it = eqb (length it.model) 0 || not (has it.model it.models) || not it.has_valid_case
+
+abbrev pub rerun_target : codec-RerunFacts → codec-RerunTarget
+rerun_target it =
+    cond (is_shared_target it.test_target it.targets) codec-RerunTarget.Test
+      (cond (is_there it.target it.targets) codec-RerunTarget.Same codec-RerunTarget.Auto)
+
+abbrev pub rerun_actions : codec-RerunFacts → codec-RerunOffer
+rerun_actions it =
+    cond (is_nothing it) codec-RerunOffer.Nothing (
+    cond (is_lost it) codec-RerunOffer.Dialog (codec-RerunOffer.Direct (rerun_target it)))
+
+abbrev pub is_reviewable : codec-ReviewCase → Bool
+is_reviewable it = not (is_eval it.path) && not (is_active it.status)
+
+abbrev pub missing : (answered : List (List ℕ)) → (required : List (List ℕ)) → List (List ℕ)
+missing _ [] = []
+missing answered (model ∷ rest) = cond (has model answered) [] [ model ] ++ missing answered rest
+
+abbrev pub review_models : codec-ReviewRow → codec-ReviewList
+review_models it = record {
+  missing = missing it.answered it.required;
+  is_shown = ltb 0 (length it.answered) || ltb 0 (length (missing it.answered it.required));
+}

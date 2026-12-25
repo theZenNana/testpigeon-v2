@@ -1,0 +1,23 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "result_views",
+    proved = True,
+    visibility = ["//visibility:public"],
+    deps = [
+        "//rules/01-calificare/tp2_model",
+        "//rules/02-queue/tp2_notes",
+        "//rules/03-catalog/tp2_paths",
+        "//rules/03-catalog/tp2_plan",
+        "//rules/07-result/result_model",
+        "//rules/07-result/result_wire",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "result_views_test",
+    size = "small",
+    crate = ":result_views",
+    proved = True,
+)

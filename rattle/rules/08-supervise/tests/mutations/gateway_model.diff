@@ -1,0 +1,13 @@
+# expect: gateway-check_completion.*has goals
+# A completion of another model is refused. The mutation accepts it.
+--- a/rules/08-supervise/supervise_reply/src/gateway.rt
++++ b/rules/08-supervise/supervise_reply/src/gateway.rt
+@@ -35,7 +35,7 @@
+     if !is_answer_id(&it.id) || !is_content_only(&it.choices) {
+         return LiteStep::Malformed;
+     }
+-    if is_same_model(model, &it.model) { LiteStep::Accept } else { LiteStep::OtherModel }
++    LiteStep::Accept
+ }
+ 
+ /// Applies before the request, after its status and after its body. Without a key nothing is sent, and nothing is sent twice.

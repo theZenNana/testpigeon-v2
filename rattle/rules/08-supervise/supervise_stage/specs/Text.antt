@@ -1,0 +1,22 @@
+-- Finding a known text inside another one.
+
+from Rattle.tp2_model.specs use is_some
+from Rattle.tp2_paths.specs use after, between
+from RattleGenerated.Prelude use Bool, List, [], eqb, false, not, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub has : (needle text : List ℕ) → Bool
+has _ [] = false
+has needle (byte ∷ rest) = is_some (after needle (byte ∷ rest)) || has needle rest
+
+-- 95 is `_`.
+abbrev pub is_word : (byte : ℕ) → Bool
+is_word byte = between 97 122 byte || between 65 90 byte || between 48 57 byte || eqb byte 95
+
+-- `is_inside`: the byte before is a letter of a word.
+abbrev pub word_from : (is_inside : Bool) → (needle text : List ℕ) → Bool
+word_from _ _ [] = false
+word_from is_inside needle (byte ∷ rest) =
+    (not is_inside && is_some (after needle (byte ∷ rest))) || word_from (is_word byte) needle rest
+
+abbrev pub has_word : (needle text : List ℕ) → Bool
+has_word needle text = word_from false needle text

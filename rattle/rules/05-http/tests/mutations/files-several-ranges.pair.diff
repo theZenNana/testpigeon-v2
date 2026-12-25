@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: byte_range
+# Several ranges at once give the whole file. The pair refuses them, in the specification and in the code.
+--- a/rules/05-http/http_model/specs/Files.antt
++++ b/rules/05-http/http_model/specs/Files.antt
+@@ -65,7 +65,7 @@
+ 
+ abbrev pub one_range : Option (List ℕ) → (size : ℕ) → codec-RangeAnswer
+ one_range None _ = codec-RangeAnswer.Whole
+-one_range (Some range) size = cond (lacks 44 range) (bounds (cut 45 range) size) codec-RangeAnswer.Whole
++one_range (Some range) size = cond (lacks 44 range) (bounds (cut 45 range) size) codec-RangeAnswer.Unsatisfiable
+ 
+ abbrev pub range_of : Option (List ℕ) → (size : ℕ) → codec-RangeAnswer
+ range_of None _ = codec-RangeAnswer.Whole
+--- a/rules/05-http/http_model/src/files.rt
++++ b/rules/05-http/http_model/src/files.rt
+@@ -64,7 +64,7 @@
+         return RangeAnswer::Whole;
+     };
+     if !lacks(44, range) {
+-        return RangeAnswer::Whole;
++        return RangeAnswer::Unsatisfiable;
+     }
+     let Some((first, last)) = cut(45, range) else {
+         return RangeAnswer::Unsatisfiable;

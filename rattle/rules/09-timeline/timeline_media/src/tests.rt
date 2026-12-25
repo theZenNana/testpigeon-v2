@@ -1,0 +1,42 @@
+//! One run on the machine code. The rules are proved, and the old answers are in the vectors of the domain.
+
+#[cfg(test)]
+use crate::{frames::frames, names::file_name, pick::pick_images, reads::{budget, record_path}, shots::screenshots};
+#[cfg(test)]
+use timeline_wire::{Board, Capture, Folder, Found, Gallery, ImageKind, Link, Reading, Shot, View};
+
+const A: [u8; 68] = *b"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png";
+const B: [u8; 68] = *b"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png";
+
+#[test]
+#[partial]
+fn one_answer_of_each_rule() {
+    assert!(matches!(file_name(&A), Some(ImageKind::Png)) && file_name(b"../a.png").is_none());
+    assert!(record_path(b"records/a.json") && !record_path(b"../a.json"));
+    assert!(matches!(budget(Reading { used: 33554431, size: 1 }), Some(33554432)));
+    assert!(budget(Reading { used: 33554432, size: 1 }).is_none());
+
+    let mut files = Vec::new();
+    files.push(Found { name: A.to_vec(), modified: Some(5) });
+    files.push(Found { name: B.to_vec(), modified: Some(3) });
+    let mut path = b"./screenshots/".to_vec();
+    path.extend_from_slice(&A);
+    let mut captures = Vec::new();
+    captures.push(Capture { path, captured: -1 });
+    let shots = screenshots(&Folder { files, captures });
+    assert!(matches!(shots.as_slice(), [Shot { captured: Some(-1), .. }, Shot { captured: None, .. }]));
+
+    let mut links = Vec::new();
+    links.push(Link { file: A.to_vec(), captured: Some(1), step: 0 });
+    links.push(Link { file: B.to_vec(), captured: Some(2), step: 0 });
+    links.push(Link { file: A.to_vec(), captured: Some(3), step: 1 });
+    let frames = frames(&Board { screenshots: shots, links });
+    assert!(matches!(frames.as_slice(), [_, _, last] if matches!(last.steps.as_slice(), [1])));
+
+    let mut views = Vec::new();
+    views.push(View { file: A.to_vec(), steps: Vec::new(), size: Some(9) });
+    views.push(View { file: B.to_vec(), steps: Vec::new(), size: Some(9) });
+    views.push(View { file: A.to_vec(), steps: Vec::new(), size: Some(9) });
+    let picked = pick_images(&Gallery { steps: Vec::new(), frames: views });
+    assert!(matches!(picked.as_slice(), [1, 2]));
+}

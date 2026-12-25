@@ -1,0 +1,51 @@
+-- Tasks that no report links to a step.
+
+from Prim.Native.Nat use suc
+from Rattle.timeline_model.types use tasks-Task
+from Rattle.timeline_wire.types use codec-Loose, codec-Placed, codec-Window
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, false, take, ℕ, ℤ, ◌&&◌, ◌++◌, ◌∷◌
+from RattleIntegers.Integer use leb_ℤ, ltb_ℤ, pos, ◌+ℤ◌
+
+abbrev pub moment : Option ℤ → ℤ
+moment None = pos 0
+moment (Some started) = started
+
+abbrev pub place : (started : Option ℤ) → List tasks-Task → ℕ
+place _ [] = 0
+place started (it ∷ rest) = cond (ltb_ℤ (moment started) (moment it.started)) 0 (suc (place started rest))
+
+abbrev pub insert : (at : ℕ) → tasks-Task → List tasks-Task → List tasks-Task
+insert at it list = take at list ++ it ∷ drop at list
+
+abbrev pub in_order : (sorted : List tasks-Task) → (at : ℕ) → List (Option ℤ) → List tasks-Task
+in_order sorted _ [] = sorted
+in_order sorted at (started ∷ rest) =
+    in_order (insert (place started sorted) (record { at = at; started = started }) sorted) (suc at) rest
+
+abbrev pub end_of : (started : ℤ) → (ended duration : Option ℤ) → ℤ
+end_of _ (Some ended) _ = ended
+end_of started None (Some duration) = started +ℤ duration
+end_of started None None = started
+
+abbrev pub is_within : (started : Option ℤ) → codec-Window → (moment : ℤ) → Bool
+is_within None _ _ = false
+is_within (Some started) step moment = leb_ℤ started moment && leb_ℤ moment (end_of started step.ended step.duration)
+
+abbrev pub holds : codec-Window → (moment : ℤ) → Bool
+holds step moment = is_within step.started step moment
+
+abbrev pub host_from : (at : ℕ) → (moment : ℤ) → List codec-Window → Option ℕ
+host_from _ _ [] = None
+host_from at moment (it ∷ rest) = cond (holds it moment) (Some at) (host_from (suc at) moment rest)
+
+abbrev pub host : (started : Option ℤ) → List codec-Window → Option ℕ
+host None _ = None
+host (Some moment) steps = host_from 0 moment steps
+
+abbrev pub hosted : List codec-Window → List tasks-Task → List codec-Placed
+hosted _ [] = []
+hosted steps (it ∷ rest) = record { task = it.at; step = host it.started steps } ∷ hosted steps rest
+
+abbrev pub place_tasks : codec-Loose → List codec-Placed
+place_tasks loose = hosted loose.steps (in_order [] 0 loose.tasks)

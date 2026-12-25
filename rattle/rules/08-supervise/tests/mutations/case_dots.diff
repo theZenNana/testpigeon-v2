@@ -1,0 +1,15 @@
+# expect: case-is_name.*has goals
+# A segment `..` leaves the folder of the cases. The mutation takes it for a name.
+--- a/rules/08-supervise/supervise_model/src/case.rt
++++ b/rules/08-supervise/supervise_model/src/case.rt
+@@ -18,8 +18,8 @@
+     ensures { result ≡ specs.is_name segment }
+ {
+     match segment {
+-        Segment::Name => true,
+-        Segment::Empty | Segment::Dot | Segment::Dots => false,
++        Segment::Name | Segment::Dots => true,
++        Segment::Empty | Segment::Dot => false,
+     }
+ }
+ 

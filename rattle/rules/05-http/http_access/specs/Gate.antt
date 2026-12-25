@@ -1,0 +1,46 @@
+-- Who makes a link, who takes a session, and who gets to the console.
+
+from Rattle.http_access.specs.Token use is_token
+from Rattle.http_access.specs.Words use CONNECT, LOCAL_ORIGIN, REVOKE
+from Rattle.http_model.specs use is_get, is_post, is_sent, path_of
+from Rattle.http_wire.types use
+    codec-ConnectRequest, codec-Flaw, codec-LocalAnswer, codec-PublicAnswer, codec-PublicRequest, codec-RedeemAnswer,
+    codec-RedeemRequest
+from Rattle.tp2_model.specs use same
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, cond, false, not, ℕ, ℤ, ◌&&◌
+from RattleIntegers.Integer use ltb_ℤ
+
+abbrev pub is_live : (expires : Option ℤ) → (now : ℤ) → Bool
+is_live None _ = false
+is_live (Some expires) now = ltb_ℤ now expires
+
+abbrev pub local_post : codec-ConnectRequest → codec-LocalAnswer
+local_post it =
+    cond (not (is_sent it.origin LOCAL_ORIGIN)) (codec-LocalAnswer.Refused codec-Flaw.Foreign) (
+    cond (same it.url REVOKE) codec-LocalAnswer.Revoke codec-LocalAnswer.Issue)
+
+abbrev pub local_access : codec-ConnectRequest → codec-LocalAnswer
+local_access it =
+    cond (not (same (path_of it.url) CONNECT)) (codec-LocalAnswer.Refused codec-Flaw.UnknownPath) (
+    cond (is_get it.method) codec-LocalAnswer.Page (
+    cond (is_post it.method) (local_post it) (codec-LocalAnswer.Refused codec-Flaw.BadMethod)))
+
+abbrev pub connect_page : (method : List ℕ) → codec-PublicAnswer
+connect_page method =
+    cond (is_get method) codec-PublicAnswer.Page (
+    cond (is_post method) codec-PublicAnswer.Connect (codec-PublicAnswer.Refused codec-Flaw.BadMethod))
+
+abbrev pub authorize : codec-PublicRequest → codec-PublicAnswer
+authorize it =
+    cond (same (path_of it.url) CONNECT) (connect_page it.method) (
+    cond (is_live it.session it.now) codec-PublicAnswer.Console (codec-PublicAnswer.Refused codec-Flaw.NoSession))
+
+abbrev pub redeem_code : Option (List ℕ) → codec-RedeemRequest → codec-RedeemAnswer
+redeem_code None _ = codec-RedeemAnswer.Refused codec-Flaw.TooLarge
+redeem_code (Some code) it =
+    cond (is_live it.session it.now) codec-RedeemAnswer.Already (
+    cond (is_token code && is_live it.live_until it.now) codec-RedeemAnswer.Issue
+      (codec-RedeemAnswer.Refused codec-Flaw.SpentCode))
+
+abbrev pub redeem : codec-RedeemRequest → codec-RedeemAnswer
+redeem it = redeem_code it.code it

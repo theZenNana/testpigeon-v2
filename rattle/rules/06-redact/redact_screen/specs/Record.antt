@@ -1,0 +1,122 @@
+-- What a recording may write and save.
+
+use Rattle.redact_model.specs as model
+from Rattle.redact_text.specs use MARK, after, begins, contains, holds, is_same, is_some
+from Rattle.redact_wire.types use codec-Capture, codec-Entry, codec-Screen
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, not, ℕ, ◌&&◌, ◌-◌, ◌∷◌, ◌||◌
+
+-- `<script`
+abbrev pub SCRIPT : List ℕ
+SCRIPT = [ 60, 115, 99, 114, 105, 112, 116 ]
+
+-- `javascript:`
+abbrev pub JAVASCRIPT : List ℕ
+JAVASCRIPT = [ 106, 97, 118, 97, 115, 99, 114, 105, 112, 116, 58 ]
+
+-- `password`
+abbrev pub PASSWORD : List ℕ
+PASSWORD = [ 112, 97, 115, 115, 119, 111, 114, 100 ]
+
+-- `passwd`
+abbrev pub PASSWD : List ℕ
+PASSWD = [ 112, 97, 115, 115, 119, 100 ]
+
+-- `secret`
+abbrev pub SECRET : List ℕ
+SECRET = [ 115, 101, 99, 114, 101, 116 ]
+
+-- `token`
+abbrev pub TOKEN : List ℕ
+TOKEN = [ 116, 111, 107, 101, 110 ]
+
+-- `apikey`
+abbrev pub API_KEY : List ℕ
+API_KEY = [ 97, 112, 105, 107, 101, 121 ]
+
+-- `api-key`
+abbrev pub API_DASH_KEY : List ℕ
+API_DASH_KEY = [ 97, 112, 105, 45, 107, 101, 121 ]
+
+-- `api_key`
+abbrev pub API_LOW_KEY : List ℕ
+API_LOW_KEY = [ 97, 112, 105, 95, 107, 101, 121 ]
+
+-- `api key`
+abbrev pub API_SPACE_KEY : List ℕ
+API_SPACE_KEY = [ 97, 112, 105, 32, 107, 101, 121 ]
+
+-- `bearer`
+abbrev pub BEARER : List ℕ
+BEARER = [ 98, 101, 97, 114, 101, 114 ]
+
+-- `cookie`
+abbrev pub COOKIE : List ℕ
+COOKIE = [ 99, 111, 111, 107, 105, 101 ]
+
+-- `authorization`
+abbrev pub AUTHORIZATION : List ℕ
+AUTHORIZATION = [ 97, 117, 116, 104, 111, 114, 105, 122, 97, 116, 105, 111, 110 ]
+
+-- `${qaId}`
+abbrev pub RUN_ID : List ℕ
+RUN_ID = [ 36, 123, 113, 97, 73, 100, 125 ]
+
+-- `${`
+abbrev pub VARIABLE : List ℕ
+VARIABLE = [ 36, 123 ]
+
+-- `/pair`
+abbrev pub PAIR : List ℕ
+PAIR = [ 47, 112, 97, 105, 114 ]
+
+abbrev pub is_refused_word : List ℕ → Bool
+is_refused_word text =
+    holds SCRIPT text
+      || holds JAVASCRIPT text
+      || holds PASSWORD text
+      || holds PASSWD text
+      || holds SECRET text
+      || holds TOKEN text
+      || holds API_KEY text
+      || holds API_DASH_KEY text
+      || holds API_LOW_KEY text
+      || holds API_SPACE_KEY text
+      || holds BEARER text
+      || holds COOKIE text
+      || holds AUTHORIZATION text
+
+abbrev pub without_run_id : (at : ℕ) → List ℕ → List ℕ
+without_run_id _ [] = []
+without_run_id at (unit ∷ rest) =
+    cond (eqb at 0)
+      (cond (is_some (after RUN_ID (unit ∷ rest))) (without_run_id 6 rest) (unit ∷ without_run_id 0 rest))
+      (without_run_id (at - 1) rest)
+
+-- 36 is `$`.
+abbrev pub is_variable_key : List ℕ → Bool
+is_variable_key [] = false
+is_variable_key (unit ∷ _) = eqb unit 36
+
+abbrev pub is_refused_value : List ℕ → Bool
+is_refused_value text = not (is_same (model.redact_full text) text) || contains VARIABLE (without_run_id 0 text)
+
+abbrev pub refuses_entry : codec-Entry → Bool
+refuses_entry entry =
+    is_refused_word entry.text || cond entry.is_key (is_variable_key entry.text) (is_refused_value entry.text)
+
+abbrev pub is_long_pairing : (path : List ℕ) → Bool
+is_long_pairing path = begins PAIR path && not (is_same PAIR path)
+
+abbrev pub is_key_path : (path : List ℕ) → Bool
+is_key_path path = holds API_KEY path || holds API_DASH_KEY path
+
+abbrev pub is_open_pairing : codec-Screen → Bool
+is_open_pairing screen = begins PAIR screen.path && (not screen.is_paired || screen.has_hash || screen.has_search)
+
+abbrev pub capture_of : codec-Screen → codec-Capture
+capture_of screen =
+    cond (is_long_pairing screen.path) codec-Capture.LongPairing
+      (cond (is_key_path screen.path || is_open_pairing screen) codec-Capture.KeyScreen codec-Capture.Save)
+
+abbrev pub shows_secret : List ℕ → Bool
+shows_secret text = contains MARK (model.redact_full text)

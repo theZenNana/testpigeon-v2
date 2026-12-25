@@ -1,0 +1,58 @@
+//! One completion of the LiteLLM gateway, asked once. It needs the key, and only a full answer of the same model counts.
+
+use crate::SUB;
+use supervise_stage::is_answer_id;
+use supervise_wire::{Choice, Completion, LiteAnswer, LiteAsk, LiteStep};
+use tp2_model::names::same;
+use tp2_paths::text::after;
+
+/// The gateway may name a route without its `sub/`.
+fn is_same_model(asked: &[u8], answered: &[u8]) -> bool
+    ensures { result ≡ specs.is_same_model asked.now answered.now }
+{
+    if same(answered, asked) {
+        return true;
+    }
+    match after(&SUB, asked) {
+        Some(name) => same(answered, name),
+        None => false,
+    }
+}
+
+/// One choice only, with a text and without calls.
+fn is_content_only(choices: &[Choice]) -> bool
+    ensures { result ≡ specs.is_content_only choices.now }
+{
+    match choices {
+        [it] => it.has_content && it.calls == 0,
+        _ => false,
+    }
+}
+
+fn check_completion(model: &[u8], it: &Completion) -> LiteStep
+    ensures { result ≡ specs.check_completion model.now it.now }
+{
+    if !is_answer_id(&it.id) || !is_content_only(&it.choices) {
+        return LiteStep::Malformed;
+    }
+    if is_same_model(model, &it.model) { LiteStep::Accept } else { LiteStep::OtherModel }
+}
+
+/// Applies before the request, after its status and after its body. Without a key nothing is sent, and nothing is sent twice.
+pub fn lite_step(ask: &LiteAsk) -> LiteStep
+    ensures { result ≡ specs.lite_step ask.now }
+{
+    if !ask.has_key {
+        return LiteStep::NoKey;
+    }
+    match &ask.sent {
+        None => LiteStep::Send,
+        Some(LiteAnswer::Failed) => LiteStep::Failed,
+        Some(LiteAnswer::Status(code)) => {
+            if *code >= 200 && *code <= 299 { LiteStep::Read } else { LiteStep::BadStatus }
+        }
+        Some(LiteAnswer::NotJson) => LiteStep::NotJson,
+        Some(LiteAnswer::Malformed) => LiteStep::Malformed,
+        Some(LiteAnswer::Completion(it)) => check_completion(&ask.model, it),
+    }
+}

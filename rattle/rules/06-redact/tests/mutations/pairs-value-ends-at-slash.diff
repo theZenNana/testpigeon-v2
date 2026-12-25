@@ -1,0 +1,13 @@
+# expect: `pairs-is_value` has goals
+# A slash does not end a value. The mutation leaves what stands after it.
+--- a/rules/06-redact/redact_model/src/pairs.rt
++++ b/rules/06-redact/redact_model/src/pairs.rt
+@@ -17,7 +17,7 @@
+ pub fn is_value(unit: u32) -> bool
+     ensures { result ≡ specs.is_value unit }
+ {
+-    !(is_space(unit) || is_quote(unit) || unit == 35 || unit == 38 || unit == 44 || unit == 59)
++    !(is_space(unit) || is_quote(unit) || unit == 35 || unit == 47 || unit == 38 || unit == 44 || unit == 59)
+ }
+
+ /// A value in quotes ends at the same quote. One that is never closed ends with its line.

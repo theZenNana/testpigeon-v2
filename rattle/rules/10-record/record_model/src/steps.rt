@@ -1,0 +1,116 @@
+//! What each recorded step counts as, and what one line of the input is.
+
+use crate::{BROWSER, FIELD_EMPTY, FINISH, LOOK, RELOAD, ROW_ABSENT, ROW_EXISTS, SESSION, SIGN_IN};
+use record_wire::{Action, Line, LineKind, Step};
+use tp2_model::names::same;
+
+/// What a rule asks some step to be.
+#[derive(Clone, Copy)]
+pub enum Need {
+    /// Opens a cube.
+    Open,
+    /// Opens a cube or a route.
+    Navigation,
+    /// Checks the screen. `hidden` is missing here, because it also passes on a screen that has not loaded yet.
+    Check,
+    /// Checks the database.
+    Database,
+    /// Checks the session.
+    Assert,
+}
+
+fn changes(action: Action) -> bool
+    ensures { result ≡ specs.changes action }
+{
+    match action {
+        Action::Open | Action::Click | Action::Fill | Action::Press | Action::Route | Action::OpenRow => true,
+        Action::Upload | Action::Switch | Action::Pair | Action::Reuse => true,
+        Action::Visible | Action::Text | Action::Value | Action::Once | Action::Download => false,
+        Action::Assert | Action::Other => false,
+    }
+}
+
+/// The step may change what the screen or the database shows, so the checks before it prove nothing about its result.
+pub fn is_change(step: &Step) -> bool
+    ensures { result ≡ specs.is_change step.now }
+{
+    match step {
+        Step::Browser(action) => changes(*action),
+        Step::Session(action) => changes(*action),
+        Step::Reload | Step::SignIn(_) => true,
+        Step::RowExists(_) | Step::RowAbsent(_) | Step::FieldEmpty(_) | Step::PairLogin => false,
+    }
+}
+
+pub fn is_database(step: &Step) -> bool
+    ensures { result ≡ specs.is_database step.now }
+{
+    match step {
+        Step::RowExists(_) | Step::RowAbsent(_) | Step::FieldEmpty(_) => true,
+        Step::Browser(_) | Step::Session(_) | Step::Reload | Step::SignIn(_) | Step::PairLogin => false,
+    }
+}
+
+fn acts(need: Need, action: Action) -> bool
+    ensures { result ≡ specs.acts need action }
+{
+    match need {
+        Need::Open => matches!(action, Action::Open),
+        Need::Navigation => matches!(action, Action::Open | Action::Route),
+        Need::Check => matches!(action, Action::Visible | Action::Text | Action::Value | Action::Once | Action::Download),
+        Need::Database | Need::Assert => false,
+    }
+}
+
+fn meets(need: Need, step: &Step) -> bool
+    ensures { result ≡ specs.meets need step.now }
+{
+    match need {
+        Need::Database => is_database(step),
+        Need::Assert => matches!(step, Step::Session(Action::Assert)),
+        Need::Open | Need::Navigation | Need::Check => match step {
+            Step::Browser(action) => acts(need, *action),
+            Step::Session(action) => acts(need, *action),
+            _ => false,
+        },
+    }
+}
+
+/// Some step is what the rule needs.
+pub fn any(need: Need, steps: &[Step]) -> bool
+    ensures { result ≡ specs.any need steps.now }
+{
+    for step in steps {
+        if meets(need, step) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The nodes a line may name. The first sign-in is missing here: only the recorder itself starts it.
+fn is_allowed(node: &[u8]) -> bool
+    ensures { result ≡ specs.is_allowed node.now }
+{
+    same(node, &BROWSER) || same(node, &RELOAD) || same(node, &SESSION) || same(node, &SIGN_IN)
+        || same(node, &ROW_EXISTS) || same(node, &ROW_ABSENT) || same(node, &FIELD_EMPTY)
+}
+
+/// What a trimmed line asks for. A step is one object with one allowed node, whose value is again an object.
+pub fn read_line(line: &Line) -> LineKind
+    ensures { result ≡ specs.read_line line.now }
+{
+    if line.text.len() == 0 {
+        return LineKind::Skip;
+    }
+    if same(&line.text, &FINISH) {
+        return LineKind::Finish;
+    }
+    if same(&line.text, &LOOK) {
+        return LineKind::Look;
+    }
+    match &line.entry {
+        Some(entry) if entry.count == 1 && entry.is_object && is_allowed(&entry.node) => LineKind::Step,
+        _ => LineKind::Refused,
+    }
+}

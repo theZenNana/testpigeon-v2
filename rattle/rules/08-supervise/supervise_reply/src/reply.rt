@@ -1,0 +1,93 @@
+//! The reply of an agent as one message of an assistant, refused unless it keeps the tools and the format of the request.
+
+use crate::{FENCE, FENCE_END, FENCE_JSON};
+use supervise_wire::{AgentReply, Args, Call, Content, Message, ReplyAnswer, ReplyBody, ReplyText};
+use tp2_model::names::same;
+use tp2_paths::text::after;
+
+/// Which part of the text is the reply. A mask that the request did not have hides a value, so the text is not used. A fence
+/// around the whole text is the only wrapping that is taken off: both its ends must fit in the text without sharing a byte.
+pub fn reply_body(it: &ReplyText) -> ReplyBody
+    ensures { result ≡ specs.reply_body it.now }
+{
+    if it.is_masked && !it.was_masked {
+        return ReplyBody::Masked;
+    }
+    if !same(&it.tail, &FENCE_END) {
+        return ReplyBody::Whole;
+    }
+    if same(&it.head, &FENCE_JSON) && it.size >= 12 {
+        return ReplyBody::FencedJson;
+    }
+    if after(&FENCE, &it.head).is_some() && it.size >= 8 { ReplyBody::Fenced } else { ReplyBody::Whole }
+}
+
+fn is_offered(name: &[u8], tools: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.is_offered name.now tools.now }
+{
+    for tool in tools {
+        if same(tool, name) {
+            return true;
+        }
+    }
+    false
+}
+
+/// What is wrong with one call: a tool that the request did not offer, then arguments that are not JSON or not an object.
+fn check_call(at: u32, it: &Call, tools: &[Vec<u8>]) -> Option<ReplyAnswer>
+    ensures { result ≡ specs.check_call at it.now tools.now }
+{
+    if !is_offered(&it.name, tools) {
+        return Some(ReplyAnswer::UnknownTool(at));
+    }
+    match it.args {
+        Args::NotJson => Some(ReplyAnswer::ArgumentsNotJson(at)),
+        Args::NotObject => Some(ReplyAnswer::ArgumentsNotObject(at)),
+        Args::Object => None,
+    }
+}
+
+/// Every call in order. The first bad one is the answer.
+fn check_calls(calls: &[Call], tools: &[Vec<u8>]) -> ReplyAnswer
+    ensures { result ≡ specs.check_calls calls.now tools.now }
+{
+    let mut at: u32 = 0;
+    for it in calls {
+        if let Some(flaw) = check_call(at, it, tools) {
+            return flaw;
+        }
+        at = at.saturating_add(1);
+    }
+    ReplyAnswer::Calls
+}
+
+/// A reply without calls: it needs a text, and one in JSON when the request asked for JSON.
+fn check_content(content: &Option<Content>, wants_json: bool) -> ReplyAnswer
+    ensures { result ≡ specs.check_content content.now wants_json }
+{
+    match content {
+        Some(content) if !content.is_empty => {
+            if wants_json && !content.is_json { ReplyAnswer::ContentNotJson } else { ReplyAnswer::Content }
+        }
+        _ => ReplyAnswer::Empty,
+    }
+}
+
+fn check_message(message: &Message, it: &AgentReply) -> ReplyAnswer
+    ensures { result ≡ specs.check_message message.now it.now }
+{
+    if message.calls.len() == 0 {
+        return check_content(&message.content, it.wants_json);
+    }
+    check_calls(&message.calls, &it.tools)
+}
+
+/// Applies to each reply of an agent. An empty list of calls calls nothing, so such a reply counts by its text.
+pub fn parse_reply(it: &AgentReply) -> ReplyAnswer
+    ensures { result ≡ specs.parse_reply it.now }
+{
+    match &it.message {
+        Some(message) => check_message(message, it),
+        None => ReplyAnswer::Malformed,
+    }
+}

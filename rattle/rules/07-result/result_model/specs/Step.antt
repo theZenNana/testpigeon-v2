@@ -1,0 +1,40 @@
+-- What one step says.
+
+from Prim.Native.Nat use suc
+from Rattle.result_model.specs.Words use ERROR, FAILED, FIELD_EMPTY, FLOW_STEP, ROW_ABSENT, ROW_EXISTS, SKIPPED_DB, SUCCESS
+from Rattle.result_wire.types use codec-RawStep, codec-Shown, codec-SkipFlag
+from Rattle.tp2_model.specs use is_some, same
+from Rattle.tp2_paths.specs use after
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub is_db_check : List ℕ → Bool
+is_db_check node = same node ROW_EXISTS || same node ROW_ABSENT || same node FIELD_EMPTY
+
+abbrev pub is_flow_step : List ℕ → Bool
+is_flow_step node = same node FLOW_STEP
+
+abbrev pub says_skipped : (summary : Option (List ℕ)) → Bool
+says_skipped None = false
+says_skipped (Some summary) = is_some (after SKIPPED_DB summary)
+
+abbrev pub is_flagged : codec-SkipFlag → (summary : Option (List ℕ)) → Bool
+is_flagged codec-SkipFlag.Absent summary = says_skipped summary
+is_flagged codec-SkipFlag.Yes _ = true
+is_flagged codec-SkipFlag.Other _ = false
+
+abbrev pub is_skipped : codec-RawStep → Bool
+is_skipped it = same it.status SUCCESS && (is_db_check it.node || is_flow_step it.node) && is_flagged it.flag it.summary
+
+abbrev pub shown : codec-RawStep → codec-Shown
+shown it = cond (is_skipped it) codec-Shown.Skipped (cond (same it.status SUCCESS) codec-Shown.Passed codec-Shown.AsWritten)
+
+abbrev pub step_statuses : List codec-RawStep → List codec-Shown
+step_statuses [] = []
+step_statuses (it ∷ rest) = shown it ∷ step_statuses rest
+
+abbrev pub first_failed_from : (at : ℕ) → List (List ℕ) → Option ℕ
+first_failed_from _ [] = None
+first_failed_from at (it ∷ rest) = cond (same it FAILED || same it ERROR) (Some at) (first_failed_from (suc at) rest)
+
+abbrev pub first_failed : List (List ℕ) → Option ℕ
+first_failed statuses = first_failed_from 0 statuses

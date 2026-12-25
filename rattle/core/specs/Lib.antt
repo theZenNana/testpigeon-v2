@@ -2,6 +2,12 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Numbers.Bits use of_little_endian
 pub from Rattle.std.specs.System.Io use Exchange, Own, Transfers, all_calls
 from Rattle.std.specs.System.Io use count_of, is_transfer
+use Rattle.http_dispatch.specs as http_dispatch
+use Rattle.record_dispatch.specs as record_dispatch
+use Rattle.redact_dispatch.specs as redact_dispatch
+use Rattle.result_dispatch.specs as result_dispatch
+use Rattle.supervise_dispatch.specs as supervise_dispatch
+use Rattle.timeline_dispatch.specs as timeline_dispatch
 use Rattle.tp2_admit_wire.specs as admit
 use Rattle.tp2_catalog_wire.specs as catalog
 use Rattle.tp2_qualify_wire.specs as qualify
@@ -28,7 +34,13 @@ rules domain op payload =
     cond (eqb domain 2) (cond (queue.is_op op) (queue.handle_batch op payload) None) (
     cond (eqb domain 3) (cond (catalog.is_op op) (catalog.handle_batch op payload) None) (
     cond (eqb domain 4) (cond (admit.is_op op) (admit.handle_batch op payload) None) (
-    None))))
+    cond (eqb domain 5) (http_dispatch.dispatch op payload) (
+    cond (eqb domain 6) (redact_dispatch.dispatch op payload) (
+    cond (eqb domain 7) (result_dispatch.dispatch op payload) (
+    cond (eqb domain 8) (supervise_dispatch.dispatch op payload) (
+    cond (eqb domain 9) (timeline_dispatch.dispatch op payload) (
+    cond (eqb domain 10) (record_dispatch.dispatch op payload) (
+    None))))))))))
 
 abbrev pub routed : (domain op : ℕ) → List ℕ → Option (List ℕ)
 routed domain op payload =

@@ -1,0 +1,14 @@
+# expect: routing-review_way.*has goals
+# A Codex reviewer reads no images. The mutation sends them to it.
+--- a/rules/08-supervise/supervise_model/src/routing.rt
++++ b/rules/08-supervise/supervise_model/src/routing.rt
+@@ -53,8 +53,7 @@
+ {
+     match route {
+         Route::Claude => Way::Claude,
+-        Route::Codex if images == 0 => Way::Codex,
+-        Route::Codex => Way::TextOnly,
++        Route::Codex => Way::Codex,
+         Route::Unrouted => Way::UnknownModel,
+     }
+ }

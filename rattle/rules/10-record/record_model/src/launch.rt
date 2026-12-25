@@ -1,0 +1,87 @@
+//! What stops the recorder before it opens a browser, which display it uses, and when its film is whole.
+
+use crate::{TRUE, WAYLAND};
+use record_wire::{Display, Film, Launch, LaunchFlaw, Screen};
+use tp2_model::names::same;
+use tp2_paths::text::{Class, after, word};
+
+/// The first reason to refuse, in the order in which the recorder may look: the options before the environment, and the
+/// `.env` file before anything that would load it.
+pub fn check_launch(it: &Launch) -> Option<LaunchFlaw>
+    ensures { result ≡ specs.check_launch it.now }
+{
+    if !it.has_slug || !it.has_title {
+        return Some(LaunchFlaw::Usage);
+    }
+    if !it.has_options {
+        return Some(LaunchFlaw::Options);
+    }
+    if it.is_offline || it.is_test {
+        return Some(LaunchFlaw::Offline);
+    }
+    if it.has_env_file {
+        return Some(LaunchFlaw::EnvFile);
+    }
+    let is_off = match &it.verify_db {
+        Some(value) => !same(value, &TRUE),
+        None => false,
+    };
+    if is_off {
+        return Some(LaunchFlaw::DatabaseOff);
+    }
+    if it.has_history { None } else { Some(LaunchFlaw::NoHistory) }
+}
+
+/// `wayland-` and a number.
+fn is_socket(name: &[u8]) -> bool
+    ensures { result ≡ specs.is_socket name.now }
+{
+    match after(&WAYLAND, name) {
+        Some(number) => word(Class::Digit, number),
+        None => false,
+    }
+}
+
+/// The only Wayland socket, by its place, or how many there are.
+fn pick_socket(names: &[Vec<u8>]) -> Display
+    ensures { result ≡ specs.pick_socket names.now }
+{
+    let mut at: usize = 0;
+    let mut count: usize = 0;
+    let mut found: usize = 0;
+    for name in names {
+        if is_socket(name) {
+            count += 1;
+            found = at;
+        }
+        at += 1;
+    }
+    if count == 1 { Display::Socket(found as u64) } else { Display::NotOne(count as u64) }
+}
+
+/// The display that the environment names, else the one Wayland socket of the session.
+pub fn pick_display(it: &Screen) -> Display
+    ensures { result ≡ specs.pick_display it.now }
+{
+    if it.has_wayland {
+        return Display::Wayland;
+    }
+    if it.has_x11 {
+        return Display::Other;
+    }
+    if !it.has_runtime {
+        return Display::NoRuntime;
+    }
+    pick_socket(&it.sockets)
+}
+
+/// The film may be read only if the sign-in passed, every step left a screenshot and no look was refused.
+pub fn is_film_complete(it: &Film) -> bool
+    ensures { result ≡ specs.is_film_complete it.now }
+{
+    let is_signed_in = match it.login {
+        Some(passed) => passed,
+        None => false,
+    };
+    is_signed_in && it.shots == it.steps && !it.is_look_pending
+}

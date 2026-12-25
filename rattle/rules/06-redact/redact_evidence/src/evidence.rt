@@ -1,0 +1,156 @@
+//! Links and mail addresses in the evidence for a review.
+
+use redact_model::redact_full;
+use redact_text::units::{is_letter, is_name, is_quote, is_space, small};
+
+/// `[link]`
+const LINK: [u32; 6] = [91, 108, 105, 110, 107, 93];
+/// `[email]`
+const EMAIL: [u32; 7] = [91, 101, 109, 97, 105, 108, 93];
+
+/// `A-Z a-z 0-9 _ + . -`, the units of a scheme and of the first half of a mail address.
+fn is_run(unit: u32) -> bool
+    ensures { result ≡ specs.is_run unit }
+{
+    is_name(unit) || unit == 43 || unit == 46
+}
+
+/// A link goes on up to a space, a quote, `<` or `>`.
+fn is_linked(unit: u32) -> bool
+    ensures { result ≡ specs.is_linked unit }
+{
+    !(is_space(unit) || is_quote(unit) || unit == 60 || unit == 62)
+}
+
+/// A scheme, `://` and one unit of a link start here.
+fn is_address(text: &[u32]) -> bool
+    ensures { result ≡ specs.is_address 0 text.now }
+{
+    let mut at: u8 = 0;
+    for unit in text {
+        if at == 4 {
+            return is_linked(*unit);
+        }
+        if (at == 0 && is_letter(*unit)) || (at == 1 && is_run(*unit)) {
+            at = 1;
+        } else if at == 1 && *unit == 58 {
+            at = 2;
+        } else if (at == 2 || at == 3) && *unit == 47 {
+            at += 1;
+        } else {
+            return false;
+        }
+    }
+    false
+}
+
+/// `www.` and one unit of a link start here.
+fn is_site(text: &[u32]) -> bool
+    ensures { result ≡ specs.is_site text.now }
+{
+    let [one, two, three, dot, unit, ..] = text else {
+        return false;
+    };
+    small(*one) == 119 && small(*two) == 119 && small(*three) == 119 && *dot == 46 && is_linked(*unit)
+}
+
+/// A link starts here, by its scheme or by its `www.`.
+fn is_link(text: &[u32]) -> bool
+    ensures { result ≡ specs.is_link text.now }
+{
+    is_address(text) || is_site(text)
+}
+
+/// Inside a run of such units nothing starts: 1 there and 0 elsewhere.
+fn run_state(unit: u32) -> u8
+    ensures { result ≡ specs.run_state unit }
+{
+    if is_run(unit) { 1 } else { 0 }
+}
+
+/// Applies to every link that no other word runs into. State 2 drops the rest of one.
+fn links(text: &[u32]) -> Vec<u32>
+    ensures { result ≡ specs.links 0 text.now }
+{
+    let mut out = Vec::new();
+    let mut at: u8 = 0;
+    let mut rest = text;
+    while let [unit, next @ ..] = rest {
+        if at == 0 && is_link(rest) {
+            out.extend_from_slice(&LINK);
+            at = 2;
+        } else if at != 2 || !is_linked(*unit) {
+            out.push(*unit);
+            at = run_state(*unit);
+        }
+        rest = next;
+    }
+    out
+}
+
+/// A mail address starts here: a run, `@`, a name, and at least one `.` with a name after it.
+fn is_email(text: &[u32]) -> bool
+    ensures { result ≡ specs.is_email text.now }
+{
+    let mut at: u8 = 0;
+    for unit in text {
+        if at <= 1 && is_run(*unit) {
+            at = 1;
+        } else if at == 1 && *unit == 64 {
+            at = 2;
+        } else if at == 4 {
+            return is_name(*unit);
+        } else if (at == 2 || at == 3) && is_name(*unit) {
+            at = 3;
+        } else if at == 3 && *unit == 46 {
+            at = 4;
+        } else {
+            return false;
+        }
+    }
+    false
+}
+
+/// This unit goes on with the second half of a mail address: it is of a name, or a dot with a name after it.
+fn is_domain(unit: u32, next: &[u32]) -> bool
+    ensures { result ≡ specs.is_domain unit next.now }
+{
+    if unit != 46 {
+        return is_name(unit);
+    }
+    match next {
+        [first, ..] => is_name(*first),
+        [] => false,
+    }
+}
+
+/// Applies to every mail address. State 2 drops it up to its `@`, state 3 the names after that and the dots between them.
+fn emails(text: &[u32]) -> Vec<u32>
+    ensures { result ≡ specs.emails 0 text.now }
+{
+    let mut out = Vec::new();
+    let mut at: u8 = 0;
+    let mut rest = text;
+    while let [unit, next @ ..] = rest {
+        if at == 2 {
+            if *unit == 64 {
+                at = 3;
+            }
+        } else if at == 0 && is_email(rest) {
+            out.extend_from_slice(&EMAIL);
+            at = 2;
+        } else if at != 3 || !is_domain(*unit, next) {
+            out.push(*unit);
+            at = run_state(*unit);
+        }
+        rest = next;
+    }
+    out
+}
+
+/// Applies to every text that a reviewing model reads or writes: no secrets, then no links and no mail addresses.
+pub fn clean_evidence(text: &[u32]) -> Vec<u32>
+    ensures { result ≡ specs.clean_evidence text.now }
+{
+    emails(&links(&redact_full(text)))
+}

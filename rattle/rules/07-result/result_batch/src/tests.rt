@@ -1,0 +1,37 @@
+//! One run on the machine code. The proofs cover the rules, and the vectors of the domain cover the binary.
+
+#[cfg(test)]
+use crate::batch::batch_status;
+#[cfg(test)]
+use crate::invitation::invitation_end;
+#[cfg(test)]
+use crate::media::is_media_id;
+#[cfg(test)]
+use result_wire::{Batch, BatchRun, Outcome, ReviewState, Status};
+#[cfg(test)]
+use tp2_paths::text::copy;
+
+#[test]
+#[partial]
+fn adds_up_on_machine_code() {
+    let mut runs = Vec::new();
+    runs.push(BatchRun {
+        status: Status::Failed,
+        required: 2,
+        review: ReviewState::Attention,
+        answers: 1,
+        is_blocked: false,
+        is_target_held: false,
+    });
+    let it = batch_status(&Batch { runs, offset: 0 });
+    assert!(it.is_done && it.is_stopped_unverified && it.counts.failed == 1 && it.failures.len() == 1 && it.failures[0] == 0);
+    let mut lines = Vec::new();
+    lines.push(copy(b"noise"));
+    lines.push(copy(b"invitation:client:login"));
+    lines.push(copy(b"invitation:client:validation"));
+    lines.push(copy(b"invitation:client:done"));
+    let outcome = Outcome { path: copy(b"cases/local/client.ts"), lines, code: Some(0), stopped: None, is_clean: true };
+    let end = invitation_end(&outcome).unwrap();
+    assert!(matches!(end.status, Status::Passed) && end.steps.len() == 3 && end.steps[2] && !end.is_blocked);
+    assert!(is_media_id(b"0123456789abcdef0123456789abcdef") && !is_media_id(b"0123456789abcdef"));
+}

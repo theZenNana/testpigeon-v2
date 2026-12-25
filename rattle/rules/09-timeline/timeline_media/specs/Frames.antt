@@ -1,0 +1,89 @@
+-- The frames of the timeline.
+
+from Prim.Native.Nat use suc
+from Rattle.timeline_media.specs.Shots use insert
+from Rattle.timeline_media.types use frames-Event
+from Rattle.timeline_wire.types use codec-Board, codec-Frame, codec-Link, codec-Shot
+from Rattle.tp2_model.specs use same
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, true, ℕ, ℤ, ◌++◌, ◌∷◌, ◌||◌
+from RattleIntegers.Integer use ltb_ℤ
+
+abbrev pub is_listed : (file : List ℕ) → List codec-Shot → Bool
+is_listed _ [] = false
+is_listed file (it ∷ rest) = same it.file file || is_listed file rest
+
+abbrev pub is_linked : (file : List ℕ) → List codec-Link → Bool
+is_linked _ [] = false
+is_linked file (it ∷ rest) = same it.file file || is_linked file rest
+
+abbrev pub or_before : (captured before : Option ℤ) → Option ℤ
+or_before None before = before
+or_before (Some captured) _ = Some captured
+
+abbrev pub link_event : codec-Link → (at : Option ℤ) → frames-Event
+link_event it at = record { file = it.file; captured = it.captured; step = Some it.step; at = at }
+
+abbrev pub shot_event : codec-Shot → (at : Option ℤ) → frames-Event
+shot_event it at = record { file = it.file; captured = it.captured; step = None; at = at }
+
+-- `at`: the moment of the capture before.
+abbrev pub linked : List codec-Shot → (at : Option ℤ) → List codec-Link → List frames-Event
+linked _ _ [] = []
+linked screenshots at (it ∷ rest) =
+    cond (is_listed it.file screenshots)
+      (link_event it (or_before it.captured at) ∷ linked screenshots (or_before it.captured at) rest)
+      (linked screenshots at rest)
+
+abbrev pub unlinked : List codec-Link → (at : Option ℤ) → List codec-Shot → List frames-Event
+unlinked _ _ [] = []
+unlinked links at (it ∷ rest) =
+    cond (is_linked it.file links) (unlinked links at rest)
+      (shot_event it (or_before it.captured at) ∷ unlinked links (or_before it.captured at) rest)
+
+abbrev pub is_later : (left right : Option ℤ) → Bool
+is_later None _ = false
+is_later (Some _) None = true
+is_later (Some left) (Some right) = ltb_ℤ right left
+
+abbrev pub place : (at : Option ℤ) → List frames-Event → ℕ
+place _ [] = 0
+place at (it ∷ rest) = cond (is_later it.at at) 0 (suc (place at rest))
+
+abbrev pub sort : (sorted events : List frames-Event) → List frames-Event
+sort sorted [] = sorted
+sort sorted (it ∷ rest) = sort (insert (place it.at sorted) it sorted) rest
+
+abbrev pub has_step : (step : ℕ) → List ℕ → Bool
+has_step _ [] = false
+has_step step (it ∷ rest) = eqb it step || has_step step rest
+
+abbrev pub only : Option ℕ → List ℕ
+only None = []
+only (Some step) = [ step ]
+
+abbrev pub start : frames-Event → codec-Frame
+start event = record { file = event.file; captured = event.captured; steps = only event.step }
+
+abbrev pub with_step : (steps : List ℕ) → Option ℕ → List ℕ
+with_step steps None = steps
+with_step steps (Some step) = cond (has_step step steps) steps (steps ++ [ step ])
+
+abbrev pub join : codec-Frame → frames-Event → codec-Frame
+join frame event = record {
+  file = frame.file;
+  captured = or_before frame.captured event.captured;
+  steps = with_step frame.steps event.step;
+}
+
+-- `last`: the frame that the next event may still join.
+abbrev pub merge : (last : Option codec-Frame) → List frames-Event → List codec-Frame
+merge None [] = []
+merge (Some frame) [] = [ frame ]
+merge None (it ∷ rest) = merge (Some (start it)) rest
+merge (Some frame) (it ∷ rest) =
+    cond (same frame.file it.file) (merge (Some (join frame it)) rest) (frame ∷ merge (Some (start it)) rest)
+
+abbrev pub frames : codec-Board → List codec-Frame
+frames board =
+    merge None (sort (sort [] (linked board.screenshots None board.links)) (unlinked board.links None board.screenshots))

@@ -1,0 +1,92 @@
+//! Which way a model is asked: through agent-run, through the LiteLLM gateway, or not at all. No model stands in for another.
+
+use crate::GPT;
+use supervise_wire::{Asked, Asker, Endpoint, Family, Key, ModelSpec, Route, RouteAsk, Routed, Way};
+use tp2_model::names::{lite_model, same};
+use tp2_model::{HAIKU, OPUS, TRIAGE};
+use tp2_paths::text::{after, copy};
+
+fn is_claude_route(route: Route) -> bool
+    ensures { result ≡ specs.is_claude_route route }
+{
+    match route {
+        Route::Claude => true,
+        Route::Unrouted | Route::Codex => false,
+    }
+}
+
+/// Haiku is a Claude model even when agent-run routes nobody to it. Any other model is one only by its route.
+pub fn is_claude(id: &[u8], route: Route) -> bool
+    ensures { result ≡ specs.is_claude id.now route }
+{
+    same(id, &HAIKU) || is_claude_route(route)
+}
+
+/// A supported LiteLLM model goes to the gateway with its key. A Claude model and the Gemini check get an endpoint that never
+/// answers and a dummy key, since agent-run answers for them. Any other model is refused, never replaced.
+pub fn model_spec(asked: &Asked) -> Option<ModelSpec>
+    ensures { result ≡ specs.model_spec asked.now }
+{
+    if lite_model(&asked.id) {
+        let family = if after(&GPT, &asked.id).is_some() { Family::Gpt } else { Family::Glm };
+        return Some(ModelSpec { family, endpoint: Endpoint::Gateway, key: Key::Gateway });
+    }
+    if is_claude(&asked.id, asked.route) || same(&asked.id, &TRIAGE) {
+        return Some(ModelSpec { family: Family::Glm, endpoint: Endpoint::Nowhere, key: Key::Dummy });
+    }
+    None
+}
+
+/// The model that was named, or this one when none was. An empty name is still a name.
+fn or_model<'a>(model: &'a Option<Vec<u8>>, other: &'a [u8]) -> &'a [u8]
+    ensures { result.now ≡ specs.or_model model.now other.now }
+{
+    match model {
+        Some(model) => model,
+        None => other,
+    }
+}
+
+/// A Claude reviewer reads images too, a Codex one reads text only. A model without a route reviews nothing.
+fn review_way(route: Route, images: u32) -> Way
+    ensures { result ≡ specs.review_way route images }
+{
+    match route {
+        Route::Claude => Way::Claude,
+        Route::Codex if images == 0 => Way::Codex,
+        Route::Codex => Way::TextOnly,
+        Route::Unrouted => Way::UnknownModel,
+    }
+}
+
+/// A check answers through agent-run when it may, else through the gateway when the model is a LiteLLM one.
+fn check_way(is_agent: bool, model: &[u8]) -> Way
+    ensures { result ≡ specs.check_way is_agent model.now }
+{
+    if is_agent {
+        return Way::Claude;
+    }
+    if lite_model(model) { Way::Litellm } else { Way::UnknownModel }
+}
+
+/// Who answers a question of the nodes. The check of a screen takes any Claude model, Haiku when none is named. The check of an
+/// execution takes only Opus from Claude. A completion for the Opus client is always Opus, and only on its own route.
+pub fn route_model(ask: &RouteAsk) -> Routed
+    ensures { result ≡ specs.route_model ask.now }
+{
+    match ask.asker {
+        Asker::Review => Routed { model: copy(or_model(&ask.model, b"")), way: review_way(ask.route, ask.images) },
+        Asker::Screen => {
+            let model = or_model(&ask.model, &HAIKU);
+            Routed { model: copy(model), way: check_way(is_claude(model, ask.route), model) }
+        }
+        Asker::Execution => {
+            let model = or_model(&ask.model, b"");
+            Routed { model: copy(model), way: check_way(same(model, &OPUS) && is_claude_route(ask.route), model) }
+        }
+        Asker::Completion => {
+            let way = if is_claude_route(ask.route) { Way::Claude } else { Way::UnknownModel };
+            Routed { model: copy(&OPUS), way }
+        }
+    }
+}

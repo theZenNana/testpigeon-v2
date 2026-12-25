@@ -30,6 +30,12 @@ fn rules(domain: u8, op: u8, payload: &[u8]) -> Option<Vec<u8>>
         2 => if tp2_queue_wire::is_op(op) { tp2_queue_wire::handle_batch(op, payload) } else { None },
         3 => if tp2_catalog_wire::is_op(op) { tp2_catalog_wire::handle_batch(op, payload) } else { None },
         4 => if tp2_admit_wire::is_op(op) { tp2_admit_wire::handle_batch(op, payload) } else { None },
+        5 => http_dispatch::dispatch(op, payload),
+        6 => redact_dispatch::dispatch(op, payload),
+        7 => result_dispatch::dispatch(op, payload),
+        8 => supervise_dispatch::dispatch(op, payload),
+        9 => timeline_dispatch::dispatch(op, payload),
+        10 => record_dispatch::dispatch(op, payload),
         _ => None,
     }
 }

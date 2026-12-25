@@ -1,0 +1,47 @@
+-- The texts the rules name, written byte by byte and not read from the code: a text changed only in `src/` fails its proof.
+
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌
+
+-- `success`
+abbrev pub SUCCESS : List ℕ
+SUCCESS = [ 115, 117, 99, 99, 101, 115, 115 ]
+
+-- `finished`
+abbrev pub FINISHED : List ℕ
+FINISHED = [ 102, 105, 110, 105, 115, 104, 101, 100 ]
+
+-- `passed`
+abbrev pub PASSED : List ℕ
+PASSED = [ 112, 97, 115, 115, 101, 100 ]
+
+-- `failed`
+abbrev pub FAILED : List ℕ
+FAILED = [ 102, 97, 105, 108, 101, 100 ]
+
+-- `skipped`
+abbrev pub SKIPPED : List ℕ
+SKIPPED = [ 115, 107, 105, 112, 112, 101, 100 ]
+
+-- `unknown`
+abbrev pub UNKNOWN : List ℕ
+UNKNOWN = [ 117, 110, 107, 110, 111, 119, 110 ]
+
+-- `case`
+abbrev pub CASE : List ℕ
+CASE = [ 99, 97, 115, 101 ]
+
+-- `false`
+abbrev pub FALSE : List ℕ
+FALSE = [ 102, 97, 108, 115, 101 ]
+
+-- `app.dbRowExists`
+abbrev pub ROW_EXISTS : List ℕ
+ROW_EXISTS = [ 97, 112, 112, 46, 100, 98, 82, 111, 119, 69, 120, 105, 115, 116, 115 ]
+
+-- `app.dbRowAbsent`
+abbrev pub ROW_ABSENT : List ℕ
+ROW_ABSENT = [ 97, 112, 112, 46, 100, 98, 82, 111, 119, 65, 98, 115, 101, 110, 116 ]
+
+-- `app.dbFieldEmpty`
+abbrev pub FIELD_EMPTY : List ℕ
+FIELD_EMPTY = [ 97, 112, 112, 46, 100, 98, 70, 105, 101, 108, 100, 69, 109, 112, 116, 121 ]

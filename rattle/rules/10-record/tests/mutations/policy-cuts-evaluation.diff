@@ -1,0 +1,13 @@
+# expect: policy-guard_node.*has goals
+# An evaluation always runs. The mutation refuses it after a slow load.
+--- a/rules/10-record/record_watch/src/policy.rt
++++ b/rules/10-record/record_watch/src/policy.rt
+@@ -11,7 +11,7 @@
+ pub fn guard_node(it: &Guarded) -> Guard
+     ensures { result ≡ specs.guard_node it.now }
+ {
+-    let is_free = same(&it.node, &EVAL) || same(&it.node, &FLOW_CLOSE);
++    let is_free = same(&it.node, &FLOW_CLOSE);
+     match it.moment {
+         Moment::Before | Moment::Passed => {
+             if it.is_exceeded && !is_free && !same(&it.node, &FLOW_STEP) { Guard::Refuse } else { Guard::Go }

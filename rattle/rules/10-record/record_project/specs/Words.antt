@@ -1,0 +1,111 @@
+-- The texts the rules name, written byte by byte and not read from the code: a text changed only in `src/` fails its proof.
+
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌
+
+-- `app.dbRowExists`
+abbrev pub ROW_EXISTS : List ℕ
+ROW_EXISTS = [ 97, 112, 112, 46, 100, 98, 82, 111, 119, 69, 120, 105, 115, 116, 115 ]
+
+-- `app.dbRowAbsent`
+abbrev pub ROW_ABSENT : List ℕ
+ROW_ABSENT = [ 97, 112, 112, 46, 100, 98, 82, 111, 119, 65, 98, 115, 101, 110, 116 ]
+
+-- `app.dbFieldEmpty`
+abbrev pub FIELD_EMPTY : List ℕ
+FIELD_EMPTY = [ 97, 112, 112, 46, 100, 98, 70, 105, 101, 108, 100, 69, 109, 112, 116, 121 ]
+
+-- `app.browser`
+abbrev pub BROWSER : List ℕ
+BROWSER = [ 97, 112, 112, 46, 98, 114, 111, 119, 115, 101, 114 ]
+
+-- `app.flowStep`
+abbrev pub FLOW_STEP : List ℕ
+FLOW_STEP = [ 97, 112, 112, 46, 102, 108, 111, 119, 83, 116, 101, 112 ]
+
+-- `app.flowOpen`
+abbrev pub FLOW_OPEN : List ℕ
+FLOW_OPEN = [ 97, 112, 112, 46, 102, 108, 111, 119, 79, 112, 101, 110 ]
+
+-- `check`
+abbrev pub CHECK : List ℕ
+CHECK = [ 99, 104, 101, 99, 107 ]
+
+-- `open`
+abbrev pub OPEN : List ℕ
+OPEN = [ 111, 112, 101, 110 ]
+
+-- `goto`
+abbrev pub GOTO : List ℕ
+GOTO = [ 103, 111, 116, 111 ]
+
+-- `search`
+abbrev pub SEARCH : List ℕ
+SEARCH = [ 115, 101, 97, 114, 99, 104 ]
+
+-- `see-chat`
+abbrev pub SEE_CHAT : List ℕ
+SEE_CHAT = [ 115, 101, 101, 45, 99, 104, 97, 116 ]
+
+-- `see`
+abbrev pub SEE : List ℕ
+SEE = [ 115, 101, 101 ]
+
+-- `say`
+abbrev pub SAY : List ℕ
+SAY = [ 115, 97, 121 ]
+
+-- `thread`
+abbrev pub THREAD : List ℕ
+THREAD = [ 116, 104, 114, 101, 97, 100 ]
+
+-- `click`
+abbrev pub CLICK : List ℕ
+CLICK = [ 99, 108, 105, 99, 107 ]
+
+-- `tap`
+abbrev pub TAP : List ℕ
+TAP = [ 116, 97, 112 ]
+
+-- `type`
+abbrev pub TYPE : List ℕ
+TYPE = [ 116, 121, 112, 101 ]
+
+-- `fill`
+abbrev pub FILL : List ℕ
+FILL = [ 102, 105, 108, 108 ]
+
+-- `assert`
+abbrev pub ASSERT : List ℕ
+ASSERT = [ 97, 115, 115, 101, 114, 116 ]
+
+-- `text`
+abbrev pub TEXT : List ℕ
+TEXT = [ 116, 101, 120, 116 ]
+
+-- `press`
+abbrev pub PRESS : List ℕ
+PRESS = [ 112, 114, 101, 115, 115 ]
+
+-- `value`
+abbrev pub VALUE : List ℕ
+VALUE = [ 118, 97, 108, 117, 101 ]
+
+-- `visible`
+abbrev pub VISIBLE : List ℕ
+VISIBLE = [ 118, 105, 115, 105, 98, 108, 101 ]
+
+-- `hidden`
+abbrev pub HIDDEN : List ℕ
+HIDDEN = [ 104, 105, 100, 100, 101, 110 ]
+
+-- `noText`
+abbrev pub NO_TEXT : List ℕ
+NO_TEXT = [ 110, 111, 84, 101, 120, 116 ]
+
+-- `openRow`
+abbrev pub OPEN_ROW : List ℕ
+OPEN_ROW = [ 111, 112, 101, 110, 82, 111, 119 ]
+
+-- `scroll`
+abbrev pub SCROLL : List ℕ
+SCROLL = [ 115, 99, 114, 111, 108, 108 ]

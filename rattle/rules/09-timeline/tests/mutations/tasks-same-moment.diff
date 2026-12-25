@@ -1,0 +1,13 @@
+# expect: tasks-place.*has goals
+# Tasks of the same moment keep their order. The mutation turns it around.
+--- a/rules/09-timeline/timeline_model/src/tasks.rt
++++ b/rules/09-timeline/timeline_model/src/tasks.rt
+@@ -26,7 +26,7 @@
+ {
+     let mut place = 0;
+     for it in tasks {
+-        if moment(it.started) > moment(started) {
++        if moment(it.started) >= moment(started) {
+             return place;
+         }
+         place += 1;

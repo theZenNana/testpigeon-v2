@@ -1,0 +1,24 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The images of a run: which files count, how much of the records is read, in which order the screenshots stand, the frames
+//! of the timeline, and the few images that a review sees. Moments are signed integers in one unit chosen by the caller, the
+//! same for all the fields of a request.
+
+pub mod frames;
+pub mod names;
+pub mod pick;
+pub mod reads;
+pub mod shots;
+mod tests;
+
+const JPEG: [u8; 5] = *b".jpeg";
+const JPG: [u8; 4] = *b".jpg";
+const PNG: [u8; 4] = *b".png";
+const WEBP: [u8; 5] = *b".webp";
+const JSON: [u8; 5] = *b".json";
+
+/// How a record names a screenshot file.
+const SCREENSHOTS: [u8; 14] = *b"./screenshots/";
+
+const FAILED: [u8; 6] = *b"failed";

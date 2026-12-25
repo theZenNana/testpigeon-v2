@@ -1,0 +1,13 @@
+# expect: `tokens-is_key_of` has goals
+# A key may have an underscore after its start. The mutation knows only the dash.
+--- a/rules/06-redact/redact_model/src/tokens.rt
++++ b/rules/06-redact/redact_model/src/tokens.rt
+@@ -162,7 +162,7 @@
+     ensures { result ≡ specs.is_key_of start.now text.now }
+ {
+     match after(start, text) {
+-        Some([unit, rest @ ..]) => (*unit == 45 || *unit == 95) && is_long(10, rest),
++        Some([unit, rest @ ..]) => *unit == 45 && is_long(10, rest),
+         _ => false,
+     }
+ }

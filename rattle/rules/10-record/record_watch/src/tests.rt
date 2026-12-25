@@ -1,0 +1,23 @@
+//! One run on the machine code. The proofs cover the rules, and the vectors of the domain cover the binary.
+
+use crate::loading::slow_event;
+use record_wire::{Load, Seen, Tick};
+
+fn tick(limit_ms: Option<u64>, now: i64, is_reported: bool) -> Tick {
+    Tick {
+        load: Some(Load { key: Vec::new(), started_at: 1000, is_reported }),
+        seen: Some(Seen { key: Vec::new(), is_shown: true, is_watched: true }),
+        now,
+        limit_ms,
+    }
+}
+
+#[test]
+#[partial]
+fn reports_on_machine_code() {
+    assert!(slow_event(&tick(None, 5999, false)).slow.is_none());
+    assert!(matches!(slow_event(&tick(None, 6000, false)).slow, Some(5000)));
+    assert!(slow_event(&tick(None, 9000, true)).slow.is_none());
+    assert!(slow_event(&tick(Some(200), 1199, false)).slow.is_none());
+    assert!(matches!(slow_event(&tick(Some(200), 1200, false)).slow, Some(200)));
+}

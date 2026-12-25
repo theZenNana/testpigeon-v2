@@ -1,0 +1,83 @@
+-- A run of a case without a model.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.result_model.specs.Step use is_db_check
+from Rattle.result_model.specs.Words use AFTER_ALL, BASE_URL, QA_ID, TRUE
+from Rattle.result_wire.types use
+    codec-NodeFacts, codec-NodeFlaw, codec-PhaseFacts, codec-PlaywrightEnd, codec-PlaywrightFacts, codec-Ran, codec-StartFacts,
+    codec-StartFlaw, codec-StepEnd, codec-StepFacts, codec-Template
+from Rattle.tp2_model.specs use is_some, same
+from Rattle.tp2_paths.specs use after, is_commit
+from Rattle.tp2_plan.specs use has_opening
+from Rattle.tp2_queue.specs use has
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, not, true, ℕ, ◌&&◌, ◌++◌, ◌∷◌, ◌||◌
+
+abbrev pub is_checked : (verify_db : Option (List ℕ)) → Bool
+is_checked None = true
+is_checked (Some verify_db) = same verify_db TRUE
+
+abbrev pub playwright_start : codec-StartFacts → Option codec-StartFlaw
+playwright_start it =
+    cond (not (same it.hash it.queued_hash)) (Some codec-StartFlaw.Changed) (
+    cond (not (is_checked it.verify_db)) (Some codec-StartFlaw.DatabaseOff) (
+    cond (eqb it.steps 0) (Some codec-StartFlaw.NoSteps) None))
+
+abbrev pub first_unknown_from : (at : ℕ) → List Bool → Option ℕ
+first_unknown_from _ [] = None
+first_unknown_from at (it ∷ rest) = cond it (first_unknown_from (suc at) rest) (Some at)
+
+abbrev pub first_unknown : List Bool → Option ℕ
+first_unknown are_known = first_unknown_from 0 are_known
+
+abbrev pub unknown_node : Option ℕ → Option codec-NodeFlaw
+unknown_node None = None
+unknown_node (Some at) = Some (codec-NodeFlaw.Unknown at)
+
+abbrev pub playwright_nodes : codec-NodeFacts → Option codec-NodeFlaw
+playwright_nodes it = cond it.has_base_url (unknown_node (first_unknown it.are_known)) (Some codec-NodeFlaw.NoBaseUrl)
+
+-- `inside`: how many bytes of the last variable are still to come. `${qaId}` has 7 bytes and `${baseUrl}` 10.
+abbrev pub fill_from : (inside : ℕ) → (qa_id base_url text : List ℕ) → List ℕ
+fill_from _ _ _ [] = []
+fill_from (suc inside) qa_id base_url (_ ∷ rest) = fill_from inside qa_id base_url rest
+fill_from zero qa_id base_url (byte ∷ rest) =
+    cond (is_some (after QA_ID (byte ∷ rest))) (qa_id ++ fill_from 6 qa_id base_url rest)
+      (cond (is_some (after BASE_URL (byte ∷ rest))) (base_url ++ fill_from 9 qa_id base_url rest)
+        (byte ∷ fill_from 0 qa_id base_url rest))
+
+abbrev pub fill : (qa_id base_url text : List ℕ) → List ℕ
+fill qa_id base_url text = fill_from 0 qa_id base_url text
+
+abbrev pub fill_text : codec-Template → Option (List ℕ)
+fill_text it = cond (has_opening (fill it.qa_id it.base_url it.text)) None (Some (fill it.qa_id it.base_url it.text))
+
+abbrev pub step_runs : codec-PhaseFacts → Bool
+step_runs it = eqb (length it.failed) 0 || (same it.phase AFTER_ALL && not (has it.phase it.failed))
+
+abbrev pub passed_on : (commit : Option (List ℕ)) → codec-StepEnd
+passed_on None = codec-StepEnd.Passed
+passed_on (Some commit) = cond (is_commit commit) codec-StepEnd.PassedOnCommit codec-StepEnd.Passed
+
+abbrev pub step_end : codec-StepFacts → codec-StepEnd
+step_end it =
+    cond it.has_thrown codec-StepEnd.Threw
+      (cond (is_db_check it.node && it.is_skipped) codec-StepEnd.SkippedDatabase (passed_on it.commit))
+
+abbrev pub is_failed_step : codec-Ran → Bool
+is_failed_step codec-Ran.Passed = false
+is_failed_step codec-Ran.Failed = true
+is_failed_step codec-Ran.Skipped = false
+
+abbrev pub has_failed_step : List codec-Ran → Bool
+has_failed_step [] = false
+has_failed_step (it ∷ rest) = is_failed_step it || has_failed_step rest
+
+abbrev pub is_infrastructure : codec-PlaywrightFacts → Bool
+is_infrastructure it = it.has_setup_error || ltb 0 it.teardown_errors
+
+abbrev pub playwright_end : codec-PlaywrightFacts → codec-PlaywrightEnd
+playwright_end it = record {
+  is_success = not (is_infrastructure it) && not (has_failed_step it.steps);
+  is_infrastructure = is_infrastructure it;
+}

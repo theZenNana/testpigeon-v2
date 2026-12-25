@@ -1,0 +1,13 @@
+# expect: `evidence-is_email` has goals
+# A mail address has a dot after its at sign. The mutation takes any name there.
+--- a/rules/06-redact/redact_evidence/src/evidence.rt
++++ b/rules/06-redact/redact_evidence/src/evidence.rt
+@@ -102,7 +102,7 @@
+             return is_name(*unit);
+         } else if (at == 2 || at == 3) && is_name(*unit) {
+             at = 3;
+-        } else if at == 3 && *unit == 46 {
++        } else if at == 3 {
+             at = 4;
+         } else {
+             return false;

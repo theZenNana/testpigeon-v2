@@ -1,0 +1,13 @@
+# expect: watch-next_action.*has goals
+# The limit itself ends the run. The mutation lets it run on.
+--- a/rules/08-supervise/supervise_model/src/watch.rt
++++ b/rules/08-supervise/supervise_model/src/watch.rt
+@@ -49,7 +49,7 @@
+     if it.is_aborted {
+         return Action::Terminate(Why::Aborted);
+     }
+-    if it.elapsed_ms >= it.limit_ms {
++    if it.elapsed_ms > it.limit_ms {
+         return Action::Terminate(Why::TimedOut);
+     }
+     Action::Wait(it.limit_ms - it.elapsed_ms)

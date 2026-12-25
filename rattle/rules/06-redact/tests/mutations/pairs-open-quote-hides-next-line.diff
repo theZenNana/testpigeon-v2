@@ -1,0 +1,13 @@
+# expect: `pairs-is_inside` has goals
+# A quote that is never closed ends with its line. The mutation hides the next lines too.
+--- a/rules/06-redact/redact_model/src/pairs.rt
++++ b/rules/06-redact/redact_model/src/pairs.rt
+@@ -24,7 +24,7 @@
+ fn is_inside(quote: u32, unit: u32) -> bool
+     ensures { result ≡ specs.is_inside quote unit }
+ {
+-    !(unit == quote || unit == 10)
++    unit != quote
+ }
+
+ /// The value that state `at` opens or drops holds this unit.

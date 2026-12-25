@@ -1,0 +1,13 @@
+# expect: `full-redact_full` has goals
+# What follows Bearer goes. The mutation drops that pass.
+--- a/rules/06-redact/redact_model/src/full.rt
++++ b/rules/06-redact/redact_model/src/full.rt
+@@ -13,7 +13,7 @@
+     ensures { result ≡ specs.redact_full text.now }
+ {
+     let lines = headers(&launches(&strip(text)));
+-    let shapes = keys(&jwts(&logins(&bearers(&lines))));
++    let shapes = keys(&jwts(&logins(&lines)));
+     logins(&pairs(&paths(&pairs(&shapes))))
+ }
+ 

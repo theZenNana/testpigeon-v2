@@ -1,0 +1,14 @@
+# expect: `dispatch` has goals
+# The domain has 25 operations. The mutation answers any other one as the last.
+--- a/rules/07-result/result_dispatch/src/lib.rt
++++ b/rules/07-result/result_dispatch/src/lib.rt
+@@ -46,8 +46,7 @@
+         22 => wire::batch_status_reply_bytes(&batch_status(&wire::batch_status_request(payload)?)),
+         23 => wire::db_summary_reply_bytes(&db_summary(&wire::db_summary_request(payload)?)),
+         24 => wire::error_summary_reply_bytes(&error_summary(&wire::error_summary_request(payload)?)),
+-        25 => wire::health_reply_bytes(&health(&wire::health_request(payload)?)),
+-        _ => None,
++        _ => wire::health_reply_bytes(&health(&wire::health_request(payload)?)),
+     }
+ }
+ 

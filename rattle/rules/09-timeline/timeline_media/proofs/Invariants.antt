@@ -1,0 +1,127 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use None, [], length, ◌++◌, ◌+◌, ◌≡◌, ◌≤◌
+from Rattle.timeline_media.crate.given use
+    frames-has_step-given, frames-is_linked-given, frames-is_listed-given, frames-linked-given, frames-merge-given,
+    frames-place-given, frames-sort-given, frames-unlinked-given, names-file_names-given, pick-choices-given,
+    pick-failure-given, pick-is_among-given, pick-is_of-given, pick-until-given, reads-stays_inside-given,
+    shots-earliest-given, shots-is_before-given, shots-place-given, shots-screenshots-given, shots-sorted-given
+use Rattle.timeline_media.specs as specs
+
+-- What is written, followed by the answer for what is left to read, is the whole answer.
+abbrev pub names-file_names {𝓁} : names-file_names-given {𝓁, _}
+names-file_names = record {
+  loop-name = λ now. now.kinds ++ specs.file_names now.name-iterator ≡ specs.file_names now.args.names.now;
+}
+
+abbrev pub reads-stays_inside {𝓁} : reads-stays_inside-given {𝓁, _}
+reads-stays_inside = record {
+  loop-byte = λ now. specs.stays_inside now.segment now.byte-iterator ≡ specs.is_inside now.args.path.now;
+}
+
+abbrev pub shots-earliest {𝓁} : shots-earliest-given {𝓁, _}
+shots-earliest = record {
+  loop-it = λ now. specs.earliest now.file.now now.found now.it-iterator ≡ specs.earliest now.file.now None now.args.captures.now;
+}
+
+abbrev pub shots-is_before {𝓁} : shots-is_before-given {𝓁, _}
+shots-is_before = record {
+  loop-right = λ now. specs.is_before now.left.now now.right.now ≡ specs.is_before now.args.left.now now.args.right.now;
+  loop-right-measure = λ now. length now.right;
+}
+
+abbrev pub shots-place {𝓁} : shots-place-given {𝓁, _}
+shots-place = record {
+  loop-other = λ now.
+      (now.at + specs.place_file now.it.now now.other-iterator ≡ specs.place_file now.it.now now.args.list.now)
+      × (now.at + length now.other-iterator ≤ length now.args.list.now);
+}
+
+abbrev pub shots-sorted {𝓁} : shots-sorted-given {𝓁, _}
+shots-sorted = record {
+  loop-it = λ now.
+      specs.sorted now.captures.now now.list now.it-iterator ≡ specs.sorted now.captures.now [] now.args.files.now;
+}
+
+abbrev pub shots-screenshots {𝓁} : shots-screenshots-given {𝓁, _}
+shots-screenshots = record {
+  loop-it = λ now. now.shots ++ specs.shots_of now.it-iterator ≡ specs.screenshots now.args.folder.now;
+}
+
+abbrev pub frames-is_listed {𝓁} : frames-is_listed-given {𝓁, _}
+frames-is_listed = record {
+  loop-it = λ now. specs.is_listed now.file.now now.it-iterator ≡ specs.is_listed now.file.now now.args.screenshots.now;
+}
+
+abbrev pub frames-is_linked {𝓁} : frames-is_linked-given {𝓁, _}
+frames-is_linked = record {
+  loop-it = λ now. specs.is_linked now.file.now now.it-iterator ≡ specs.is_linked now.file.now now.args.links.now;
+}
+
+abbrev pub frames-linked {𝓁} : frames-linked-given {𝓁, _}
+frames-linked = record {
+  loop-it = λ now.
+      now.events ++ specs.linked now.screenshots.now now.at now.it-iterator
+        ≡ specs.linked now.screenshots.now None now.args.links.now;
+}
+
+abbrev pub frames-unlinked {𝓁} : frames-unlinked-given {𝓁, _}
+frames-unlinked = record {
+  loop-it = λ now.
+      now.events ++ specs.unlinked now.links.now now.at now.it-iterator
+        ≡ specs.unlinked now.links.now None now.args.screenshots.now;
+}
+
+abbrev pub frames-place {𝓁} : frames-place-given {𝓁, _}
+frames-place = record {
+  loop-it = λ now.
+      (now.place + specs.place now.at now.it-iterator ≡ specs.place now.at now.args.events.now)
+      × (now.place + length now.it-iterator ≤ length now.args.events.now);
+}
+
+abbrev pub frames-sort {𝓁} : frames-sort-given {𝓁, _}
+frames-sort = record { loop-it = λ now. specs.sort now.sorted now.it-iterator ≡ specs.sort now.args.sorted now.args.events; }
+
+abbrev pub frames-has_step {𝓁} : frames-has_step-given {𝓁, _}
+frames-has_step = record {
+  loop-it = λ now. specs.has_step now.step now.it-iterator ≡ specs.has_step now.step now.args.steps.now;
+}
+
+abbrev pub frames-merge {𝓁} : frames-merge-given {𝓁, _}
+frames-merge = record {
+  loop-it = λ now. now.frames ++ specs.merge now.last now.it-iterator ≡ specs.merge None now.args.events;
+}
+
+abbrev pub pick-failure {𝓁} : pick-failure-given {𝓁, _}
+pick-failure = record {
+  loop-it = λ now.
+      (specs.failure now.at now.it-iterator ≡ specs.failure 0 now.args.steps.now)
+      × (now.at + length now.it-iterator ≤ length now.args.steps.now);
+}
+
+abbrev pub pick-is_of {𝓁} : pick-is_of-given {𝓁, _}
+pick-is_of = record {
+  loop-it = λ now. specs.is_of now.failed now.it-iterator ≡ specs.is_of now.failed now.args.steps.now;
+}
+
+abbrev pub pick-until {𝓁} : pick-until-given {𝓁, _}
+pick-until = record {
+  loop-it = λ now.
+      (specs.until_from now.end now.at now.failed now.it-iterator ≡ specs.until now.failed now.args.frames.now)
+      × (now.at + length now.it-iterator ≤ length now.args.frames.now)
+      × (now.end ≤ length now.args.frames.now);
+}
+
+abbrev pub pick-is_among {𝓁} : pick-is_among-given {𝓁, _}
+pick-is_among = record {
+  loop-it = λ now. specs.is_among now.file.now now.it-iterator ≡ specs.is_among now.file.now now.args.frames.now;
+}
+
+abbrev pub pick-choices {𝓁} : pick-choices-given {𝓁, _}
+pick-choices = record {
+  loop-rest = λ now.
+      (now.places ++ specs.choices now.at now.rest.now ≡ specs.choices 0 now.args.frames.now)
+      × (now.at + length now.rest.now ≤ length now.args.frames.now);
+  loop-rest-measure = λ now. length now.rest;
+}

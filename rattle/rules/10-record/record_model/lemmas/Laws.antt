@@ -1,0 +1,37 @@
+-- What a recording guarantees, beyond each function on its own.
+
+from Rattle.record_model.specs.Finish use first_unseen, may_finish, unseen_from, was_seen
+from Rattle.record_model.specs.Session use after_evidence
+from Rattle.record_model.specs.Validation use validate_step
+from Rattle.record_wire.types use
+    codec-Batch, codec-DbRow, codec-Finish, codec-NextValidation, codec-Outcome, codec-Recording, codec-Step, codec-Taken,
+    codec-Validation
+from RattleGenerated.Prelude use Bool, List, Option, Some, false, ltb, true, ℕ, ◌≡◌, ◌∷◌
+
+abbrev pub is_published : codec-Finish → Bool
+is_published (codec-Finish.Publish _) = true
+is_published _ = false
+
+-- An absent row that nothing saw before the change is found, whatever follows it.
+pub first_absence_is_unseen : (at : ℕ) (before rest : List codec-Step) (row : codec-DbRow)
+    → was_seen row before ≡ false → unseen_from at before (codec-Step.RowAbsent row ∷ rest) ≡ Some at
+first_absence_is_unseen at before rest row unseen = grind
+
+-- A recording with such a row never becomes a case.
+pub unseen_absence_is_refused : (it : codec-Recording) (at : ℕ)
+    → first_unseen it.steps ≡ Some at → is_published (may_finish it) ≡ false
+unseen_absence_is_refused it at unseen = grind
+
+-- Nothing is published before the finish line.
+pub publish_needs_finish : (it : codec-Recording) → it.is_finished ≡ false → may_finish it ≡ codec-Finish.NoFinishLine
+publish_needs_finish it unfinished = grind
+
+-- A failed step never keeps the pairing screen, whatever else the wire says about it.
+pub failed_step_leaves_pair : (it : codec-Taken)
+    → (after_evidence it).outcome ≡ codec-Outcome.Failed → (after_evidence it).is_on_pair ≡ false
+failed_step_leaves_pair it failed = grind
+
+-- One failed run ends the wait, done or not, whatever else the batch says.
+pub failure_ends_the_wait : (it : codec-Validation) (batch : codec-Batch)
+    → it.batch ≡ Some batch → ltb 0 batch.failed ≡ true → validate_step it ≡ codec-NextValidation.Failed
+failure_ends_the_wait it batch is failed = grind

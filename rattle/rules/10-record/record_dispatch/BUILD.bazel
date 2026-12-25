@@ -1,0 +1,22 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "record_dispatch",
+    proved = True,
+    visibility = ["//visibility:public"],
+    deps = [
+        "//rules/00-wire:tp2_wire",
+        "//rules/10-record/record_model",
+        "//rules/10-record/record_project",
+        "//rules/10-record/record_watch",
+        "//rules/10-record/record_wire",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "record_dispatch_test",
+    size = "small",
+    crate = ":record_dispatch",
+    proved = True,
+)

@@ -1,0 +1,13 @@
+# expect: reads-next.*has goals
+# A segment of two dots is the folder above. The mutation takes it as a name.
+--- a/rules/09-timeline/timeline_media/src/reads.rt
++++ b/rules/09-timeline/timeline_media/src/reads.rt
+@@ -27,7 +27,7 @@
+     }
+     match segment {
+         Segment::Empty => Segment::Dot,
+-        Segment::Dot => Segment::Dots,
++        Segment::Dot => Segment::Named,
+         _ => Segment::Named,
+     }
+ }

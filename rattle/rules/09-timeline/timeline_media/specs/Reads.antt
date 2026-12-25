@@ -1,0 +1,44 @@
+-- What the console reads of the records of a run.
+
+from Rattle.timeline_media.specs.Words use JSON
+from Rattle.timeline_media.types use Dot, Dots, Empty, Named, reads-Segment
+from Rattle.timeline_wire.types use codec-Reading
+from Rattle.tp2_paths.specs.Text use belongs, ends
+from Rattle.tp2_paths.types use Name
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, not, true, ℕ, ◌&&◌, ◌+◌, ◌∷◌
+
+abbrev pub after_dot : reads-Segment → reads-Segment
+after_dot Empty = Dot
+after_dot Dot = Dots
+after_dot Dots = Named
+after_dot Named = Named
+
+-- 46 is `.` and 47 is `/`.
+abbrev pub next : reads-Segment → (byte : ℕ) → reads-Segment
+next segment byte = cond (eqb byte 47) Empty (cond (eqb byte 46) (after_dot segment) Named)
+
+abbrev pub is_parent : reads-Segment → Bool
+is_parent Empty = false
+is_parent Dot = false
+is_parent Dots = true
+is_parent Named = false
+
+abbrev pub stays_inside : reads-Segment → List ℕ → Bool
+stays_inside segment [] = not (is_parent segment)
+stays_inside segment (byte ∷ rest) =
+    cond (eqb byte 47) (not (is_parent segment)) (belongs Name byte) && stays_inside (next segment byte) rest
+
+abbrev pub is_inside : List ℕ → Bool
+is_inside path = stays_inside Empty path
+
+abbrev pub is_absolute : List ℕ → Bool
+is_absolute [] = false
+is_absolute (first ∷ _) = eqb first 47
+
+abbrev pub record_path : List ℕ → Bool
+record_path path = ends JSON path && not (is_absolute path) && is_inside path
+
+-- 33554432 bytes are 32 MiB.
+abbrev pub budget : codec-Reading → Option ℕ
+budget reading = cond (leb (reading.used + reading.size) 33554432) (Some (reading.used + reading.size)) None

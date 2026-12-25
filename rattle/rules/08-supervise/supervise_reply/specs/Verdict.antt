@@ -1,0 +1,21 @@
+-- The verdict of a model.
+
+from Rattle.supervise_wire.types use codec-Said, codec-VerdictAnswer, codec-VerdictAsk, codec-VerdictText
+from Rattle.tp2_paths.specs use between
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, false, true
+
+abbrev pub said_ok : codec-Said → Option Bool
+said_ok it = cond (between 1 500 it.reason_size) (Some it.ok) None
+
+abbrev pub verdict_of : Option Bool → codec-VerdictAnswer
+verdict_of None = codec-VerdictAnswer.Invalid
+verdict_of (Some true) = codec-VerdictAnswer.Accepted
+verdict_of (Some false) = codec-VerdictAnswer.Refused
+
+abbrev pub check_text : codec-VerdictText → codec-VerdictAnswer
+check_text codec-VerdictText.NotJson = codec-VerdictAnswer.NotJson
+check_text codec-VerdictText.Malformed = codec-VerdictAnswer.Invalid
+check_text (codec-VerdictText.Said said) = verdict_of (said_ok said)
+
+abbrev pub check_verdict : codec-VerdictAsk → codec-VerdictAnswer
+check_verdict it = cond it.is_content (check_text it.text) codec-VerdictAnswer.NotContent

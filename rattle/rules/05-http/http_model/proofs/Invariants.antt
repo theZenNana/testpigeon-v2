@@ -1,0 +1,38 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use false, length, ◌++◌, ◌≡◌
+from Rattle.http_model.crate.given use
+    files-safe_name-given, lan-is_plain-given, pages-are_slashes-given, text-lowered-given, text-number-given,
+    text-skip_spaces-given
+use Rattle.http_model.specs as specs
+
+-- What is left to read gives the same answer as the whole text.
+abbrev pub text-lowered {𝓁} : text-lowered-given {𝓁, _}
+text-lowered = record { loop-byte = λ now. now.out ++ specs.lowered now.byte-iterator ≡ specs.lowered now.args.text.now; }
+
+abbrev pub text-skip_spaces {𝓁} : text-skip_spaces-given {𝓁, _}
+text-skip_spaces = record {
+  loop-rest = λ now. specs.skip_spaces now.rest.now ≡ specs.skip_spaces now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub text-number {𝓁} : text-number-given {𝓁, _}
+text-number = record {
+  loop-digit = λ now. specs.number_from now.value now.digit-iterator ≡ specs.number now.args.digits.now;
+}
+
+abbrev pub lan-is_plain {𝓁} : lan-is_plain-given {𝓁, _}
+lan-is_plain = record {
+  loop-byte = λ now. specs.is_plain now.was_slash now.byte-iterator ≡ specs.is_plain false now.args.url.now;
+}
+
+abbrev pub files-safe_name {𝓁} : files-safe_name-given {𝓁, _}
+files-safe_name = record {
+  loop-byte = λ now. now.out ++ specs.safe_name now.byte-iterator ≡ specs.safe_name now.args.name.now;
+}
+
+abbrev pub pages-are_slashes {𝓁} : pages-are_slashes-given {𝓁, _}
+pages-are_slashes = record {
+  loop-byte = λ now. specs.are_slashes now.byte-iterator ≡ specs.are_slashes now.args.text.now;
+}

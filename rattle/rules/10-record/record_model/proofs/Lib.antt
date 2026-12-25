@@ -1,0 +1,8 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.record_model.specs.Lemmas.Laws use
+    failed_step_leaves_pair, failure_ends_the_wait, first_absence_is_unseen, publish_needs_finish, unseen_absence_is_refused
+
+pub ruleset default_tactic = (auto)

@@ -1,0 +1,13 @@
+# expect: issue-issue.*has goals
+# At most 20 links are good at a time. The mutation keeps 21.
+--- a/rules/05-http/http_access/src/issue.rt
++++ b/rules/05-http/http_access/src/issue.rt
+@@ -8,7 +8,7 @@
+ const SESSION_TTL: i64 = 31536000000;
+ 
+ /// The most links and the most sessions at one time.
+-const MAX_CODES: usize = 20;
++const MAX_CODES: usize = 21;
+ const MAX_SESSIONS: usize = 100;
+ 
+ fn is_code(kind: CredentialKind) -> bool

@@ -1,0 +1,186 @@
+-- What the title of a step is made of.
+
+from Prim.Native.Nat use suc
+from Rattle.record_project.specs.Words use
+    ASSERT, BROWSER, CHECK, CLICK, FIELD_EMPTY, FILL, FLOW_OPEN, FLOW_STEP, GOTO, HIDDEN, NO_TEXT, OPEN, OPEN_ROW, PRESS,
+    ROW_ABSENT, ROW_EXISTS, SAY, SCROLL, SEARCH, SEE, SEE_CHAT, TAP, TEXT, THREAD, TYPE, VALUE, VISIBLE
+from Rattle.record_wire.types use
+    codec-BrowserVerb, codec-DbNode, codec-Described, codec-Input, codec-Key, codec-Keys, codec-SetupStep, codec-ShownStep,
+    codec-StepStatus, codec-TextAt, codec-Title, codec-Verb, codec-VerbAt
+from Rattle.tp2_model.specs use is_some, same
+from Rattle.tp2_paths.specs use after
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, ltb, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+abbrev pub db_node : (node : List ℕ) → Option codec-DbNode
+db_node node =
+    cond (same node ROW_EXISTS) (Some codec-DbNode.Exists) (
+    cond (same node ROW_ABSENT) (Some codec-DbNode.Absent) (
+    cond (same node FIELD_EMPTY) (Some codec-DbNode.Empty) None))
+
+abbrev pub verbs : List codec-Verb
+verbs = [
+    codec-Verb.Open, codec-Verb.Goto, codec-Verb.Search, codec-Verb.SeeChat, codec-Verb.See, codec-Verb.Say, codec-Verb.Thread,
+    codec-Verb.Click, codec-Verb.Tap, codec-Verb.Type, codec-Verb.Fill, codec-Verb.Assert
+  ]
+
+abbrev pub word_of : codec-Verb → List ℕ
+word_of codec-Verb.Open = OPEN
+word_of codec-Verb.Goto = GOTO
+word_of codec-Verb.Search = SEARCH
+word_of codec-Verb.SeeChat = SEE_CHAT
+word_of codec-Verb.See = SEE
+word_of codec-Verb.Say = SAY
+word_of codec-Verb.Thread = THREAD
+word_of codec-Verb.Click = CLICK
+word_of codec-Verb.Tap = TAP
+word_of codec-Verb.Type = TYPE
+word_of codec-Verb.Fill = FILL
+word_of codec-Verb.Assert = ASSERT
+
+abbrev pub browser_verb : (action : List ℕ) → Option codec-BrowserVerb
+browser_verb action =
+    cond (same action OPEN) (Some codec-BrowserVerb.Open) (
+    cond (same action TEXT) (Some codec-BrowserVerb.Text) (
+    cond (same action CLICK) (Some codec-BrowserVerb.Click) (
+    cond (same action FILL) (Some codec-BrowserVerb.Fill) (
+    cond (same action PRESS) (Some codec-BrowserVerb.Press) (
+    cond (same action VALUE) (Some codec-BrowserVerb.Value) (
+    cond (same action VISIBLE) (Some codec-BrowserVerb.Visible) (
+    cond (same action HIDDEN) (Some codec-BrowserVerb.Hidden) (
+    cond (same action NO_TEXT) (Some codec-BrowserVerb.NoText) (
+    cond (same action OPEN_ROW) (Some codec-BrowserVerb.OpenRow) (
+    cond (same action SCROLL) (Some codec-BrowserVerb.Scroll) None))))))))))
+
+abbrev pub holds : (part text : List ℕ) → Bool
+holds _ [] = false
+holds part (byte ∷ rest) = is_some (after part (byte ∷ rest)) || holds part rest
+
+abbrev pub says : (name : List ℕ) → List codec-Key → Bool
+says _ [] = false
+says name (key ∷ rest) = (key.has_words && same key.name name) || says name rest
+
+abbrev pub verb_from : List codec-Verb → List codec-Key → Option codec-Verb
+verb_from [] _ = None
+verb_from (verb ∷ rest) keys = cond (says (word_of verb) keys) (Some verb) (verb_from rest keys)
+
+abbrev pub verb_in : List codec-Key → Option codec-Verb
+verb_in keys = verb_from verbs keys
+
+abbrev pub named_from : List codec-Verb → (name : List ℕ) → Option codec-Verb
+named_from [] _ = None
+named_from (verb ∷ rest) name = cond (holds (word_of verb) name) (Some verb) (named_from rest name)
+
+abbrev pub verb_of_name : (name : List ℕ) → Option codec-Verb
+verb_of_name name = named_from verbs name
+
+abbrev pub text_from : (at : ℕ) → List codec-Key → Option ℕ
+text_from _ [] = None
+text_from at (key ∷ rest) = cond key.is_text (Some at) (text_from (suc at) rest)
+
+abbrev pub text_in : List codec-Key → Option ℕ
+text_in keys = text_from 0 keys
+
+abbrev pub is_only_check : List codec-Key → Bool
+is_only_check [] = false
+is_only_check (only ∷ []) = same only.name CHECK
+is_only_check (_ ∷ _ ∷ _) = false
+
+abbrev pub is_check : (node : List ℕ) → (raw : Option (List codec-Key)) → Bool
+is_check _ None = false
+is_check node (Some raw) = is_only_check raw && same node FLOW_STEP
+
+abbrev pub browser_said : Option codec-BrowserVerb → Option codec-Title
+browser_said None = None
+browser_said (Some verb) = Some (codec-Title.Browser verb)
+
+abbrev pub browser_title : (node : List ℕ) → (action : Option (List ℕ)) → Option codec-Title
+browser_title _ None = None
+browser_title node (Some action) = cond (same node BROWSER) (browser_said (browser_verb action)) None
+
+abbrev pub verb_at : codec-Verb → (in_raw : Bool) → codec-VerbAt
+verb_at verb in_raw = record {
+  verb = verb;
+  in_raw = in_raw;
+}
+
+abbrev pub text_at : (at : ℕ) → (in_raw : Bool) → codec-TextAt
+text_at at in_raw = record {
+  at = at;
+  in_raw = in_raw;
+}
+
+abbrev pub verb_said : Option codec-Verb → (in_raw : Bool) → Option codec-Title
+verb_said None _ = None
+verb_said (Some verb) in_raw = Some (codec-Title.Act (verb_at verb in_raw))
+
+abbrev pub verb_title : List codec-Key → (in_raw : Bool) → Option codec-Title
+verb_title keys in_raw = verb_said (verb_in keys) in_raw
+
+abbrev pub text_said : Option ℕ → (in_raw : Bool) → Option codec-Title
+text_said None _ = None
+text_said (Some at) in_raw = Some (codec-Title.Text (text_at at in_raw))
+
+abbrev pub text_title : List codec-Key → (in_raw : Bool) → Option codec-Title
+text_title keys in_raw = text_said (text_in keys) in_raw
+
+-- An object that is missing has no keys.
+abbrev pub raw_keys : Option (List codec-Key) → List codec-Key
+raw_keys None = []
+raw_keys (Some raw) = raw
+
+abbrev pub or_else : Option codec-Title → codec-Title → codec-Title
+or_else None other = other
+or_else (Some title) _ = title
+
+abbrev pub keys_title : codec-Keys → codec-Title
+keys_title it =
+    or_else (verb_title (raw_keys it.raw) true) (
+    or_else (verb_title it.own false) (
+    or_else (text_title (raw_keys it.raw) true) (
+    or_else (text_title it.own false) codec-Title.Name)))
+
+abbrev pub plain : Option codec-DbNode → codec-Title
+plain None = codec-Title.Name
+plain (Some node) = codec-Title.Node node
+
+abbrev pub worded : Option codec-Verb → codec-Title → codec-Title
+worded None other = other
+worded (Some verb) _ = codec-Title.Words verb
+
+abbrev pub described : codec-Title → (is_db : Bool) → codec-Described
+described title is_db = record {
+  title = title;
+  is_db = is_db;
+}
+
+abbrev pub describe_keys : (node : List ℕ) → codec-Keys → codec-Described
+describe_keys node keys =
+    cond (is_check node keys.raw) (described codec-Title.Check true)
+      (described (or_else (browser_title node keys.action) (keys_title keys)) false)
+
+abbrev pub describe_record : Option codec-DbNode → (node : List ℕ) → codec-Keys → codec-Described
+describe_record (Some it) _ _ = described (codec-Title.Row it) true
+describe_record None node keys = describe_keys node keys
+
+abbrev pub describe_input : codec-Input → codec-ShownStep → codec-Described
+describe_input codec-Input.Nothing it = described (plain (db_node it.node)) (is_some (db_node it.node))
+describe_input codec-Input.Words it =
+    described (worded (verb_of_name it.name) (plain (db_node it.node))) (is_some (db_node it.node))
+describe_input (codec-Input.Record keys) it = describe_record (db_node it.node) it.node keys
+
+abbrev pub describe_step : codec-ShownStep → codec-Described
+describe_step it = describe_input it.input it
+
+abbrev pub title_cut : (chars : ℕ) → Option ℕ
+title_cut chars = cond (ltb 80 chars) (Some 79) None
+
+abbrev pub is_broken : codec-StepStatus → Bool
+is_broken codec-StepStatus.Failed = true
+is_broken codec-StepStatus.Error = true
+is_broken codec-StepStatus.Passed = false
+is_broken codec-StepStatus.Other = false
+
+abbrev pub setup_failed : Option codec-SetupStep → Bool
+setup_failed None = false
+setup_failed (Some step) = is_broken step.status && holds FLOW_OPEN step.name

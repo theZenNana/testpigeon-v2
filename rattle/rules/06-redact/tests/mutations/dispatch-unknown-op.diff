@@ -1,0 +1,12 @@
+# expect: `dispatch` has goals
+# The domain has operations 1 to 12. The mutation also answers 13.
+--- a/rules/06-redact/redact_dispatch/src/lib.rt
++++ b/rules/06-redact/redact_dispatch/src/lib.rt
+@@ -131,6 +131,7 @@
+             if !is_page(&asked) { return None; }
+             wire::is_safe_reply_bytes(&is_safe(&asked))
+         }
++        13 => Some(Vec::new()),
+         _ => None,
+     }
+ }

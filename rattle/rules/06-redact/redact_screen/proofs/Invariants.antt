@@ -1,0 +1,20 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use false, length, ◌++◌, ◌≡◌
+from Rattle.redact_screen.crate.given use record-without_run_id-given, triage-is_case_name-given
+use Rattle.redact_screen.specs as specs
+
+-- What is written and what the rest will give make the whole answer.
+abbrev pub record-without_run_id {𝓁} : record-without_run_id-given {𝓁, _}
+record-without_run_id = record {
+  loop-rest = λ now. now.out ++ specs.without_run_id now.at now.rest.now ≡ specs.without_run_id 0 now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+-- What is left to read gives the same answer as the whole.
+abbrev pub triage-is_case_name {𝓁} : triage-is_case_name-given {𝓁, _}
+triage-is_case_name = record {
+  loop-rest = λ now. specs.is_case_name now.is_started now.rest.now ≡ specs.is_case_name false now.args.name.now;
+  loop-rest-measure = λ now. length now.rest;
+}

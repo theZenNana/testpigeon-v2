@@ -1,0 +1,13 @@
+# expect: `dispatch` has goals
+# An operation nobody knows gets no answer. The mutation answers the request with its own bytes.
+--- a/rules/08-supervise/supervise_dispatch/src/lib.rt
++++ b/rules/08-supervise/supervise_dispatch/src/lib.rt
+@@ -78,7 +78,7 @@
+         1..=7 | 17 => run_rules(op, payload),
+         8..=12 => stage_rules(op, payload),
+         13..=16 | 18..=22 => reply_rules(op, payload),
+-        _ => None,
++        _ => Some(payload.to_vec()),
+     }
+ }
+ 

@@ -1,0 +1,13 @@
+# expect: steps-takes_status.*has goals
+# A step saved as skipped did not pass. The mutation keeps it as passed.
+--- a/rules/09-timeline/timeline_model/src/steps.rt
++++ b/rules/09-timeline/timeline_model/src/steps.rt
+@@ -78,7 +78,7 @@
+ {
+     match state {
+         StepState::Unknown => true,
+-        StepState::Passed => same(saved, &SKIPPED),
++        StepState::Passed => false,
+         _ => false,
+     }
+ }

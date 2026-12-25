@@ -1,0 +1,44 @@
+//! What a review reads of the input of a flow step: its verb and the cubes it names. Any other value stays out.
+
+use timeline_wire::FlowStep;
+use tp2_paths::text::{Class, copy, cut, word};
+
+/// A lowercase letter, then at most 23 lowercase letters, digits or `-`.
+fn is_verb(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_verb text.now }
+{
+    matches!(text, [97..=122, ..]) && text.len() <= 24 && word(Class::Slug, text)
+}
+
+/// Two names of lowercase letters, digits and `-`, with one `/` between them.
+fn is_cube(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_cube text.now }
+{
+    match cut(47, text) {
+        Some((pack, cube)) => word(Class::Slug, pack) && word(Class::Slug, cube),
+        None => false,
+    }
+}
+
+/// The verb and, after a space, its cubes with `, ` between them. Nothing for a word that is no verb. The words are the texts
+/// among the arguments of the verb, in their order.
+pub fn flow_input(step: &FlowStep) -> Option<Vec<u8>>
+    ensures { result ≡ specs.flow_input step.now }
+{
+    if !is_verb(&step.verb) {
+        return None;
+    }
+    let mut text = copy(&step.verb);
+    let mut is_first = true;
+    for it in &step.words {
+        if is_cube(it) {
+            if !is_first {
+                text.push(44);
+            }
+            text.push(32);
+            text.extend_from_slice(it);
+            is_first = false;
+        }
+    }
+    Some(text)
+}

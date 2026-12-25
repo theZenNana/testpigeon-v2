@@ -1,0 +1,56 @@
+//! How long a run may take and what happens to it at each moment: SIGTERM to its process group at the limit or on a cancel,
+//! SIGKILL when the grace is over, then nothing but its end.
+
+use supervise_wire::{Action, Limits, Stop, Watch, Why};
+
+/// 16 minutes for a run. An evaluation of the catalog may take 24 hours, and two minutes more for what stands around it.
+const RUN_MS: u32 = 960000;
+const CATALOGUE_MS: u32 = 86520000;
+/// The most seconds that agent-run gets for an answer, 180 s. Attaching waits 20 s more, and the caller 30 s more.
+const AGENT_S: u32 = 180;
+
+/// The times of a run. Only an evaluation of the catalog has a longer limit.
+pub fn limits(is_catalogue: bool) -> Limits
+    ensures { result ≡ specs.limits is_catalogue }
+{
+    Limits {
+        run_ms: if is_catalogue { CATALOGUE_MS } else { RUN_MS },
+        grace_ms: 10000,
+        sweep_ms: 250,
+        agent_s: AGENT_S,
+        attach_s: 200,
+        answer_ms: 210000,
+        gemini_ms: 20000,
+    }
+}
+
+/// After SIGTERM: SIGKILL once, when the grace has passed.
+fn after_stop(it: &Watch, stop: Stop) -> Action
+    ensures { result ≡ specs.after_stop it.now stop }
+{
+    if stop.is_forced {
+        return Action::WaitExit;
+    }
+    let passed = it.elapsed_ms.saturating_sub(stop.at_ms);
+    if passed >= it.grace_ms { Action::Kill } else { Action::Wait(it.grace_ms - passed) }
+}
+
+/// What to do with a child now. A child that ended gets no signal. A cancel comes before the limit, and the first of them is the
+/// reason that stays. `Wait` says after how many milliseconds to ask again.
+pub fn next_action(it: &Watch) -> Action
+    ensures { result ≡ specs.next_action it.now }
+{
+    if it.has_exited {
+        return Action::Ended;
+    }
+    if let Some(stop) = it.stop {
+        return after_stop(it, stop);
+    }
+    if it.is_aborted {
+        return Action::Terminate(Why::Aborted);
+    }
+    if it.elapsed_ms >= it.limit_ms {
+        return Action::Terminate(Why::TimedOut);
+    }
+    Action::Wait(it.limit_ms - it.elapsed_ms)
+}

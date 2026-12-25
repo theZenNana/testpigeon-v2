@@ -1,0 +1,14 @@
+# expect: stage-prove_stage.*has goals
+# Calls prove a stage only when all are on its one model. The mutation takes them on any model.
+--- a/rules/07-result/result_model/src/stage.rt
++++ b/rules/07-result/result_model/src/stage.rt
+@@ -85,9 +85,6 @@
+         return StageVerdict::NotPassed;
+     }
+     let calls = most_calls(it.calls, &it.models);
+-    if calls > 0 && !is_only(&it.model, &it.models) {
+-        return StageVerdict::OtherCalls;
+-    }
+     if same(&it.model, &TRIAGE) {
+         if !it.has_plan || calls > 0 || it.models.len() > 0 || !same(&it.stage, &LARGE) {
+             return StageVerdict::NoTriagePlan;

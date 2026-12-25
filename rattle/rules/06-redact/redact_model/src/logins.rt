@@ -1,0 +1,79 @@
+//! A name and a password inside an address, `scheme://name:password@host`.
+
+use redact_text::units::{is_digit, is_letter, is_space};
+
+/// `:`, `//` and the mark of a secret, which stand in place of `://name:password`.
+const HIDDEN: [u32; 13] = [58, 47, 47, 91, 114, 101, 100, 97, 99, 116, 101, 100, 93];
+
+/// Applies after the `:` of a scheme: `//`, a name, `:`, a password and `@`, with no space and no `/` in the two and neither
+/// of them empty.
+fn is_login(text: &[u32]) -> bool
+    ensures { result ≡ specs.is_login text.now }
+{
+    let [47, 47, inside @ ..] = text else {
+        return false;
+    };
+    let mut is_started = false;
+    let mut is_password = false;
+    for unit in inside {
+        if is_space(*unit) || *unit == 47 {
+            return false;
+        }
+        if is_password {
+            if *unit == 64 {
+                return is_started;
+            }
+            is_started = true;
+        } else if *unit == 58 {
+            if !is_started {
+                return false;
+            }
+            is_password = true;
+            is_started = false;
+        } else if *unit == 64 {
+            return false;
+        } else {
+            is_started = true;
+        }
+    }
+    false
+}
+
+/// The state after one more unit that stays in the text. State 0 stands at the start of a word, 1 inside a word that did not
+/// start with a letter, 2 inside what may be a scheme: a letter, then letters, digits, `_`, `+`, `.` and `-`.
+fn scheme_step(at: u8, unit: u32) -> u8
+    ensures { result ≡ specs.scheme_step at unit }
+{
+    if is_letter(unit) {
+        return if at == 1 { 1 } else { 2 };
+    }
+    if is_digit(unit) || unit == 95 {
+        return if at == 2 { 2 } else { 1 };
+    }
+    if at == 2 && (unit == 43 || unit == 45 || unit == 46) { 2 } else { 0 }
+}
+
+/// Applies to a login inside an address. The name and the password go together, in state 3, up to the `@` that ends them.
+pub fn logins(text: &[u32]) -> Vec<u32>
+    ensures { result ≡ specs.logins 0 text.now }
+{
+    let mut out = Vec::new();
+    let mut at: u8 = 0;
+    let mut rest = text;
+    while let [unit, next @ ..] = rest {
+        if at == 3 {
+            if *unit == 64 {
+                out.push(*unit);
+                at = 0;
+            }
+        } else if at == 2 && *unit == 58 && is_login(next) {
+            out.extend_from_slice(&HIDDEN);
+            at = 3;
+        } else {
+            out.push(*unit);
+            at = scheme_step(at, *unit);
+        }
+        rest = next;
+    }
+    out
+}

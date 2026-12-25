@@ -1,0 +1,87 @@
+-- What the watch and the environment guarantee, beyond each function on its own.
+
+from Rattle.core.specs.Traits.Cmp use is_eq, list_eq, nat_cmp
+from Rattle.supervise_model.specs.Case use is_case
+from Rattle.supervise_model.specs.Env use child_env, env_allowed, is_common, is_desktop
+from Rattle.supervise_model.specs.Routing use model_spec
+from Rattle.supervise_model.specs.Sweep use is_left
+from Rattle.supervise_model.specs.Watch use next_action
+from Rattle.supervise_model.specs.Words use
+    BROWSERS, CACHE, DISPLAY, DOCKER, HOME, LANG, LC_ALL, LOGNAME, PATH, RUNTIME, TMPDIR, TZ, USER, WAYLAND, XAUTHORITY
+from Rattle.supervise_model.types use env-Reader
+from Rattle.supervise_wire.types use
+    codec-Action, codec-Asked, codec-ChildAsk, codec-ChildEnv, codec-EnvAnswer, codec-Key, codec-ModelSpec, codec-Process,
+    codec-Stop, codec-Watch, codec-Why
+from Rattle.tp2_model.specs use lite_model, same
+from Rattle.tp2_model.specs.Names use same_is_eq
+from RattleGenerated.Prelude use List, None, Option, Some, [], false, leb, true, ℕ, ◌-◌, ◌∷◌, ◌≡◌
+from std.Path use refl
+
+differ : (left right : List ℕ) → list_eq (λ x y. is_eq (nat_cmp x y)) left right ≡ false → same left right ≡ false
+differ left right other = grind (same_is_eq left right)
+
+-- `OPENAI_API_KEY`
+abbrev SECRET : List ℕ
+SECRET = [ 79, 80, 69, 78, 65, 73, 95, 65, 80, 73, 95, 75, 69, 89 ]
+
+secret_is_not_common : is_common SECRET ≡ false
+secret_is_not_common = grind
+    (differ SECRET HOME refl, differ SECRET PATH refl, differ SECRET USER refl, differ SECRET LOGNAME refl,
+     differ SECRET LANG refl, differ SECRET LC_ALL refl, differ SECRET TZ refl)
+
+secret_is_not_desktop : is_desktop SECRET ≡ false
+secret_is_not_desktop = grind
+    (differ SECRET DISPLAY refl, differ SECRET XAUTHORITY refl, differ SECRET WAYLAND refl, differ SECRET RUNTIME refl,
+     differ SECRET CACHE refl, differ SECRET BROWSERS refl, differ SECRET DOCKER refl)
+
+-- A name that is not on the list never passes, whoever reads it.
+pub secret_is_not_allowed : (reader : env-Reader) → env_allowed reader SECRET ≡ false
+secret_is_not_allowed env-Reader.Child = grind (secret_is_not_common, secret_is_not_desktop)
+secret_is_not_allowed env-Reader.AgentRun = grind (secret_is_not_common, differ SECRET TMPDIR refl)
+
+-- What is on neither list never reaches the child.
+pub unlisted_is_not_allowed : (name : List ℕ) → is_common name ≡ false → is_desktop name ≡ false
+    → env_allowed env-Reader.Child name ≡ false
+unlisted_is_not_allowed name common desktop = grind
+
+-- The key of the gateway goes only to a run of a LiteLLM model.
+pub gateway_key_needs_a_gateway_model : (asked : codec-Asked) (spec : codec-ModelSpec)
+    → model_spec asked ≡ Some spec → spec.key ≡ codec-Key.Gateway → lite_model asked.id ≡ true
+gateway_key_needs_a_gateway_model asked spec is_spec is_key = grind
+
+-- A run without a model gets nothing of a model.
+pub no_model_no_key : (ask : codec-ChildAsk) (env : codec-ChildEnv)
+    → ask.model ≡ None → child_env ask ≡ codec-EnvAnswer.Ready env → env.model ≡ None
+no_model_no_key ask env none ready = grind
+
+-- `cases/../a.yaml`
+pub parent_is_no_case : is_case [ 99, 97, 115, 101, 115, 47, 46, 46, 47, 97, 46, 121, 97, 109, 108 ] ≡ false
+parent_is_no_case = refl
+
+pub zombie_is_not_left : (group : Option ℕ) (it : codec-Process) → it.state ≡ 90 → is_left group it ≡ false
+zombie_is_not_left group it zombie = grind
+
+-- Running, then SIGTERM, then SIGKILL, then the end.
+pub ended_child_gets_no_signal : (it : codec-Watch) → it.has_exited ≡ true → next_action it ≡ codec-Action.Ended
+ended_child_gets_no_signal it ended = grind only ended
+
+pub limit_ends_the_run : (it : codec-Watch)
+    → it.has_exited ≡ false → it.stop ≡ None → it.is_aborted ≡ false → leb it.limit_ms it.elapsed_ms ≡ true
+    → next_action it ≡ codec-Action.Terminate codec-Why.TimedOut
+limit_ends_the_run it runs first asked over = grind
+
+pub cancel_comes_before_the_limit : (it : codec-Watch)
+    → it.has_exited ≡ false → it.stop ≡ None → it.is_aborted ≡ true
+    → next_action it ≡ codec-Action.Terminate codec-Why.Aborted
+cancel_comes_before_the_limit it runs first asked = grind
+
+pub kill_needs_a_stop_before : (it : codec-Watch) → it.stop ≡ None → next_action it ≡ codec-Action.Kill → true ≡ false
+kill_needs_a_stop_before it first kill = grind
+
+pub kill_waits_for_the_grace : (it : codec-Watch) (stop : codec-Stop)
+    → it.stop ≡ Some stop → next_action it ≡ codec-Action.Kill → leb it.grace_ms (it.elapsed_ms - stop.at_ms) ≡ true
+kill_waits_for_the_grace it stop stopped kill = grind
+
+pub forced_child_gets_no_other_signal : (it : codec-Watch) (stop : codec-Stop)
+    → it.has_exited ≡ false → it.stop ≡ Some stop → stop.is_forced ≡ true → next_action it ≡ codec-Action.WaitExit
+forced_child_gets_no_other_signal it stop runs stopped forced = grind

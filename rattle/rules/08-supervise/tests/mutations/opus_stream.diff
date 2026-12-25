@@ -1,0 +1,14 @@
+# expect: opus-opus_step.*has goals
+# A stream is refused. The mutation sends it to a client that has none.
+--- a/rules/08-supervise/supervise_reply/src/opus.rt
++++ b/rules/08-supervise/supervise_reply/src/opus.rt
+@@ -22,9 +22,6 @@
+     if !is_opus(&it.model) {
+         return OpusStep::OtherModel;
+     }
+-    if it.is_stream {
+-        return OpusStep::Stream;
+-    }
+     if !it.has_signal {
+         return OpusStep::NoSignal;
+     }

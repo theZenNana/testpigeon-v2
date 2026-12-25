@@ -1,0 +1,70 @@
+-- What a load that took too long stops, and what its report says.
+
+from Prim.Native.Nat use suc
+from Rattle.record_watch.specs.Loading use fits_64
+from Rattle.record_watch.specs.Words use CUBES_LIST, CUBE_PAGE, EVAL, FLOW_CLOSE, FLOW_STEP, REQUEST, SUCCESS
+from Rattle.record_wire.types use
+    codec-Guard, codec-Guarded, codec-ListCall, codec-Message, codec-Moment, codec-PendingLists, codec-Received, codec-Sent,
+    codec-SlowStart
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_paths.specs use after, cut, word
+from Rattle.tp2_paths.types use text-Class
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, not, ℕ, ℤ, ◌&&◌, ◌++◌, ◌/◌, ◌∷◌, ◌||◌
+from RattleIntegers.Integer use negsuc, pos, ◌-ℤ◌
+
+abbrev pub is_free : (node : List ℕ) → Bool
+is_free node = same node EVAL || same node FLOW_CLOSE
+
+abbrev pub is_stopped : codec-Guarded → Bool
+is_stopped it = it.is_exceeded && not (is_free it.node)
+
+abbrev pub around_node : codec-Guarded → codec-Guard
+around_node it = cond (is_stopped it && not (same it.node FLOW_STEP)) codec-Guard.Refuse codec-Guard.Go
+
+abbrev pub guard_at : codec-Guarded → codec-Moment → codec-Guard
+guard_at it codec-Moment.Before = around_node it
+guard_at it codec-Moment.Passed = around_node it
+guard_at it (codec-Moment.Failed is_own) = cond (is_stopped it && not is_own) codec-Guard.Explain codec-Guard.Rethrow
+
+abbrev pub guard_node : codec-Guarded → codec-Guard
+guard_node it = guard_at it it.moment
+
+abbrev pub are_slugs : Option (List ℕ × List ℕ) → Bool
+are_slugs None = false
+are_slugs (Some it) = word text-Class.Slug it.0 && word text-Class.Slug it.1
+
+-- 47 is `/`.
+abbrev pub is_cube : List ℕ → Bool
+is_cube cube = are_slugs (cut 47 cube)
+
+abbrev pub names_cube : Option (List ℕ) → Bool
+names_cube None = false
+names_cube (Some cube) = is_cube cube
+
+abbrev pub starts_list : codec-Sent → Bool
+starts_list sent = same sent.kind REQUEST && same sent.method CUBES_LIST && names_cube sent.cube
+
+abbrev pub list_call : codec-Message → codec-ListCall
+list_call (codec-Message.Sent sent) = cond (starts_list sent) codec-ListCall.Start codec-ListCall.Ignore
+list_call (codec-Message.Received received) =
+    cond (received.has_exit && received.is_pending) (codec-ListCall.Done (same received.exit SUCCESS)) codec-ListCall.Ignore
+
+abbrev pub seconds : (elapsed : ℤ) → ℕ
+seconds (negsuc _) = 0
+seconds (pos elapsed) = elapsed / 1000
+
+abbrev pub start_second : codec-SlowStart → ℕ
+start_second it =
+    cond (fits_64 (it.started_at -ℤ it.run_started_at)) (seconds (it.started_at -ℤ it.run_started_at)) 0
+
+abbrev pub places_from : (at : ℕ) → (shown : List ℕ) → List (List ℕ) → List ℕ
+places_from _ _ [] = []
+places_from at shown (cube ∷ rest) = cond (same cube shown) [ at ] [] ++ places_from (suc at) shown rest
+
+abbrev pub places_of : Option (List ℕ) → List (List ℕ) → List ℕ
+places_of None _ = []
+places_of (Some shown) cubes = places_from 0 shown cubes
+
+abbrev pub pending_lists : codec-PendingLists → List ℕ
+pending_lists it = places_of (after CUBE_PAGE it.path) it.cubes

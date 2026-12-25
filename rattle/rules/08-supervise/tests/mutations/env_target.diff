@@ -1,0 +1,14 @@
+# expect: env-with_model.*has goals
+# A target may set only TARGET_ variables. The mutation lets it set any variable of the child.
+--- a/rules/08-supervise/supervise_model/src/env.rt
++++ b/rules/08-supervise/supervise_model/src/env.rt
+@@ -173,9 +173,6 @@
+     if !ask.has_tmp {
+         return EnvAnswer::NoTmp;
+     }
+-    if !are_targets(&ask.target_names) {
+-        return EnvAnswer::Foreign(foreign(&ask.target_names));
+-    }
+     let Some(is_headless) = read_headless(&ask.headless) else {
+         return EnvAnswer::Headless;
+     };

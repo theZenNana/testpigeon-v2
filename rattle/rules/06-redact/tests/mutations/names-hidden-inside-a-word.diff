@@ -1,0 +1,13 @@
+# expect: `names-hide_names` has goals
+# Only a name at the end of a word is hidden. The mutation also marks the one in monkeyKeys.
+--- a/rules/06-redact/redact_evidence/src/names.rt
++++ b/rules/06-redact/redact_evidence/src/names.rt
+@@ -64,7 +64,7 @@
+         out.push(*unit);
+         at = word_of(at, side, *unit);
+         side = side_of(side, *unit);
+-        if at == 9 && !is_word_next(next) {
++        if at == 9 {
+             out.push(95);
+         }
+         rest = next;

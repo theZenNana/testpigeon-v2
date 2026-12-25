@@ -1,0 +1,46 @@
+-- What every form of the console passes before its fields are read.
+
+from Rattle.http_model.specs.Origin use is_sent
+from Rattle.http_model.specs.Text use lowered, number, skip_spaces
+from Rattle.http_model.specs.Words use FORM, STDIO
+from Rattle.http_wire.types use codec-BodyKind, codec-Flaw, codec-FormBody, codec-FormHead, codec-Sender
+from Rattle.tp2_paths.specs use after, word
+from Rattle.tp2_paths.types use Digit
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, ltb, not, true, ℕ, ◌&&◌, ◌∷◌
+
+-- 256 characters and 256 KiB.
+abbrev pub body_limit : codec-BodyKind → ℕ
+body_limit codec-BodyKind.Code = 256
+body_limit codec-BodyKind.Form = 262144
+
+-- 59 is `;`.
+abbrev pub is_type_end : List ℕ → Bool
+is_type_end [] = true
+is_type_end (first ∷ _) = eqb first 59
+
+abbrev pub is_form : List ℕ → Bool
+is_form content_type = elim (after FORM (lowered content_type)) [ None ↦ false | Some rest ↦ is_type_end (skip_spaces rest) ]
+
+abbrev pub is_form_type : Option (List ℕ) → Bool
+is_form_type None = false
+is_form_type (Some content_type) = is_form content_type
+
+abbrev pub is_too_long : List ℕ → Bool
+is_too_long length = word Digit length && ltb 262144 (number length)
+
+abbrev pub is_refused_length : Option (List ℕ) → Bool
+is_refused_length None = false
+is_refused_length (Some length) = is_too_long length
+
+abbrev pub form_head : codec-FormHead → Option codec-Flaw
+form_head it =
+    cond (not (is_form_type it.content_type)) (Some codec-Flaw.NotForm) (
+    cond (is_refused_length it.content_length) (Some codec-Flaw.TooLarge) None)
+
+abbrev pub form_body : codec-FormBody → Option codec-Flaw
+form_body it =
+    cond (not it.is_read) (Some codec-Flaw.Unreadable) (
+    cond (eqb it.tokens 1 && it.is_token_right) None (Some codec-Flaw.ExpiredForm))
+
+abbrev pub takes_adapter_token : codec-Sender → Bool
+takes_adapter_token it = not it.is_rerun && is_sent it.client STDIO

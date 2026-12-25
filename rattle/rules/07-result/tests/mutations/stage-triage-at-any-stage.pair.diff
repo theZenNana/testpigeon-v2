@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: prove_stage
+# The Gemini check proves only the large stage. The pair forgets the stage, in the specification and in the code.
+--- a/rules/07-result/result_model/specs/Stage.antt
++++ b/rules/07-result/result_model/specs/Stage.antt
+@@ -51,7 +51,7 @@
+     cond (names_only OPUS it.models) (proven codec-ProofKind.AgentVisual it.model calls) codec-StageVerdict.OtherMetric))
+ 
+ abbrev pub is_triage : codec-StageFacts → (calls : ℤ) → Bool
+-is_triage it calls = it.has_plan && not (ltb_ℤ (pos 0) calls) && eqb (length it.models) 0 && same it.stage LARGE
++is_triage it calls = it.has_plan && not (ltb_ℤ (pos 0) calls) && eqb (length it.models) 0
+ 
+ abbrev pub proof_of : codec-StageFacts → (calls : ℤ) → codec-StageVerdict
+ proof_of it calls =
+--- a/rules/07-result/result_model/src/stage.rt
++++ b/rules/07-result/result_model/src/stage.rt
+@@ -89,7 +89,7 @@
+         return StageVerdict::OtherCalls;
+     }
+     if same(&it.model, &TRIAGE) {
+-        if !it.has_plan || calls > 0 || it.models.len() > 0 || !same(&it.stage, &LARGE) {
++        if !it.has_plan || calls > 0 || it.models.len() > 0 {
+             return StageVerdict::NoTriagePlan;
+         }
+         return proven(ProofKind::Triage, &it.model, calls);

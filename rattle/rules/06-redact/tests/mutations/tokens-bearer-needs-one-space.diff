@@ -1,0 +1,15 @@
+# expect: `tokens-is_token_next` has goals
+# Any number of spaces may stand after Bearer. The mutation knows only one.
+--- a/rules/06-redact/redact_model/src/tokens.rt
++++ b/rules/06-redact/redact_model/src/tokens.rt
+@@ -37,9 +37,7 @@
+     ensures { result ≡ specs.is_token_next text.now }
+ {
+     for unit in text {
+-        if !is_space(*unit) {
+-            return is_token(*unit);
+-        }
++        return is_token(*unit);
+     }
+     false
+ }

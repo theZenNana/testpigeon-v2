@@ -1,0 +1,37 @@
+-- How long a run may take and what happens to it at each moment.
+
+from Rattle.supervise_wire.types use codec-Action, codec-Limits, codec-Stop, codec-Watch, codec-Why
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, leb, ◌-◌
+
+-- 16 minutes, or 24 hours and two minutes. Then the grace, the pause of a sweep, the seconds of agent-run and of attaching to
+-- it, and the limits of one answer and of the Gemini decision.
+abbrev pub limits : (is_catalogue : Bool) → codec-Limits
+limits is_catalogue = record {
+  run_ms = cond is_catalogue 86520000 960000;
+  grace_ms = 10000;
+  sweep_ms = 250;
+  agent_s = 180;
+  attach_s = 200;
+  answer_ms = 210000;
+  gemini_ms = 20000;
+}
+
+-- `-` on natural numbers stops at 0, so a clock that went back only starts the grace again.
+abbrev pub after_stop : codec-Watch → codec-Stop → codec-Action
+after_stop it stop =
+    cond stop.is_forced codec-Action.WaitExit
+      (cond (leb it.grace_ms (it.elapsed_ms - stop.at_ms)) codec-Action.Kill
+        (codec-Action.Wait (it.grace_ms - (it.elapsed_ms - stop.at_ms))))
+
+abbrev pub before_stop : codec-Watch → codec-Action
+before_stop it =
+    cond it.is_aborted (codec-Action.Terminate codec-Why.Aborted)
+      (cond (leb it.limit_ms it.elapsed_ms) (codec-Action.Terminate codec-Why.TimedOut)
+        (codec-Action.Wait (it.limit_ms - it.elapsed_ms)))
+
+abbrev pub while_running : codec-Watch → Option codec-Stop → codec-Action
+while_running it None = before_stop it
+while_running it (Some stop) = after_stop it stop
+
+abbrev pub next_action : codec-Watch → codec-Action
+next_action it = cond it.has_exited codec-Action.Ended (while_running it it.stop)

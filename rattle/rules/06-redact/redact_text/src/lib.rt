@@ -1,0 +1,13 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! What every rule of domain 06-redact reads with. A text is a list of UTF-16 units, as JavaScript counts them, so a length, a
+//! cut and a class of characters mean here what they meant in the regular expressions that these rules replace.
+
+pub mod search;
+#[cfg(test)]
+mod tests;
+pub mod units;
+
+/// `[redacted]`, which stands in place of every secret.
+pub const MARK: [u32; 10] = [91, 114, 101, 100, 97, 99, 116, 101, 100, 93];

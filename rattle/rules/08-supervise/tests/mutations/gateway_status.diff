@@ -1,0 +1,13 @@
+# expect: gateway-lite_step.*has goals
+# Only a status of 200 to 299 is read. The mutation reads the body of a redirect too.
+--- a/rules/08-supervise/supervise_reply/src/gateway.rt
++++ b/rules/08-supervise/supervise_reply/src/gateway.rt
+@@ -49,7 +49,7 @@
+         None => LiteStep::Send,
+         Some(LiteAnswer::Failed) => LiteStep::Failed,
+         Some(LiteAnswer::Status(code)) => {
+-            if *code >= 200 && *code <= 299 { LiteStep::Read } else { LiteStep::BadStatus }
++            if *code >= 200 && *code <= 399 { LiteStep::Read } else { LiteStep::BadStatus }
+         }
+         Some(LiteAnswer::NotJson) => LiteStep::NotJson,
+         Some(LiteAnswer::Malformed) => LiteStep::Malformed,

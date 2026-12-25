@@ -1,0 +1,23 @@
+//! One run on the machine code. The rules are proved, and the old answers are in the vectors of the domain.
+
+#[cfg(test)]
+use crate::files::{byte_range, spec_name};
+#[cfg(test)]
+use crate::lan::is_passed_back;
+#[cfg(test)]
+use crate::origin::same_origin;
+#[cfg(test)]
+use crate::pages::page_kind;
+#[cfg(test)]
+use http_wire::{OriginCheck, Page, RangeAnswer, RangeRequest, Span};
+
+#[test]
+#[partial]
+fn one_answer_of_each_kind() {
+    assert!(!same_origin(&OriginCheck { origin: None, expected: b"https://a".to_vec(), is_required: true }));
+    assert!(is_passed_back(b"content-type") && !is_passed_back(b"set-cookie"));
+    let range = byte_range(&RangeRequest { header: Some(b"bytes=-3".to_vec()), size: 10 });
+    assert!(matches!(range, RangeAnswer::Part(Span { start: 7, end: 9 })));
+    assert!(spec_name(b"cases/a b.yaml").as_slice() == b"a_b.spec.ts");
+    assert!(matches!(page_kind(b"/runs/"), Page::Runs));
+}

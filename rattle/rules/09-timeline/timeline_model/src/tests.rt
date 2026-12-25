@@ -1,0 +1,46 @@
+//! One run on the machine code. The rules are proved, and the old answers are in the vectors of the domain.
+
+#[cfg(test)]
+use crate::{execution::execution_record, flow::flow_input, steps::{outcomes, seats}, tasks::place_tasks};
+#[cfg(test)]
+use timeline_wire::{
+    Detail, Execution, ExecutionRecord, FlowStep, Loose, ObservedStep, Outcome, Placed, PlannedStep, ReadStep, SavedStep, Seat, StepState,
+    Summary, Window,
+};
+
+#[test]
+#[partial]
+fn one_answer_of_each_rule() {
+    let mut details = Vec::new();
+    details.push(Detail {
+        status: Some(b"finished".to_vec()), has_error: false, is_skipped: false, started: Some(2), ended: Some(9), duration: None,
+    });
+    let known = outcomes(&details);
+    assert!(matches!(known.as_slice(), [Outcome { state: StepState::Passed, duration: Some(7) }]));
+
+    let mut steps = Vec::new();
+    steps.push(ReadStep { started: Some(2), state: StepState::Passed });
+    let mut saved = Vec::new();
+    saved.push(SavedStep { started: None, status: b"skipped".to_vec() });
+    let seats = seats(&Summary { steps, saved });
+    assert!(matches!(seats.as_slice(), [Seat { place: 0, is_saved: true, takes_status: true }]));
+
+    let mut windows = Vec::new();
+    windows.push(Window { started: Some(5), ended: None, duration: Some(5) });
+    let mut tasks = Vec::new();
+    tasks.push(Some(10));
+    tasks.push(None);
+    let placed = place_tasks(&Loose { steps: windows, tasks });
+    assert!(matches!(placed.as_slice(), [Placed { task: 1, step: None }, Placed { task: 0, step: Some(0) }]));
+
+    let mut words = Vec::new();
+    words.push(b"crm/deals".to_vec());
+    words.push(b"a value".to_vec());
+    assert!(flow_input(&FlowStep { verb: b"open".to_vec(), words }).unwrap().as_slice() == b"open crm/deals");
+
+    let mut planned = Vec::new();
+    planned.push(PlannedStep { phase: b"beforeAll".to_vec(), node: b"app.open".to_vec(), action: None });
+    let mut observed = Vec::new();
+    observed.push(ObservedStep { name: b"beforeAll app.open".to_vec(), status: b"passed".to_vec(), duration: Some(0) });
+    assert!(matches!(execution_record(&Execution { planned, observed, verify_db: None }), ExecutionRecord::Ready(_)));
+}

@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: lacks_media
+# The scenario that starts cold opens three tabs. The pair asks for two films, in the specification and in the code.
+--- a/rules/07-result/result_batch/specs/Media.antt
++++ b/rules/07-result/result_batch/specs/Media.antt
+@@ -46,7 +46,7 @@
+ contains part (byte ∷ rest) = is_some (after part (byte ∷ rest)) || contains part rest
+ 
+ abbrev pub films_of : (path : List ℕ) → ℕ
+-films_of path = cond (ends COLD_CASE path) 3 (cond (contains INVITATION_CASE path) 2 1)
++films_of path = cond (ends COLD_CASE path) 2 (cond (contains INVITATION_CASE path) 2 1)
+ 
+ abbrev pub are_all : List Bool → Bool
+ are_all [] = true
+--- a/rules/07-result/result_batch/src/media.rt
++++ b/rules/07-result/result_batch/src/media.rt
+@@ -84,7 +84,7 @@
+     ensures { result ≡ specs.films_of path.now }
+ {
+     if ends(&COLD_CASE, path) {
+-        3
++        2
+     } else if contains(&INVITATION_CASE, path) {
+         2
+     } else {

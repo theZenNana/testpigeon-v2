@@ -1,0 +1,13 @@
+# expect: options-put.*has goals
+# A flag given twice is refused. The mutation takes the last role.
+--- a/rules/10-record/record_model/src/options.rt
++++ b/rules/10-record/record_model/src/options.rt
+@@ -24,7 +24,7 @@
+         found.zone = Some(at);
+     } else if same(flag, &GROUP) && found.group.is_none() {
+         found.group = Some(at);
+-    } else if same(flag, &ROLE) && found.role.is_none() {
++    } else if same(flag, &ROLE) {
+         found.role = Some(at);
+     } else if same(flag, &ACCOUNT) && found.account.is_none() {
+         found.account = Some(at);

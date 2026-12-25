@@ -1,0 +1,155 @@
+//! What a group of runs adds up to: its counters, the runs that need a look, and whether anything is left to wait for.
+
+use result_wire::{AskedRun, Batch, BatchRun, BatchStatus, ReviewCounts, ReviewState, Status, StatusCounts};
+
+/// Runs that need a look, on one page.
+const PAGE: u64 = 20;
+
+/// The runs that a counter counts.
+#[derive(Clone, Copy)]
+pub enum Counter {
+    Queued,
+    Running,
+    Passed,
+    Failed,
+    Error,
+    Interrupted,
+    /// Failed, ended in an error or interrupted: the runs that need a look. The counters below count only these.
+    Bad,
+    Unasked,
+    Pending,
+    Attention,
+    Validated,
+    /// Without an answer from each reviewer it asks.
+    Unverified,
+}
+
+/// An interrupted run never queued its reviewers, so its saved list asks for nothing.
+fn asks(status: Status, required: u32) -> bool
+    ensures { result ≡ specs.asks status required }
+{
+    !matches!(status, Status::Interrupted) && required > 0
+}
+
+/// Which of the runs ask for reviews.
+pub fn asks_reviews(runs: &[AskedRun]) -> Vec<bool>
+    ensures { result ≡ specs.asks_reviews runs.now }
+{
+    let mut out = Vec::new();
+    for it in runs {
+        out.push(asks(it.status, it.required));
+    }
+    out
+}
+
+fn is_bad(status: Status) -> bool
+    ensures { result ≡ specs.is_bad status }
+{
+    matches!(status, Status::Failed | Status::Error | Status::Interrupted)
+}
+
+fn adds(counter: Counter, it: &BatchRun) -> bool
+    ensures { result ≡ specs.adds counter it.now }
+{
+    match counter {
+        Counter::Queued => matches!(it.status, Status::Queued),
+        Counter::Running => matches!(it.status, Status::Running),
+        Counter::Passed => matches!(it.status, Status::Passed),
+        Counter::Failed => matches!(it.status, Status::Failed),
+        Counter::Error => matches!(it.status, Status::Error),
+        Counter::Interrupted => matches!(it.status, Status::Interrupted),
+        Counter::Bad => is_bad(it.status),
+        Counter::Unasked => is_bad(it.status) && matches!(it.review, ReviewState::Unasked),
+        Counter::Pending => is_bad(it.status) && matches!(it.review, ReviewState::Pending),
+        Counter::Attention => is_bad(it.status) && matches!(it.review, ReviewState::Attention),
+        Counter::Validated => is_bad(it.status) && matches!(it.review, ReviewState::Validated),
+        Counter::Unverified => is_bad(it.status) && asks(it.status, it.required) && it.answers != it.required,
+    }
+}
+
+/// How many runs a counter counts.
+fn count(counter: Counter, runs: &[BatchRun]) -> usize
+    ensures { result ≡ specs.count counter runs.now }
+{
+    let mut count: usize = 0;
+    for it in runs {
+        if adds(counter, it) {
+            count += 1;
+        }
+    }
+    count
+}
+
+/// The places of the runs that need a look after the first `skip` of them, at most `left`.
+fn failures(skip: u64, left: u64, runs: &[BatchRun]) -> Vec<u64>
+    ensures { result ≡ specs.failures skip left runs.now }
+{
+    let mut skip = skip;
+    let mut left = left;
+    let mut at: usize = 0;
+    let mut out = Vec::new();
+    for it in runs {
+        if is_bad(it.status) {
+            if skip > 0 {
+                skip -= 1;
+            } else if left > 0 {
+                out.push(at as u64);
+                left -= 1;
+            }
+        }
+        at += 1;
+    }
+    out
+}
+
+/// A run could not be started or stopped, or a queued one waits for a target that is held.
+fn is_blocked(runs: &[BatchRun]) -> bool
+    ensures { result ≡ specs.is_blocked runs.now }
+{
+    for it in runs {
+        if it.is_blocked || (matches!(it.status, Status::Queued) && it.is_target_held) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Where the next page of runs that need a look starts, if there is one.
+fn next_offset(offset: u64, bad: u64) -> Option<u64>
+    ensures { result ≡ specs.next_offset offset bad }
+{
+    if bad > PAGE && offset < bad - PAGE { Some(offset + PAGE) } else { None }
+}
+
+/// The answer about a batch. It is done when no run waits or runs and no reviewer still has to answer.
+pub fn batch_status(it: &Batch) -> BatchStatus
+    ensures { result ≡ specs.batch_status it.now }
+{
+    let queued = count(Counter::Queued, &it.runs) as u64;
+    let running = count(Counter::Running, &it.runs) as u64;
+    let pending = count(Counter::Pending, &it.runs) as u64;
+    let unverified = count(Counter::Unverified, &it.runs) as u64;
+    let is_done = queued == 0 && running == 0 && pending == 0;
+    BatchStatus {
+        counts: StatusCounts {
+            queued,
+            running,
+            passed: count(Counter::Passed, &it.runs) as u64,
+            failed: count(Counter::Failed, &it.runs) as u64,
+            error: count(Counter::Error, &it.runs) as u64,
+            interrupted: count(Counter::Interrupted, &it.runs) as u64,
+        },
+        reviews: ReviewCounts {
+            unasked: count(Counter::Unasked, &it.runs) as u64,
+            pending,
+            attention: count(Counter::Attention, &it.runs) as u64,
+            validated: count(Counter::Validated, &it.runs) as u64,
+        },
+        unverified,
+        is_done,
+        is_stopped_unverified: is_done && unverified > 0,
+        is_blocked: is_blocked(&it.runs),
+        failures: failures(it.offset, PAGE, &it.runs),
+        next_offset: next_offset(it.offset, count(Counter::Bad, &it.runs) as u64),
+    }
+}

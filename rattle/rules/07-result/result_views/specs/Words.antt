@@ -1,0 +1,27 @@
+-- The texts the rules name, written byte by byte and not read from the code: a text changed only in `src/` fails its proof.
+
+from RattleGenerated.Prelude use List, [], ℕ, ◌∷◌
+
+-- `skipped`
+abbrev pub SKIPPED : List ℕ
+SKIPPED = [ 115, 107, 105, 112, 112, 101, 100 ]
+
+-- `got`
+abbrev pub GOT : List ℕ
+GOT = [ 103, 111, 116 ]
+
+-- `expected`
+abbrev pub EXPECTED : List ℕ
+EXPECTED = [ 101, 120, 112, 101, 99, 116, 101, 100 ]
+
+-- `at `
+abbrev pub AT : List ℕ
+AT = [ 97, 116, 32 ]
+
+-- `^`
+abbrev pub CARET : List ℕ
+CARET = [ 94 ]
+
+-- The bytes e280a6
+abbrev pub ELLIPSIS : List ℕ
+ELLIPSIS = [ 226, 128, 166 ]

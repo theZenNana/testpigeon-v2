@@ -1,0 +1,43 @@
+-- The form of a credential, before anyone looks it up.
+
+from Rattle.http_access.specs.Words use SESSION
+from Rattle.http_model.specs use skip_spaces
+from Rattle.tp2_paths.specs use after, word
+from Rattle.tp2_paths.types use Hex
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, leb, length, take, true, ℕ, ◌&&◌, ◌∷◌
+from RattleOwnership.References use RefValue
+
+abbrev pub seen : Option (RefValue (List ℕ)) → Option (List ℕ)
+seen None = None
+seen (Some text) = Some text.now
+
+abbrev pub is_token : List ℕ → Bool
+is_token text = eqb (length text) 64 && word Hex text
+
+-- 59 is `;`.
+abbrev pub is_value_end : List ℕ → Bool
+is_value_end [] = true
+is_value_end (first ∷ _) = eqb first 59
+
+abbrev pub token_of : Option (List ℕ) → Option (List ℕ)
+token_of None = None
+token_of (Some rest) =
+    cond (leb 64 (length rest) && is_token (take 64 rest) && is_value_end (drop 64 rest)) (Some (take 64 rest)) None
+
+abbrev pub token_at : List ℕ → Option (List ℕ)
+token_at text = token_of (after SESSION text)
+
+abbrev pub first_of : Option (List ℕ) → Option (List ℕ) → Option (List ℕ)
+first_of None other = other
+first_of (Some value) _ = Some value
+
+abbrev pub token_after : (byte : ℕ) → List ℕ → Option (List ℕ)
+token_after byte rest = cond (eqb byte 59) (token_at (skip_spaces rest)) None
+
+abbrev pub token_in : List ℕ → Option (List ℕ)
+token_in [] = None
+token_in (byte ∷ rest) = first_of (token_after byte rest) (token_in rest)
+
+abbrev pub session_token : List ℕ → Option (List ℕ)
+session_token cookie = first_of (token_at cookie) (token_in cookie)

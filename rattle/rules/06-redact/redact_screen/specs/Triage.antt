@@ -1,0 +1,94 @@
+-- Whether the last screen of a failed run may be saved for its triage.
+
+from Rattle.redact_screen.specs.Record use
+    API_DASH_KEY, API_KEY, API_LOW_KEY, API_SPACE_KEY, PAIR, PASSWORD, SECRET, TOKEN, shows_secret
+from Rattle.redact_text.specs use after, between, holds, is_digit, is_same, is_some
+from Rattle.redact_wire.types use codec-Page
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, not, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+-- `api/key`
+abbrev pub API_SLASH_KEY : List ℕ
+API_SLASH_KEY = [ 97, 112, 105, 47, 107, 101, 121 ]
+
+-- `pairing`
+abbrev pub PAIRING : List ℕ
+PAIRING = [ 112, 97, 105, 114, 105, 110, 103 ]
+
+-- `ai-providers`
+abbrev pub AI_PROVIDERS : List ℕ
+AI_PROVIDERS = [ 97, 105, 45, 112, 114, 111, 118, 105, 100, 101, 114, 115 ]
+
+-- `auth-`
+abbrev pub AUTH_DASH : List ℕ
+AUTH_DASH = [ 97, 117, 116, 104, 45 ]
+
+-- `auth/`
+abbrev pub AUTH_SLASH : List ℕ
+AUTH_SLASH = [ 97, 117, 116, 104, 47 ]
+
+-- `?key=`
+abbrev pub KEY_FIRST : List ℕ
+KEY_FIRST = [ 63, 107, 101, 121, 61 ]
+
+-- `&key=`
+abbrev pub KEY_NEXT : List ℕ
+KEY_NEXT = [ 38, 107, 101, 121, 61 ]
+
+-- `#key=`
+abbrev pub KEY_HASH : List ℕ
+KEY_HASH = [ 35, 107, 101, 121, 61 ]
+
+-- `/sign-in`
+abbrev pub SIGN_IN : List ℕ
+SIGN_IN = [ 47, 115, 105, 103, 110, 45, 105, 110 ]
+
+-- `/reset-password`
+abbrev pub RESET : List ℕ
+RESET = [ 47, 114, 101, 115, 101, 116, 45, 112, 97, 115, 115, 119, 111, 114, 100 ]
+
+-- `.yaml`
+abbrev pub YAML : List ℕ
+YAML = [ 46, 121, 97, 109, 108 ]
+
+-- `31-`
+abbrev pub KEY_CASES : List ℕ
+KEY_CASES = [ 51, 49, 45 ]
+
+abbrev pub is_sensitive : List ℕ → Bool
+is_sensitive text =
+    holds API_KEY text
+      || holds API_DASH_KEY text
+      || holds API_LOW_KEY text
+      || holds API_SPACE_KEY text
+      || holds API_SLASH_KEY text
+      || holds SECRET text
+      || holds PASSWORD text
+      || holds TOKEN text
+      || holds PAIRING text
+      || holds AI_PROVIDERS text
+      || holds AUTH_DASH text
+      || holds AUTH_SLASH text
+      || holds KEY_FIRST text
+      || holds KEY_NEXT text
+      || holds KEY_HASH text
+
+-- 45 is `-`.
+abbrev pub is_case_unit : (is_started : Bool) (unit : ℕ) → Bool
+is_case_unit is_started unit = between 97 122 unit || is_digit unit || (is_started && eqb unit 45)
+
+abbrev pub is_case_name : (is_started : Bool) → List ℕ → Bool
+is_case_name _ [] = false
+is_case_name is_started (unit ∷ rest) =
+    cond (is_case_unit is_started unit) (is_case_name true rest) (is_started && is_same YAML (unit ∷ rest))
+
+abbrev pub is_sign_in : List ℕ → Bool
+is_sign_in path = is_some (after PAIR path) || is_some (after SIGN_IN path) || is_some (after RESET path)
+
+abbrev pub is_plain_case : (name : List ℕ) → Bool
+is_plain_case name = is_case_name false name && not (is_some (after KEY_CASES name)) && not (is_sensitive name)
+
+abbrev pub is_safe : codec-Page → Bool
+is_safe page =
+    is_same page.base_url page.test_url && is_same page.origin page.test_url && is_plain_case page.case_name
+      && not (is_sign_in page.path) && not (is_sensitive page.href) && eqb page.secret_inputs 0 && eqb page.key_headings 0
+      && not (shows_secret page.labels)

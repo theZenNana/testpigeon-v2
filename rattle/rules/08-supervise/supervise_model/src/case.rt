@@ -1,0 +1,99 @@
+//! The case file as it was queued: the same path, the same bytes, and no .env that would replace its model or its target.
+
+use crate::{CASES, YAML, YML};
+use supervise_wire::{CaseFile, CaseFlaw};
+use tp2_model::names::same;
+use tp2_paths::text::{after, ends};
+
+/// What the current segment of a path holds so far. Three bytes, or any byte but `.`, make it a name.
+#[derive(Clone, Copy)]
+pub enum Segment {
+    Empty,
+    Dot,
+    Dots,
+    Name,
+}
+
+fn is_name(segment: Segment) -> bool
+    ensures { result ≡ specs.is_name segment }
+{
+    match segment {
+        Segment::Name => true,
+        Segment::Empty | Segment::Dot | Segment::Dots => false,
+    }
+}
+
+fn after_dot(segment: Segment) -> Segment
+    ensures { result ≡ specs.after_dot segment }
+{
+    match segment {
+        Segment::Empty => Segment::Dot,
+        Segment::Dot => Segment::Dots,
+        Segment::Dots | Segment::Name => Segment::Name,
+    }
+}
+
+/// Segments between `/`, none of them empty, `.` or `..`: such a path is written in the only way it can be.
+fn is_normal(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_normal text.now }
+{
+    let mut segment = Segment::Empty;
+    for &byte in text {
+        if byte == 47 {
+            if !is_name(segment) {
+                return false;
+            }
+            segment = Segment::Empty;
+        } else if byte == 46 {
+            segment = after_dot(segment);
+        } else {
+            segment = Segment::Name;
+        }
+    }
+    is_name(segment)
+}
+
+/// `cases/`, then a normal path that ends in `.yaml` or `.yml`.
+fn is_case(path: &[u8]) -> bool
+    ensures { result ≡ specs.is_case path.now }
+{
+    match after(&CASES, path) {
+        Some(rest) => is_normal(rest) && (ends(&YAML, rest) || ends(&YML, rest)),
+        None => false,
+    }
+}
+
+/// Both digests are there and are the same. A file nobody could read has none.
+fn is_unchanged(queued: &[u8], actual: &Option<Vec<u8>>) -> bool
+    ensures { result ≡ specs.is_unchanged queued.now actual.now }
+{
+    match actual {
+        Some(actual) => same(actual, queued),
+        None => false,
+    }
+}
+
+/// Why the case does not run: a .env in the pack or in the engine, a path that is no case, a file that is not a regular one in its
+/// place, a run queued without a digest, or a file changed since then. The first one found is the answer.
+pub fn check_case(it: &CaseFile) -> Option<CaseFlaw>
+    ensures { result ≡ specs.check_case it.now }
+{
+    if it.pack_has_env {
+        return Some(CaseFlaw::PackEnv);
+    }
+    if it.engine_has_env {
+        return Some(CaseFlaw::EngineEnv);
+    }
+    if !is_case(&it.path) {
+        return Some(CaseFlaw::BadPath);
+    }
+    if !it.is_in_place {
+        return Some(CaseFlaw::NotRegular);
+    }
+    match &it.queued {
+        Some(queued) if queued.len() > 0 => {
+            if is_unchanged(queued, &it.actual) { None } else { Some(CaseFlaw::Changed) }
+        }
+        _ => Some(CaseFlaw::NoHash),
+    }
+}

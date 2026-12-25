@@ -1,0 +1,155 @@
+{
+  "crate": "timeline_wire",
+  "wire": "//rules/00-wire:tp2_wire",
+  "types": [
+    { "name": "ImageKind", "enum": [
+      { "name": "Jpeg", "tag": 0 },
+      { "name": "Png", "tag": 1 },
+      { "name": "Webp", "tag": 2 }
+    ] },
+    { "name": "Reading", "struct": [
+      { "name": "used", "type": "u64" },
+      { "name": "size", "type": "u64" }
+    ] },
+    { "name": "Found", "struct": [
+      { "name": "name", "type": "bytes", "max_bytes": 4096 },
+      { "name": "modified", "type": "Option<i64>" }
+    ] },
+    { "name": "Capture", "struct": [
+      { "name": "path", "type": "bytes", "max_bytes": 4096 },
+      { "name": "captured", "type": "i64" }
+    ] },
+    { "name": "Folder", "struct": [
+      { "name": "files", "type": "Vec<Found>", "max_items": 4096 },
+      { "name": "captures", "type": "Vec<Capture>", "max_items": 16384 }
+    ] },
+    { "name": "Shot", "struct": [
+      { "name": "file", "type": "bytes", "max_bytes": 4096 },
+      { "name": "captured", "type": "Option<i64>" }
+    ] },
+    { "name": "Link", "struct": [
+      { "name": "file", "type": "bytes", "max_bytes": 4096 },
+      { "name": "captured", "type": "Option<i64>" },
+      { "name": "step", "type": "u32" }
+    ] },
+    { "name": "Board", "struct": [
+      { "name": "screenshots", "type": "Vec<Shot>", "max_items": 4096 },
+      { "name": "links", "type": "Vec<Link>", "max_items": 16384 }
+    ] },
+    { "name": "Frame", "struct": [
+      { "name": "file", "type": "bytes", "max_bytes": 4096 },
+      { "name": "captured", "type": "Option<i64>" },
+      { "name": "steps", "type": "Vec<u32>", "max_items": 16384 }
+    ] },
+    { "name": "Detail", "struct": [
+      { "name": "status", "type": "Option<bytes>", "max_bytes": 65536 },
+      { "name": "has_error", "type": "bool" },
+      { "name": "is_skipped", "type": "bool" },
+      { "name": "started", "type": "Option<i64>" },
+      { "name": "ended", "type": "Option<i64>" },
+      { "name": "duration", "type": "Option<i64>" }
+    ] },
+    { "name": "StepState", "enum": [
+      { "name": "Passed", "tag": 0 },
+      { "name": "Failed", "tag": 1 },
+      { "name": "Skipped", "tag": 2 },
+      { "name": "Unknown", "tag": 3 },
+      { "name": "AsWritten", "tag": 4 }
+    ] },
+    { "name": "Outcome", "struct": [
+      { "name": "state", "type": "StepState" },
+      { "name": "duration", "type": "Option<i64>" }
+    ] },
+    { "name": "ReadStep", "struct": [
+      { "name": "started", "type": "Option<i64>" },
+      { "name": "state", "type": "StepState" }
+    ] },
+    { "name": "SavedStep", "struct": [
+      { "name": "started", "type": "Option<i64>" },
+      { "name": "status", "type": "bytes", "max_bytes": 65536 }
+    ] },
+    { "name": "Summary", "struct": [
+      { "name": "steps", "type": "Vec<ReadStep>", "max_items": 4096 },
+      { "name": "saved", "type": "Vec<SavedStep>", "max_items": 4096 }
+    ] },
+    { "name": "Seat", "struct": [
+      { "name": "place", "type": "u64" },
+      { "name": "is_saved", "type": "bool" },
+      { "name": "takes_status", "type": "bool" }
+    ] },
+    { "name": "Window", "struct": [
+      { "name": "started", "type": "Option<i64>" },
+      { "name": "ended", "type": "Option<i64>" },
+      { "name": "duration", "type": "Option<i64>" }
+    ] },
+    { "name": "Loose", "struct": [
+      { "name": "steps", "type": "Vec<Window>", "max_items": 8192 },
+      { "name": "tasks", "type": "Vec<Option<i64>>", "max_items": 16384 }
+    ] },
+    { "name": "Placed", "struct": [
+      { "name": "task", "type": "u64" },
+      { "name": "step", "type": "Option<u64>" }
+    ] },
+    { "name": "Ending", "struct": [
+      { "name": "status", "type": "bytes", "max_bytes": 65536 },
+      { "name": "has_error", "type": "bool" }
+    ] },
+    { "name": "View", "struct": [
+      { "name": "file", "type": "bytes", "max_bytes": 4096 },
+      { "name": "steps", "type": "Vec<u32>", "max_items": 16384 },
+      { "name": "size", "type": "Option<u64>" }
+    ] },
+    { "name": "Gallery", "struct": [
+      { "name": "steps", "type": "Vec<Ending>", "max_items": 16384 },
+      { "name": "frames", "type": "Vec<View>", "max_items": 20480 }
+    ] },
+    { "name": "FlowStep", "struct": [
+      { "name": "verb", "type": "bytes", "max_bytes": 65536 },
+      { "name": "words", "type": "Vec<bytes>", "max_items": 4096, "max_bytes": 65536 }
+    ] },
+    { "name": "PlannedStep", "struct": [
+      { "name": "phase", "type": "bytes", "max_bytes": 65536 },
+      { "name": "node", "type": "bytes", "max_bytes": 65536 },
+      { "name": "action", "type": "Option<bytes>", "max_bytes": 65536 }
+    ] },
+    { "name": "ObservedStep", "struct": [
+      { "name": "name", "type": "bytes", "max_bytes": 131072 },
+      { "name": "status", "type": "bytes", "max_bytes": 65536 },
+      { "name": "duration", "type": "Option<score>" }
+    ] },
+    { "name": "Execution", "struct": [
+      { "name": "planned", "type": "Vec<PlannedStep>", "max_items": 4096 },
+      { "name": "observed", "type": "Vec<ObservedStep>", "max_items": 4096 },
+      { "name": "verify_db", "type": "Option<bytes>", "max_bytes": 65536 }
+    ] },
+    { "name": "NamedStep", "struct": [
+      { "name": "expected", "type": "bytes", "max_bytes": 131073 },
+      { "name": "shows_action", "type": "bool" }
+    ] },
+    { "name": "Misnamed", "struct": [
+      { "name": "step", "type": "u64" },
+      { "name": "expected", "type": "bytes", "max_bytes": 131073 }
+    ] },
+    { "name": "ExecutionRecord", "enum": [
+      { "name": "Ready", "tag": 0, "type": "Vec<NamedStep>", "max_items": 4096 },
+      { "name": "OtherCount", "tag": 1 },
+      { "name": "NotPlain", "tag": 2, "type": "u64" },
+      { "name": "Renamed", "tag": 3, "type": "Misnamed" },
+      { "name": "NotPassed", "tag": 4, "type": "u64" },
+      { "name": "NoDuration", "tag": 5, "type": "u64" }
+    ] }
+  ],
+  "operations": [
+    { "name": "file_names", "domain": 9, "op": 1, "kind": "n1", "request": { "type": "Vec<bytes>", "max_items": 16384, "max_bytes": 4096 }, "reply": { "type": "Vec<Option<ImageKind>>", "max_items": 16384 } },
+    { "name": "record_path", "domain": 9, "op": 2, "kind": "n1", "request": { "type": "bytes", "max_bytes": 65536 }, "reply": { "type": "bool" } },
+    { "name": "budget", "domain": 9, "op": 3, "kind": "n1", "request": { "type": "Reading" }, "reply": { "type": "Option<u64>" } },
+    { "name": "screenshots", "domain": 9, "op": 4, "kind": "n1", "request": { "type": "Folder" }, "reply": { "type": "Vec<Shot>", "max_items": 4096 } },
+    { "name": "frames", "domain": 9, "op": 5, "kind": "n1", "request": { "type": "Board" }, "reply": { "type": "Vec<Frame>", "max_items": 20480 } },
+    { "name": "pick_images", "domain": 9, "op": 6, "kind": "n1", "request": { "type": "Gallery" }, "reply": { "type": "Vec<u64>", "max_items": 4 } },
+    { "name": "outcomes", "domain": 9, "op": 7, "kind": "n1", "request": { "type": "Vec<Detail>", "max_items": 16384 }, "reply": { "type": "Vec<Outcome>", "max_items": 16384 } },
+    { "name": "seats", "domain": 9, "op": 8, "kind": "n1", "request": { "type": "Summary" }, "reply": { "type": "Vec<Seat>", "max_items": 4096 } },
+    { "name": "place_tasks", "domain": 9, "op": 9, "kind": "n1", "request": { "type": "Loose" }, "reply": { "type": "Vec<Placed>", "max_items": 16384 } },
+    { "name": "flow_input", "domain": 9, "op": 10, "kind": "n1", "request": { "type": "FlowStep" }, "reply": { "type": "Option<bytes>", "max_bytes": 8388593 } },
+    { "name": "execution_record", "domain": 9, "op": 11, "kind": "n1", "request": { "type": "Execution" }, "reply": { "type": "ExecutionRecord" } }
+  ]
+}

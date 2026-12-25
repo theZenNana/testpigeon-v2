@@ -1,0 +1,13 @@
+# expect: text-has_word.*has goals
+# A word starts after a byte that is no letter of a word. The mutation finds it inside another word.
+--- a/rules/08-supervise/supervise_stage/src/text.rt
++++ b/rules/08-supervise/supervise_stage/src/text.rt
+@@ -30,7 +30,7 @@
+     let mut is_inside = false;
+     let mut rest = text;
+     while let [byte, next @ ..] = rest {
+-        if !is_inside && after(needle, rest).is_some() {
++        if after(needle, rest).is_some() {
+             return true;
+         }
+         is_inside = is_word(*byte);

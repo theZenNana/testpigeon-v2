@@ -1,0 +1,13 @@
+# expect: validation-has_failed.*has goals
+# Any failure stops the wait. The mutation goes on after a failed run.
+--- a/rules/10-record/record_model/src/validation.rt
++++ b/rules/10-record/record_model/src/validation.rt
+@@ -10,7 +10,7 @@
+ fn has_failed(batch: &Batch) -> bool
+     ensures { result ≡ specs.has_failed batch.now }
+ {
+-    batch.failed > 0 || batch.errors > 0 || batch.interrupted > 0
++    batch.errors > 0 || batch.interrupted > 0
+ }
+ 
+ /// The batch is the one run it was asked for, passed, with one model and nothing left in doubt.

@@ -1,0 +1,13 @@
+# expect: routing-model_spec.*has goals
+# Only a model of the gateway gets its key. The mutation gives the key to a run on Claude too.
+--- a/rules/08-supervise/supervise_model/src/routing.rt
++++ b/rules/08-supervise/supervise_model/src/routing.rt
+@@ -32,7 +32,7 @@
+         return Some(ModelSpec { family, endpoint: Endpoint::Gateway, key: Key::Gateway });
+     }
+     if is_claude(&asked.id, asked.route) || same(&asked.id, &TRIAGE) {
+-        return Some(ModelSpec { family: Family::Glm, endpoint: Endpoint::Nowhere, key: Key::Dummy });
++        return Some(ModelSpec { family: Family::Glm, endpoint: Endpoint::Nowhere, key: Key::Gateway });
+     }
+     None
+ }

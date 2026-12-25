@@ -1,0 +1,12 @@
+# expect: `dispatch` has goals
+# The last operation is 28. The mutation also answers 29.
+--- a/rules/10-record/record_dispatch/src/lib.rt
++++ b/rules/10-record/record_dispatch/src/lib.rt
+@@ -50,6 +50,7 @@
+         26 => wire::is_reviewable_reply_bytes(&is_reviewable(&wire::is_reviewable_request(payload)?)),
+         27 => wire::review_models_reply_bytes(&review_models(&wire::review_models_request(payload)?)),
+         28 => wire::setup_failed_reply_bytes(&setup_failed(&wire::setup_failed_request(payload)?)),
++        29 => Some(Vec::new()),
+         _ => None,
+     }
+ }

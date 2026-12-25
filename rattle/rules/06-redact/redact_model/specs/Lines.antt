@@ -1,0 +1,61 @@
+-- Secrets that take the rest of a line.
+
+from Rattle.redact_text.specs use MARK, after, is_some, is_space, is_word, next_of, small
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, not, true, ℕ, ◌&&◌, ◌++◌, ◌∷◌, ◌||◌
+
+-- `<launching> `
+abbrev pub LAUNCHING : List ℕ
+LAUNCHING = [ 60, 108, 97, 117, 110, 99, 104, 105, 110, 103, 62, 32 ]
+
+-- `<launching> [redacted]`
+abbrev pub HIDDEN_LINE : List ℕ
+HIDDEN_LINE = [ 60, 108, 97, 117, 110, 99, 104, 105, 110, 103, 62, 32, 91,
+    114, 101, 100, 97, 99, 116, 101, 100, 93 ]
+
+unfoldable pub is_launch : (text : List ℕ) → Bool
+is_launch text = is_some (after LAUNCHING text)
+
+-- `authorization` and `cookie`, letter by letter: a state, a small letter, the state after them.
+abbrev pub HEADER_WORDS : List (ℕ × ℕ × ℕ)
+HEADER_WORDS = [
+    (0, 97, 10), (10, 117, 11), (11, 116, 12), (12, 104, 13), (13, 111, 14), (14, 114, 15), (15, 105, 16), (16, 122, 17),
+    (17, 97, 18), (18, 116, 19), (19, 105, 20), (20, 111, 21), (21, 110, 2), (0, 99, 30), (30, 111, 31), (31, 111, 32),
+    (32, 107, 33), (33, 105, 34), (34, 101, 2)
+  ]
+
+abbrev pub is_break : (unit : ℕ) → Bool
+is_break unit = eqb unit 10 || eqb unit 13 || eqb unit 8232 || eqb unit 8233
+
+-- State 0 is the start of a line, 1 the inside of one, 2 a line whose rest is dropped.
+abbrev pub launches : (at : ℕ) → List ℕ → List ℕ
+launches _ [] = []
+launches at (unit ∷ rest) =
+    cond (eqb at 0 && is_launch (unit ∷ rest)) (HIDDEN_LINE ++ launches 2 rest)
+      (cond (is_break unit) (unit ∷ launches 0 rest)
+        (cond (eqb at 2) (launches at rest) (unit ∷ launches 1 rest)))
+
+abbrev pub or_state : (other : ℕ) → Option ℕ → ℕ
+or_state other None = other
+or_state _ (Some next) = next
+
+-- 58 is `:` and 61 `=`.
+abbrev pub header_step : (at unit : ℕ) → ℕ
+header_step at unit =
+    cond (is_word unit) (or_state 1 (next_of HEADER_WORDS (cond (eqb at 3) 0 at) (small unit)))
+      (cond (is_space unit) (cond (eqb at 2 || eqb at 3) 3 (cond (eqb at 4) 4 0))
+        (cond ((eqb unit 58 || eqb unit 61) && (eqb at 2 || eqb at 3)) 4 0))
+
+-- 10 is the new line.
+abbrev pub is_over : List ℕ → Bool
+is_over [] = true
+is_over (unit ∷ rest) = eqb unit 10 && is_over rest
+
+abbrev pub is_value_start : (unit : ℕ) (next : List ℕ) → Bool
+is_value_start unit next = not (is_space unit) || (not (eqb unit 10) && is_over next)
+
+-- State 4 stands before the value of a header, state 5 inside it.
+abbrev pub headers : (at : ℕ) → List ℕ → List ℕ
+headers _ [] = []
+headers at (unit ∷ rest) =
+    cond (eqb at 5) (cond (eqb unit 10) (unit ∷ headers 0 rest) (headers at rest))
+      (cond (eqb at 4 && is_value_start unit rest) (MARK ++ headers 5 rest) (unit ∷ headers (header_step at unit) rest))

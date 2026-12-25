@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.result_batch.specs.Lemmas.Laws use
+    counters_share_all_runs, done_when_nothing_is_left, empty_file_is_refused, missing_shot_is_no_pass,
+    running_process_is_no_pass, stopped_is_done
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)

@@ -1,0 +1,62 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The way into domain 07-result: reads the payload, asks the rules and writes the answer. No rule lives here.
+
+use result_batch::batch::{asks_reviews, batch_status};
+use result_batch::invitation::{invitation_end, invitation_steps};
+use result_batch::media::{accepts_media, is_media_id, lacks_media, shot_names};
+use result_model::files::{safe_file, summary_names};
+use result_model::playwright::{fill_text, playwright_end, playwright_nodes, playwright_start, step_end, step_runs};
+use result_model::run::{failure_source, run_end, run_evidence};
+use result_model::stage::prove_stage;
+use result_model::step::{first_failed, step_statuses};
+use result_views::db::db_summary;
+use result_views::error::error_summary;
+use result_views::health::health;
+use result_wire as wire;
+
+/// Applies to every request that the core routes to this domain. The answer is the bytes of the reply. An unknown operation, or
+/// a payload with a wrong, missing or additional byte, gets none.
+pub fn dispatch(op: u8, payload: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.dispatch op payload.now }
+{
+    match op {
+        1 => wire::step_statuses_reply_bytes(&step_statuses(&wire::step_statuses_request(payload)?)),
+        2 => wire::first_failed_reply_bytes(&first_failed(&wire::first_failed_request(payload)?)),
+        3 => wire::run_end_reply_bytes(&run_end(&wire::run_end_request(payload)?)),
+        4 => wire::failure_source_reply_bytes(&failure_source(&wire::failure_source_request(payload)?)),
+        5 => wire::run_evidence_reply_bytes(&run_evidence(&wire::run_evidence_request(payload)?)),
+        6 => wire::safe_file_reply_bytes(&safe_file(&wire::safe_file_request(payload)?)),
+        7 => wire::summary_names_reply_bytes(&summary_names(&wire::summary_names_request(payload)?)),
+        8 => wire::playwright_start_reply_bytes(&playwright_start(&wire::playwright_start_request(payload)?)),
+        9 => wire::playwright_nodes_reply_bytes(&playwright_nodes(&wire::playwright_nodes_request(payload)?)),
+        10 => wire::fill_text_reply_bytes(&fill_text(&wire::fill_text_request(payload)?)),
+        11 => wire::step_runs_reply_bytes(&step_runs(&wire::step_runs_request(payload)?)),
+        12 => wire::step_end_reply_bytes(&step_end(&wire::step_end_request(payload)?)),
+        13 => wire::playwright_end_reply_bytes(&playwright_end(&wire::playwright_end_request(payload)?)),
+        14 => wire::prove_stage_reply_bytes(&prove_stage(&wire::prove_stage_request(payload)?)),
+        15 => wire::invitation_steps_reply_bytes(&invitation_steps(&wire::invitation_steps_request(payload)?)),
+        16 => wire::invitation_end_reply_bytes(&invitation_end(&wire::invitation_end_request(payload)?)),
+        17 => wire::is_media_id_reply_bytes(&is_media_id(&wire::is_media_id_request(payload)?)),
+        18 => wire::accepts_media_reply_bytes(&accepts_media(&wire::accepts_media_request(payload)?)),
+        19 => wire::shot_names_reply_bytes(&shot_names(&wire::shot_names_request(payload)?)),
+        20 => wire::lacks_media_reply_bytes(&lacks_media(&wire::lacks_media_request(payload)?)),
+        21 => wire::asks_reviews_reply_bytes(&asks_reviews(&wire::asks_reviews_request(payload)?)),
+        22 => wire::batch_status_reply_bytes(&batch_status(&wire::batch_status_request(payload)?)),
+        23 => wire::db_summary_reply_bytes(&db_summary(&wire::db_summary_request(payload)?)),
+        24 => wire::error_summary_reply_bytes(&error_summary(&wire::error_summary_request(payload)?)),
+        25 => wire::health_reply_bytes(&health(&wire::health_request(payload)?)),
+        _ => None,
+    }
+}
+
+#[test]
+#[partial]
+fn answers_on_machine_code() {
+    let source = dispatch(4, &[1, 0, 0, 0]).unwrap();
+    assert!(source.len() == 2 && source[0] == 1 && source[1] == 0);
+    let empty = dispatch(17, &[0, 0, 0, 0]).unwrap();
+    assert!(empty.len() == 1 && empty[0] == 0);
+    assert!(dispatch(0, &[1, 0, 0, 0]).is_none() && dispatch(26, &[1, 0, 0, 0]).is_none() && dispatch(4, &[1, 0, 0]).is_none());
+}

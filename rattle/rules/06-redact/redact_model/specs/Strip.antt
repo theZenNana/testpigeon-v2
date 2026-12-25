@@ -1,0 +1,33 @@
+-- Escape sequences and control characters.
+
+from Rattle.redact_text.specs use between
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, leb, not, true, ℕ, ◌&&◌, ◌∷◌, ◌||◌
+
+-- 9 is the tab and 10 the new line. From 8203 on stand the marks without width and those of direction.
+abbrev pub is_control : (unit : ℕ) → Bool
+is_control unit =
+    leb unit 8 || between 11 31 unit || between 127 159 unit || between 8203 8207 unit || between 8234 8238 unit
+      || between 8294 8297 unit
+
+abbrev pub is_final : (unit : ℕ) → Bool
+is_final unit = between 64 126 unit
+
+-- `is_late`: a unit between the space and `/` was read, so none of `0-?` may follow.
+abbrev pub ends_sequence : (is_late : Bool) → List ℕ → Bool
+ends_sequence _ [] = false
+ends_sequence is_late (unit ∷ rest) =
+    cond (between 32 47 unit) (ends_sequence true rest)
+      (cond (between 48 63 unit && not is_late) (ends_sequence is_late rest) (is_final unit))
+
+abbrev pub is_sequence : List ℕ → Bool
+is_sequence [] = false
+is_sequence (unit ∷ rest) = eqb unit 91 && ends_sequence false rest
+
+-- State 1 drops the bracket of a sequence, state 2 what follows it up to its last unit.
+abbrev pub strip : (at : ℕ) → List ℕ → List ℕ
+strip _ [] = []
+strip at (unit ∷ rest) =
+    cond (eqb at 1) (strip 2 rest)
+      (cond (eqb at 2) (strip (cond (is_final unit) 0 at) rest)
+        (cond (eqb unit 27 && is_sequence rest) (strip 1 rest)
+          (cond (is_control unit) (strip at rest) (unit ∷ strip at rest))))

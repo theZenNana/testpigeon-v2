@@ -1,0 +1,40 @@
+//! The name of a screenshot file: the SHA-256 of its bytes and the extension of an image. Nothing else is opened or listed.
+
+use crate::{JPEG, JPG, PNG, WEBP};
+use timeline_wire::ImageKind;
+use tp2_model::names::same;
+use tp2_paths::text::{Class, word};
+
+fn kind_of(ending: &[u8]) -> Option<ImageKind>
+    ensures { result ≡ specs.kind_of ending.now }
+{
+    if same(ending, &JPEG) || same(ending, &JPG) {
+        Some(ImageKind::Jpeg)
+    } else if same(ending, &PNG) {
+        Some(ImageKind::Png)
+    } else if same(ending, &WEBP) {
+        Some(ImageKind::Webp)
+    } else {
+        None
+    }
+}
+
+/// The kind of image that a file name stands for: 64 lowercase hexadecimal digits, then `.jpeg`, `.jpg`, `.png` or `.webp`.
+/// Any other name gets none, so a path with a `/` is never a screenshot.
+pub fn file_name(name: &[u8]) -> Option<ImageKind>
+    ensures { result ≡ specs.file_name name.now }
+{
+    let (hash, ending) = name.split_at_checked(64)?;
+    if word(Class::Hex, hash) { kind_of(ending) } else { None }
+}
+
+/// The answer for each name, in the order they came.
+pub fn file_names(names: &[Vec<u8>]) -> Vec<Option<ImageKind>>
+    ensures { result ≡ specs.file_names names.now }
+{
+    let mut kinds = Vec::new();
+    for name in names {
+        kinds.push(file_name(name));
+    }
+    kinds
+}
