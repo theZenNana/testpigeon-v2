@@ -1,0 +1,13 @@
+# expect: `respond-ping` has goals
+# Domain 0 knows only operation 0. The mutation also answers 1.
+--- a/core/src/respond.rt
++++ b/core/src/respond.rt
+@@ -11,7 +11,7 @@
+ fn ping(op: u8, payload: &[u8]) -> Option<Vec<u8>>
+     ensures { result ≡ specs.ping op payload.now }
+ {
+-    if op != 0 {
++    if op > 1 {
+         return None;
+     }
+     let mut out = Vec::new();

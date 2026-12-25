@@ -1,0 +1,10 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The rules of domain {{NN}}-{{slug}}. Each operation is a pure decision: equal requests always have equal answers.
+
+mod decision;
+#[cfg(test)]
+mod tests;
+
+pub use decision::decide;

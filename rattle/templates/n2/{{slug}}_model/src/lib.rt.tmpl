@@ -1,0 +1,11 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The state machine of domain {{NN}}-{{slug}}. It holds nothing between two requests: the caller reads the state from its
+//! database, sends it with the event, and stores the state it gets back in the same transaction.
+
+mod machine;
+#[cfg(test)]
+mod tests;
+
+pub use machine::{advance, init, step, valid};

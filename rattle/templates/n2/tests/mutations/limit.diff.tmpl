@@ -1,0 +1,13 @@
+# expect: machine-step.*has goals
+# A full record takes no more items. The mutation takes one more.
+--- a/rules/{{NN}}-{{slug}}/{{slug}}_model/src/machine.rt
++++ b/rules/{{NN}}-{{slug}}/{{slug}}_model/src/machine.rt
+@@ -35,7 +35,7 @@
+             _ => None,
+         },
+         Stage::Active => match event {
+-            Event::AddItem if open < MAX_OPEN => Some(State { stage: Stage::Active, open_items: open + 1 }),
++            Event::AddItem if open <= MAX_OPEN => Some(State { stage: Stage::Active, open_items: open + 1 }),
+             Event::FinishItem if open > 0 => Some(State { stage: Stage::Active, open_items: open - 1 }),
+             Event::Close if open == 0 => Some(State { stage: Stage::Closed, open_items: 0 }),
+             Event::Cancel => Some(State { stage: Stage::Cancelled, open_items: 0 }),

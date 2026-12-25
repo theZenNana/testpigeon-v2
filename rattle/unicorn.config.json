@@ -1,0 +1,19 @@
+{
+  "kit": "2.0.0",
+  "binaryName": "tp2_core",
+  "wireCrate": "tp2_wire",
+  "wirePath": "rules/00-wire",
+  "header": "v2-14",
+  "transport": "sync-worker",
+  "sandbox": "host-bwrap",
+  "consumerRoots": ["console"],
+  "rattleRevision": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+  "legacyDomains": [
+    "01-calificare",
+    "02-queue",
+    "03-catalog",
+    "04-admit"
+  ],
+  "projectName": "testpigeon-v2",
+  "bazelJobs": 4
+}

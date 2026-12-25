@@ -1,18 +1,21 @@
+-- What one side writes, the other side reads back exactly, for every primitive.
+
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
 from Rattle.core.specs.Numbers.Int use Fits, signed, unsigned
 from Rattle.tp2_wire.specs use
-    enc_bool, enc_cell, enc_i64, enc_u32, enc_u64, get_bool, get_cell, get_i64, get_u32, get_u64,
-    get_u8
-from RattleGenerated.Prelude use Bool, List, Some, [], false, length, ltb, true, ℤ, ◌&&◌, ◌++◌, ◌∷◌
+    enc_body, enc_bool, enc_bytes, enc_i128, enc_i64, enc_score, enc_u32, enc_u64, enc_u8, fits_bytes, fits_score,
+    get_bool, get_bytes, get_count, get_i128, get_i64, get_score, get_u32, get_u64, get_u8, unwrap_body, unwrap_frame,
+    wrap_frame
+from RattleGenerated.Prelude use Bool, List, None, Some, [], cond, eqb, false, leb, length, ltb, true, ℤ, ◌&&◌, ◌++◌, ◌∷◌
 from RattleIntegers.Integer use negsuc, pos
-from RattleLanguage.Options use all
 from native.List use drop, drop_left, length-append, take, take_left
 from native.Nat use pow-suc
 from std.List use append_assoc
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
--- Generic little-endian length and roundtrip (both directions).
+-- ---- Little-endian integers of any width.
+
 pub le_len : (k n : ℕ) → length (little_endian k n) ≡ k
 unfolding little_endian
 le_len zero _ = refl
@@ -24,126 +27,89 @@ le_roundtrip (suc k) n fits =
     let more = pow-suc 256 k in
     ap (λ m. n % 256 + 256 * m) (le_roundtrip k (n / 256) (omega only (fits, more))) ∙ omega
 
-abbrev pub IsBytes : List ℕ → Type 0
-IsBytes bs = all (λ b. ltb b 256) bs ≡ true
+take_le : (k n : ℕ) (tail : List ℕ) → take k (little_endian k n ++ tail) ≡ little_endian k n
+take_le k n tail =
+    ap (λ m. take m (little_endian k n ++ tail)) (sym (le_len k n)) ∙ take_left (little_endian k n) tail
 
-pub le_inverse : (bs : List ℕ) → IsBytes bs → little_endian (length bs) (of_little_endian bs) ≡ bs
-le_inverse [] _ = refl
-le_inverse (b ∷ rest) ok =
-    let hb : b < 256 = grind only ok in
-    let hrest : IsBytes rest = grind only ok in
-    let head : (b + 256 * of_little_endian rest) % 256 ≡ b = omega only hb in
-    let tail : (b + 256 * of_little_endian rest) / 256 ≡ of_little_endian rest = omega only hb in
-    (λ i. head i ∷ little_endian (length rest) (tail i)) ∙ ap (b ∷◌) (le_inverse rest hrest)
+drop_le : (k n : ℕ) (tail : List ℕ) → drop k (little_endian k n ++ tail) ≡ tail
+drop_le k n tail =
+    ap (λ m. drop m (little_endian k n ++ tail)) (sym (le_len k n)) ∙ drop_left (little_endian k n) tail
 
-pub u8_roundtrip : (v : ℕ) (tail : List ℕ) → get_u8 ([ v ] ++ tail) ≡ Some (v, tail)
+-- ---- Primitives
+
+pub u8_roundtrip : (v : ℕ) (tail : List ℕ) → get_u8 (enc_u8 v ++ tail) ≡ Some (v, tail)
 u8_roundtrip _ _ = refl
 
 pub bool_roundtrip : (v : Bool) (tail : List ℕ) → get_bool (enc_bool v ++ tail) ≡ Some (v, tail)
 bool_roundtrip false _ = refl
 bool_roundtrip true _ = refl
 
-pub bool_inverse : (bs tail : List ℕ) (v : Bool)
-    → get_bool bs ≡ Some (v, tail)
-    → bs ≡ enc_bool v ++ tail
-bool_inverse [] _ _ h = absurd (grind only h)
-bool_inverse (x ∷ rest) tail v h = grind only h
-
 pub u32_roundtrip : (v : ℕ) (tail : List ℕ) → v < 256 ^ 4 → get_u32 (enc_u32 v ++ tail) ≡ Some (v, tail)
-u32_roundtrip v tail h =
-    let len = le_len 4 v in
-    let tk : take 4 (little_endian 4 v ++ tail) ≡ little_endian 4 v =
-      ap (λ k. take k (little_endian 4 v ++ tail)) (sym len) ∙ take_left (little_endian 4 v) tail in
-    let dr : drop 4 (little_endian 4 v ++ tail) ≡ tail =
-      ap (λ k. drop k (little_endian 4 v ++ tail)) (sym len) ∙ drop_left (little_endian 4 v) tail in
-    grind (len, tk, dr, le_roundtrip 4 v h, length-append (little_endian 4 v) tail)
+u32_roundtrip v tail fits =
+    grind (le_len 4 v, take_le 4 v tail, drop_le 4 v tail, le_roundtrip 4 v fits,
+      length-append (little_endian 4 v) tail)
 
 pub u64_roundtrip : (v : ℕ) (tail : List ℕ) → v < 256 ^ 8 → get_u64 (enc_u64 v ++ tail) ≡ Some (v, tail)
-u64_roundtrip v tail h =
-    let len = le_len 8 v in
-    let tk : take 8 (little_endian 8 v ++ tail) ≡ little_endian 8 v =
-      ap (λ k. take k (little_endian 8 v ++ tail)) (sym len) ∙ take_left (little_endian 8 v) tail in
-    let dr : drop 8 (little_endian 8 v ++ tail) ≡ tail =
-      ap (λ k. drop k (little_endian 8 v ++ tail)) (sym len) ∙ drop_left (little_endian 8 v) tail in
-    grind (len, tk, dr, le_roundtrip 8 v h, length-append (little_endian 8 v) tail)
+u64_roundtrip v tail fits =
+    grind (le_len 8 v, take_le 8 v tail, drop_le 8 v tail, le_roundtrip 8 v fits,
+      length-append (little_endian 8 v) tail)
 
 pub i64_roundtrip : (v : ℤ) (tail : List ℕ) → Fits 64 v → get_i64 (enc_i64 v ++ tail) ≡ Some (v, tail)
 i64_roundtrip (pos m) tail fits =
-    let u_lt : unsigned 64 (pos m) < 256 ^ 8 = omega only fits in
-    let len = le_len 8 (unsigned 64 (pos m)) in
-    let tk : take 8 (little_endian 8 (unsigned 64 (pos m)) ++ tail) ≡ little_endian 8 (unsigned 64 (pos m)) =
-      ap (λ k. take k (little_endian 8 (unsigned 64 (pos m)) ++ tail)) (sym len)
-      ∙ take_left (little_endian 8 (unsigned 64 (pos m))) tail in
-    let dr : drop 8 (little_endian 8 (unsigned 64 (pos m)) ++ tail) ≡ tail =
-      ap (λ k. drop k (little_endian 8 (unsigned 64 (pos m)) ++ tail)) (sym len)
-      ∙ drop_left (little_endian 8 (unsigned 64 (pos m))) tail in
-    grind (fits, len, tk, dr, le_roundtrip 8 (unsigned 64 (pos m)) u_lt,
-      length-append (little_endian 8 (unsigned 64 (pos m))) tail)
+    let n = unsigned 64 (pos m) in
+    let small : unsigned 64 (pos m) < 256 ^ 8 = omega only fits in
+    grind (fits, le_len 8 n, take_le 8 n tail, drop_le 8 n tail, le_roundtrip 8 n small,
+      length-append (little_endian 8 n) tail)
 i64_roundtrip (negsuc m) tail fits =
-    let u_lt : unsigned 64 (negsuc m) < 256 ^ 8 = omega only fits in
-    let len = le_len 8 (unsigned 64 (negsuc m)) in
-    let tk : take 8 (little_endian 8 (unsigned 64 (negsuc m)) ++ tail) ≡ little_endian 8 (unsigned 64 (negsuc m)) =
-      ap (λ k. take k (little_endian 8 (unsigned 64 (negsuc m)) ++ tail)) (sym len)
-      ∙ take_left (little_endian 8 (unsigned 64 (negsuc m))) tail in
-    let dr : drop 8 (little_endian 8 (unsigned 64 (negsuc m)) ++ tail) ≡ tail =
-      ap (λ k. drop k (little_endian 8 (unsigned 64 (negsuc m)) ++ tail)) (sym len)
-      ∙ drop_left (little_endian 8 (unsigned 64 (negsuc m))) tail in
-    grind (fits, len, tk, dr, le_roundtrip 8 (unsigned 64 (negsuc m)) u_lt,
-      length-append (little_endian 8 (unsigned 64 (negsuc m))) tail)
+    let n = unsigned 64 (negsuc m) in
+    let small : unsigned 64 (negsuc m) < 256 ^ 8 = omega only fits in
+    grind (fits, le_len 8 n, take_le 8 n tail, drop_le 8 n tail, le_roundtrip 8 n small,
+      length-append (little_endian 8 n) tail)
 
-pub cell_roundtrip : (bs tail : List ℕ) → length bs < 256 ^ 4 → get_cell (enc_cell bs ++ tail) ≡ Some (bs, tail)
-cell_roundtrip bs tail h =
-    let step1 = u32_roundtrip (length bs) (bs ++ tail) h in
-    let assoc = append_assoc (enc_u32 (length bs)) bs tail in
-    grind (step1, assoc, take_left bs tail, drop_left bs tail, length-append bs tail)
+pub i128_roundtrip : (v : ℤ) (tail : List ℕ) → Fits 128 v → get_i128 (enc_i128 v ++ tail) ≡ Some (v, tail)
+i128_roundtrip (pos m) tail fits =
+    let n = unsigned 128 (pos m) in
+    let small : unsigned 128 (pos m) < 256 ^ 16 = omega only fits in
+    grind (fits, le_len 16 n, take_le 16 n tail, drop_le 16 n tail, le_roundtrip 16 n small,
+      length-append (little_endian 16 n) tail)
+i128_roundtrip (negsuc m) tail fits =
+    let n = unsigned 128 (negsuc m) in
+    let small : unsigned 128 (negsuc m) < 256 ^ 16 = omega only fits in
+    grind (fits, le_len 16 n, take_le 16 n tail, drop_le 16 n tail, le_roundtrip 16 n small,
+      length-append (little_endian 16 n) tail)
 
-take_drop_list : (n : ℕ) (xs : List ℕ) → take n xs ++ drop n xs ≡ xs
-take_drop_list zero _ = refl
-take_drop_list (suc _) [] = refl
-take_drop_list (suc n) (x ∷ xs) = ap (x ∷◌) (take_drop_list n xs)
+-- A -0 does not pass `fits_score`: it would be read as 0.
+pub score_roundtrip : (bits : ℕ) (tail : List ℕ) → bits < 256 ^ 8 → fits_score bits ≡ true
+    → get_score (enc_score bits ++ tail) ≡ Some (bits, tail)
+score_roundtrip bits tail fits canonical = grind (u64_roundtrip bits tail fits, canonical)
 
-is_bytes_take : (n : ℕ) (xs : List ℕ) → IsBytes xs → IsBytes (take n xs)
-is_bytes_take zero _ _ = refl
-is_bytes_take (suc _) [] _ = refl
-is_bytes_take (suc n) (x ∷ xs) ok =
-    let hx : ltb x 256 ≡ true = grind only ok in
-    let hxs : IsBytes xs = grind only ok in
-    (λ i. hx i && is_bytes_take n xs hxs i)
+pub count_roundtrip : (max count : ℕ) (tail : List ℕ) → max < 256 ^ 4 → leb count max ≡ true
+    → get_count max (enc_u32 count ++ tail) ≡ Some (count, tail)
+count_roundtrip max count tail small fits =
+    let within : count ≤ max = grind only fits in
+    grind (u32_roundtrip count tail (omega only (small, within)), within)
 
-len_take_eq : (n : ℕ) (xs : List ℕ) → n ≤ length xs → length (take n xs) ≡ n
-len_take_eq zero _ _ = refl
-len_take_eq (suc _) [] h = absurd (omega only h)
-len_take_eq (suc n) (_ ∷ xs) h = omega only (len_take_eq n xs (omega only h))
+pub bytes_roundtrip : (max : ℕ) (bs tail : List ℕ) → max < 256 ^ 4 → fits_bytes max bs ≡ true
+    → get_bytes max (enc_bytes bs ++ tail) ≡ Some (bs, tail)
+bytes_roundtrip max bs tail small fits =
+    grind (count_roundtrip max (length bs) (bs ++ tail) small fits, append_assoc (enc_u32 (length bs)) bs tail,
+      take_left bs tail, drop_left bs tail, length-append bs tail)
 
-pub u32_inverse : (bs tail : List ℕ) (v : ℕ)
-    → IsBytes bs
-    → get_u32 bs ≡ Some (v, tail)
-    → bs ≡ enc_u32 v ++ tail
-u32_inverse bs tail v ok h =
-    let ge4 : 4 ≤ length bs = grind only h in
-    let v_eq : of_little_endian (take 4 bs) ≡ v = grind only h in
-    let dr_eq : drop 4 bs ≡ tail = grind only h in
-    let tlen : length (take 4 bs) ≡ 4 = len_take_eq 4 bs ge4 in
-    let inv : little_endian 4 (of_little_endian (take 4 bs)) ≡ take 4 bs =
-      subst (λ k. little_endian k (of_little_endian (take 4 bs)) ≡ take 4 bs) tlen
-        (le_inverse (take 4 bs) (is_bytes_take 4 bs ok)) in
-    sym (take_drop_list 4 bs) ∙ (λ i. (sym inv ∙ ap enc_u32 v_eq) i ++ dr_eq i)
+-- ---- The `v2-14` frame
 
-pub cell_inverse : (bs cell tail : List ℕ)
-    → IsBytes bs
-    → get_cell bs ≡ Some (cell, tail)
-    → bs ≡ enc_cell cell ++ tail
-cell_inverse bs cell tail ok h =
-    let ge4 : 4 ≤ length bs = grind only h in
-    let n = of_little_endian (take 4 bs) in
-    let rest = drop 4 bs in
-    let u32_ok : get_u32 bs ≡ Some (n, rest) = grind only (ge4, h) in
-    let bs_eq : bs ≡ enc_u32 n ++ rest = u32_inverse bs rest n ok u32_ok in
-    let n_le : n ≤ length rest = grind only (ge4, h) in
-    let c_eq : take n rest ≡ cell = grind only (ge4, h) in
-    let t_eq : drop n rest ≡ tail = grind only (ge4, h) in
-    let len_c : length cell ≡ n = ap length (sym c_eq) ∙ len_take_eq n rest n_le in
-    bs_eq
-    ∙ ap (enc_u32 n ++◌) (sym (take_drop_list n rest) ∙ (λ i. c_eq i ++ t_eq i))
-    ∙ sym (append_assoc (enc_u32 n) cell tail)
-    ∙ ap (λ k. (enc_u32 k ++ cell) ++ tail) (sym len_c)
+pub body_roundtrip : (req domain op : ℕ) (payload : List ℕ) → req < 256 ^ 8
+    → unwrap_body (enc_body req domain op payload) ≡ Some (req, domain, op, payload)
+body_roundtrip req domain op payload fits = grind_qf (u64_roundtrip req (domain ∷ op ∷ payload) fits)
+
+pub frame_roundtrip : (req domain op : ℕ) (payload frame : List ℕ) → req < 256 ^ 8
+    → wrap_frame req domain op payload ≡ Some frame
+    → unwrap_frame frame ≡ Some (req, domain, op, payload)
+frame_roundtrip req domain op payload frame fits written =
+    let body = enc_body req domain op payload in
+    let short : length payload + 10 ≤ 8388608 = grind only written in
+    let len : length body ≡ length payload + 10 =
+        length-append (enc_u64 req) (domain ∷ op ∷ payload) ∙ grind (le_len 8 req) in
+    let is_frame : frame ≡ enc_u32 (length payload + 10) ++ body = grind only written in
+    ap unwrap_frame is_frame
+    ∙ grind (count_roundtrip 8388608 (length payload + 10) body omega (grind only short), len,
+        body_roundtrip req domain op payload fits)

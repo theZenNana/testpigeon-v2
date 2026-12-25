@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "rattle/unicorn.config.json",
+  "description": "The only differences allowed between two projects that use the kit. The schema is closed: an unknown field is refused.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "kit",
+    "binaryName",
+    "wireCrate",
+    "wirePath",
+    "header",
+    "consumerRoots",
+    "rattleRevision"
+  ],
+  "properties": {
+    "kit": {
+      "description": "Kit version, equal to VERSION in the kit.",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "binaryName": {
+      "description": "The crate and the binary in core/.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "wireCrate": {
+      "description": "The crate with the binary primitives.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "wirePath": {
+      "description": "Bazel package of wireCrate, relative to rattle/.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$"
+    },
+    "header": {
+      "description": "v2-14: [len u32][req u64][domain u8][op u8]. legacy-13: [len u32][req u64][op u8], existing projects only.",
+      "type": "string",
+      "enum": ["v2-14", "legacy-13"]
+    },
+    "transport": {
+      "description": "Defaults to sync-worker.",
+      "type": "string",
+      "enum": ["sync-worker", "async-effect"]
+    },
+    "sandbox": {
+      "description": "Defaults to host-bwrap. The files for docker-seccomp stay in the kit repository.",
+      "type": "string",
+      "enum": ["host-bwrap", "docker-seccomp"]
+    },
+    "consumerRoots": {
+      "description": "TypeScript directories that call the binary, relative to the repository root.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$"
+      }
+    },
+    "rattleRevision": {
+      "description": "Pinned Rattle commit, full SHA-1.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "legacyDomains": {
+      "description": "Directories under rules/ written by hand before the kit. Each one has to exist there. Every other domain comes from a schema.json, through scaffold, gen-wire and gen-dispatch.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^(0[1-9]|[1-9][0-9])-[a-z0-9]+([-_][a-z0-9]+)*$"
+      }
+    },
+    "projectName": {
+      "description": "Name used for caches and metrics. Defaults to the repository name.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "bazelJobs": {
+      "description": "Parallel Bazel actions. Defaults to 4.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 32
+    }
+  }
+}

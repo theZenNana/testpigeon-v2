@@ -1,0 +1,13 @@
+# expect: `is_finite` has goals
+# NaN bits are above any threshold, so they must be refused. The mutation lets positive ones in.
+--- a/rules/00-wire/src/lib.rt
++++ b/rules/00-wire/src/lib.rt
+@@ -105,7 +105,7 @@
+     ensures { result ≡ specs.is_finite bits }
+ {
+     if bits < 0x8000000000000000 {
+-        bits < 0x7ff0000000000000
++        bits < 0x7fffffffffffffff
+     } else {
+         bits < 0xfff0000000000000
+     }

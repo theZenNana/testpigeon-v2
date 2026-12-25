@@ -1,0 +1,17 @@
+//! The decision. Its thresholds are written a second time, as values, in specs/Decision.antt.
+
+use {{slug}}_wire::{Facts, Verdict};
+
+/// The fewest points that are accepted without a review.
+const THRESHOLD: u32 = 50;
+
+/// Applies to every request. Blocked facts are rejected, whatever their points. Otherwise the threshold and anything
+/// above it is accepted, and anything below it goes to a review.
+pub fn decide(facts: &Facts) -> Verdict
+    ensures { result ≡ specs.decide facts.now }
+{
+    if facts.is_blocked {
+        return Verdict::Reject;
+    }
+    if facts.points >= THRESHOLD { Verdict::Accept } else { Verdict::Review }
+}

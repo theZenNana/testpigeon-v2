@@ -41,5 +41,6 @@ Read [rattle/README.md](rattle/README.md) before touching `rattle/`.
 - Every target is `proved = True`. No axioms, no unproved builds, no unconfined code.
 - When a proof or reference test fails, fix the implementation. Do not weaken `ensures`, add `requires`, delete tests or reduce vectors.
 - Logic changes (`specs/`, `lemmas/`, `tests/`) happen only when the maintainer asks for them, in a PR separate from implementation changes. Check with `rattle/run check-pr --base=origin/main` on committed work.
-- Changes to `rattle/tools/`, `rattle/core/src/main.rt`, `rattle/.bazelrc` and `.github/` are integrated by the maintainer.
+- The files in `rattle/unicorn.lock` come from the kit and change only through `rattle/run kit-sync`. Those, `rattle/unicorn.config.json` and `.github/` are integrated by the maintainer.
+- A new domain is generated from a `schema.json`, never written by hand: [rattle/README.md](rattle/README.md#the-kit).
 - Do not call Bazel directly; use `rattle/run`.

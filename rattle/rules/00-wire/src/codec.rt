@@ -1,0 +1,311 @@
+//! A codec is a type without data that can read, write and check the values of `Item`. `Opt` and `List` apply to any
+//! codec, so their loops and proofs exist once, here.
+
+use crate::{
+    get_bool, get_bytes, get_count, get_i64, get_i128, get_score, get_u8, get_u32, get_u64, is_finite, put_bool,
+    put_bytes, put_count, put_i64, put_i128, put_score, put_u8, put_u32, put_u64,
+};
+use std::marker::PhantomData;
+
+pub trait Codec {
+    type Item: Drop;
+    ghost read: { List ℕ → Option (Self-Item × List ℕ) };
+    ghost write: { Self-Item → List ℕ };
+    ghost fit: { Self-Item → Bool };
+
+    fn get(b: &[u8]) -> Option<(Self::Item, &[u8])>
+        ensures { specs.val result ≡ read b.now };
+
+    fn put(out: &mut Vec<u8>, v: &Self::Item)
+        ensures { out.new ≡ out.old ++ write v.now };
+
+    fn fits(v: &Self::Item) -> bool
+        ensures { result ≡ fit v.now };
+}
+
+/// Reads the whole payload. One byte left after the value refuses it.
+pub fn decode<C: Codec>(payload: &[u8]) -> Option<C::Item>
+    ensures { result ≡ specs.whole C-Codec.read payload.now }
+{
+    let (it, rest) = C::get(payload)?;
+    if rest.len() != 0 {
+        return None;
+    }
+    Some(it)
+}
+
+/// Writes the value, or nothing if a schema limit is exceeded anywhere inside it.
+pub fn encode<C: Codec>(v: &C::Item) -> Option<Vec<u8>>
+    ensures { result ≡ specs.encode C-Codec.write C-Codec.fit v.now }
+{
+    if !C::fits(v) {
+        return None;
+    }
+    let mut out = Vec::new();
+    C::put(&mut out, v);
+    Some(out)
+}
+
+pub struct U8;
+
+impl Codec for U8 {
+    type Item = u8;
+    ghost read = { specs.get_u8 };
+    ghost write = { specs.enc_u8 };
+    ghost fit = { specs.fits_u8 };
+
+    fn get(b: &[u8]) -> Option<(u8, &[u8])> {
+        get_u8(b)
+    }
+
+    fn put(out: &mut Vec<u8>, v: &u8) {
+        put_u8(out, *v)
+    }
+
+    fn fits(v: &u8) -> bool {
+        true
+    }
+}
+
+pub struct Bool;
+
+impl Codec for Bool {
+    type Item = bool;
+    ghost read = { specs.get_bool };
+    ghost write = { specs.enc_bool };
+    ghost fit = { specs.fits_bool };
+
+    fn get(b: &[u8]) -> Option<(bool, &[u8])> {
+        get_bool(b)
+    }
+
+    fn put(out: &mut Vec<u8>, v: &bool) {
+        put_bool(out, *v)
+    }
+
+    fn fits(v: &bool) -> bool {
+        true
+    }
+}
+
+pub struct U32;
+
+impl Codec for U32 {
+    type Item = u32;
+    ghost read = { specs.get_u32 };
+    ghost write = { specs.enc_u32 };
+    ghost fit = { specs.fits_u32 };
+
+    fn get(b: &[u8]) -> Option<(u32, &[u8])> {
+        get_u32(b)
+    }
+
+    fn put(out: &mut Vec<u8>, v: &u32) {
+        put_u32(out, *v)
+    }
+
+    fn fits(v: &u32) -> bool {
+        true
+    }
+}
+
+pub struct U64;
+
+impl Codec for U64 {
+    type Item = u64;
+    ghost read = { specs.get_u64 };
+    ghost write = { specs.enc_u64 };
+    ghost fit = { specs.fits_u64 };
+
+    fn get(b: &[u8]) -> Option<(u64, &[u8])> {
+        get_u64(b)
+    }
+
+    fn put(out: &mut Vec<u8>, v: &u64) {
+        put_u64(out, *v)
+    }
+
+    fn fits(v: &u64) -> bool {
+        true
+    }
+}
+
+pub struct I64;
+
+impl Codec for I64 {
+    type Item = i64;
+    ghost read = { specs.get_i64 };
+    ghost write = { specs.enc_i64 };
+    ghost fit = { specs.fits_i64 };
+
+    fn get(b: &[u8]) -> Option<(i64, &[u8])> {
+        get_i64(b)
+    }
+
+    fn put(out: &mut Vec<u8>, v: &i64) {
+        put_i64(out, *v)
+    }
+
+    fn fits(v: &i64) -> bool {
+        true
+    }
+}
+
+pub struct I128;
+
+impl Codec for I128 {
+    type Item = i128;
+    ghost read = { specs.get_i128 };
+    ghost write = { specs.enc_i128 };
+    ghost fit = { specs.fits_i128 };
+
+    fn get(b: &[u8]) -> Option<(i128, &[u8])> {
+        get_i128(b)
+    }
+
+    fn put(out: &mut Vec<u8>, v: &i128) {
+        put_i128(out, *v)
+    }
+
+    fn fits(v: &i128) -> bool {
+        true
+    }
+}
+
+/// A score, as IEEE-754 bits in a `u64`. A -0, an infinity or a NaN is not written.
+pub struct Score;
+
+impl Codec for Score {
+    type Item = u64;
+    ghost read = { specs.get_score };
+    ghost write = { specs.enc_score };
+    ghost fit = { specs.fits_score };
+
+    fn get(b: &[u8]) -> Option<(u64, &[u8])> {
+        get_score(b)
+    }
+
+    fn put(out: &mut Vec<u8>, v: &u64) {
+        put_score(out, *v)
+    }
+
+    fn fits(v: &u64) -> bool {
+        is_finite(*v) && *v != 0x8000000000000000
+    }
+}
+
+/// At most `MAX` bytes, length first.
+pub struct Bytes<const MAX: u32>;
+
+impl<const MAX: u32> Codec for Bytes<MAX> {
+    type Item = Vec<u8>;
+    ghost read = { specs.get_bytes MAX };
+    ghost write = { specs.enc_bytes };
+    ghost fit = { specs.fits_bytes MAX };
+
+    fn get(b: &[u8]) -> Option<(Vec<u8>, &[u8])> {
+        get_bytes(b, MAX)
+    }
+
+    fn put(out: &mut Vec<u8>, v: &Vec<u8>) {
+        put_bytes(out, v)
+    }
+
+    fn fits(v: &Vec<u8>) -> bool {
+        v.len() <= MAX as usize
+    }
+}
+
+/// 0 when absent, 1 and the value when present.
+pub struct Opt<C>(PhantomData<C>);
+
+impl<C: Codec> Codec for Opt<C> {
+    type Item = Option<C::Item>;
+    ghost read = { specs.get_option C-Codec.read };
+    ghost write = { specs.enc_option C-Codec.write };
+    ghost fit = { specs.fits_option C-Codec.fit };
+
+    fn get(b: &[u8]) -> Option<(Option<C::Item>, &[u8])> {
+        let (is_there, rest) = get_bool(b)?;
+        if !is_there {
+            return Some((None, rest));
+        }
+        let (it, rest) = C::get(rest)?;
+        Some((Some(it), rest))
+    }
+
+    fn put(out: &mut Vec<u8>, v: &Option<C::Item>) {
+        match v {
+            None => put_bool(out, false),
+            Some(it) => {
+                put_bool(out, true);
+                C::put(out, it);
+            }
+        }
+    }
+
+    fn fits(v: &Option<C::Item>) -> bool {
+        match v {
+            None => true,
+            Some(it) => C::fits(it),
+        }
+    }
+}
+
+/// At most `MAX` elements, count first. Batches are lists too.
+pub struct List<C, const MAX: u32>(PhantomData<C>);
+
+impl<C: Codec, const MAX: u32> Codec for List<C, MAX> {
+    type Item = Vec<C::Item>;
+    ghost read = { specs.get_list MAX C-Codec.read };
+    ghost write = { specs.enc_list C-Codec.write };
+    ghost fit = { specs.fits_list MAX C-Codec.fit };
+
+    fn get(b: &[u8]) -> Option<(Vec<C::Item>, &[u8])> {
+        let (count, rest) = get_count(b, MAX)?;
+        get_items::<C>(count, rest)
+    }
+
+    fn put(out: &mut Vec<u8>, v: &Vec<C::Item>) {
+        put_count(out, v.len());
+        put_items::<C>(out, v);
+    }
+
+    fn fits(v: &Vec<C::Item>) -> bool {
+        v.len() <= MAX as usize && fits_items::<C>(v)
+    }
+}
+
+fn get_items<C: Codec>(count: u32, start: &[u8]) -> Option<(Vec<C::Item>, &[u8])>
+    ensures { specs.val result ≡ specs.get_items C-Codec.read count start.now [] }
+{
+    let mut left = count;
+    let mut rest = start;
+    let mut done = Vec::new();
+    'items: while left > 0 {
+        let (it, after) = C::get(rest)?;
+        done.push(it);
+        rest = after;
+        left -= 1;
+    }
+    Some((done, rest))
+}
+
+fn put_items<C: Codec>(out: &mut Vec<u8>, items: &[C::Item])
+    ensures { out.new ≡ out.old ++ specs.enc_items C-Codec.write items.now }
+{
+    for it in items {
+        C::put(out, it);
+    }
+}
+
+fn fits_items<C: Codec>(items: &[C::Item]) -> bool
+    ensures { result ≡ specs.fits_items C-Codec.fit items.now }
+{
+    for it in items {
+        if !C::fits(it) {
+            return false;
+        }
+    }
+    true
+}

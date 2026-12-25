@@ -1,0 +1,87 @@
+-- The laws of the fields written before the generated codecs. A text reads back exactly, and bytes that were read are the only
+-- ones that say the same.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+from Rattle.tp2_wire.specs use enc_bool, enc_cell, enc_u32, get_bool, get_cell, get_u32
+from Rattle.tp2_wire.specs.Lemmas.Roundtrip use u32_roundtrip
+from RattleGenerated.Prelude use Bool, List, Some, [], length, ltb, true, ◌&&◌, ◌++◌, ◌∷◌
+from RattleLanguage.Options use all
+from native.List use drop, drop_left, length-append, take, take_left
+from std.List use append_assoc
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub IsBytes : List ℕ → Type 0
+IsBytes bs = all (λ b. ltb b 256) bs ≡ true
+
+pub le_inverse : (bs : List ℕ) → IsBytes bs → little_endian (length bs) (of_little_endian bs) ≡ bs
+le_inverse [] _ = refl
+le_inverse (b ∷ rest) ok =
+    let hb : b < 256 = grind only ok in
+    let hrest : IsBytes rest = grind only ok in
+    let head : (b + 256 * of_little_endian rest) % 256 ≡ b = omega only hb in
+    let tail : (b + 256 * of_little_endian rest) / 256 ≡ of_little_endian rest = omega only hb in
+    (λ i. head i ∷ little_endian (length rest) (tail i)) ∙ ap (b ∷◌) (le_inverse rest hrest)
+
+pub bool_inverse : (bs tail : List ℕ) (v : Bool)
+    → get_bool bs ≡ Some (v, tail)
+    → bs ≡ enc_bool v ++ tail
+bool_inverse [] _ _ h = absurd (grind only h)
+bool_inverse (x ∷ rest) tail v h = grind only h
+
+pub cell_roundtrip : (bs tail : List ℕ) → length bs < 256 ^ 4 → get_cell (enc_cell bs ++ tail) ≡ Some (bs, tail)
+cell_roundtrip bs tail h =
+    let step1 = u32_roundtrip (length bs) (bs ++ tail) h in
+    let assoc = append_assoc (enc_u32 (length bs)) bs tail in
+    grind (step1, assoc, take_left bs tail, drop_left bs tail, length-append bs tail)
+
+take_drop_list : (n : ℕ) (xs : List ℕ) → take n xs ++ drop n xs ≡ xs
+take_drop_list zero _ = refl
+take_drop_list (suc _) [] = refl
+take_drop_list (suc n) (x ∷ xs) = ap (x ∷◌) (take_drop_list n xs)
+
+is_bytes_take : (n : ℕ) (xs : List ℕ) → IsBytes xs → IsBytes (take n xs)
+is_bytes_take zero _ _ = refl
+is_bytes_take (suc _) [] _ = refl
+is_bytes_take (suc n) (x ∷ xs) ok =
+    let hx : ltb x 256 ≡ true = grind only ok in
+    let hxs : IsBytes xs = grind only ok in
+    (λ i. hx i && is_bytes_take n xs hxs i)
+
+len_take_eq : (n : ℕ) (xs : List ℕ) → n ≤ length xs → length (take n xs) ≡ n
+len_take_eq zero _ _ = refl
+len_take_eq (suc _) [] h = absurd (omega only h)
+len_take_eq (suc n) (_ ∷ xs) h = omega only (len_take_eq n xs (omega only h))
+
+pub u32_inverse : (bs tail : List ℕ) (v : ℕ)
+    → IsBytes bs
+    → get_u32 bs ≡ Some (v, tail)
+    → bs ≡ enc_u32 v ++ tail
+u32_inverse bs tail v ok h =
+    let ge4 : 4 ≤ length bs = grind only h in
+    let v_eq : of_little_endian (take 4 bs) ≡ v = grind only h in
+    let dr_eq : drop 4 bs ≡ tail = grind only h in
+    let tlen : length (take 4 bs) ≡ 4 = len_take_eq 4 bs ge4 in
+    let inv : little_endian 4 (of_little_endian (take 4 bs)) ≡ take 4 bs =
+      subst (λ k. little_endian k (of_little_endian (take 4 bs)) ≡ take 4 bs) tlen
+        (le_inverse (take 4 bs) (is_bytes_take 4 bs ok)) in
+    sym (take_drop_list 4 bs) ∙ (λ i. (sym inv ∙ ap enc_u32 v_eq) i ++ dr_eq i)
+
+pub cell_inverse : (bs cell tail : List ℕ)
+    → IsBytes bs
+    → get_cell bs ≡ Some (cell, tail)
+    → bs ≡ enc_cell cell ++ tail
+cell_inverse bs cell tail ok h =
+    let ge4 : 4 ≤ length bs = grind only h in
+    let n = of_little_endian (take 4 bs) in
+    let rest = drop 4 bs in
+    let u32_ok : get_u32 bs ≡ Some (n, rest) = grind only (ge4, h) in
+    let bs_eq : bs ≡ enc_u32 n ++ rest = u32_inverse bs rest n ok u32_ok in
+    let n_le : n ≤ length rest = grind only (ge4, h) in
+    let c_eq : take n rest ≡ cell = grind only (ge4, h) in
+    let t_eq : drop n rest ≡ tail = grind only (ge4, h) in
+    let len_c : length cell ≡ n = ap length (sym c_eq) ∙ len_take_eq n rest n_le in
+    bs_eq
+    ∙ ap (enc_u32 n ++◌) (sym (take_drop_list n rest) ∙ (λ i. c_eq i ++ t_eq i))
+    ∙ sym (append_assoc (enc_u32 n) cell tail)
+    ∙ ap (λ k. (enc_u32 k ++ cell) ++ tail) (sym len_c)

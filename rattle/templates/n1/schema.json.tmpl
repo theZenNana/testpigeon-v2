@@ -1,0 +1,18 @@
+{
+  "crate": "{{slug}}_wire",
+  "wire": "{{wire_label}}",
+  "types": [
+    { "name": "Facts", "struct": [
+      { "name": "points", "type": "u32" },
+      { "name": "is_blocked", "type": "bool" }
+    ] },
+    { "name": "Verdict", "enum": [
+      { "name": "Reject", "tag": 0 },
+      { "name": "Review", "tag": 1 },
+      { "name": "Accept", "tag": 2 }
+    ] }
+  ],
+  "operations": [
+    { "name": "decide", "domain": {{domain}}, "op": 1, "kind": "n1", "request": { "type": "Facts" }, "reply": { "type": "Verdict" } }
+  ]
+}

@@ -1,0 +1,512 @@
+{
+  "kitVersion": "2.0.0",
+  "kitCommit": "06e3b2caad7bdda0774b9d5e3edd44728b49cef1",
+  "normalizedHashAlgorithm": "sha256",
+  "files": {
+    ".bazelrc": {
+      "normalizedSha256": "4b82c27e91b933cf1eb9465f19b3862d1ee04f05639ba24e10e1e4feb6c576dc",
+      "renderedSha256": "4b82c27e91b933cf1eb9465f19b3862d1ee04f05639ba24e10e1e4feb6c576dc",
+      "executable": false
+    },
+    ".bazelversion": {
+      "normalizedSha256": "ea5c03ac72d50565d704d4bb619237f8cdbd0f1f72f91c49762e66521e9a6126",
+      "renderedSha256": "ea5c03ac72d50565d704d4bb619237f8cdbd0f1f72f91c49762e66521e9a6126",
+      "executable": false
+    },
+    "conformance/README.md": {
+      "normalizedSha256": "806f8aef34cf9e55be42829e6bd63107e09abced682efc41cc1f6c39cc1e54ef",
+      "renderedSha256": "806f8aef34cf9e55be42829e6bd63107e09abced682efc41cc1f6c39cc1e54ef",
+      "executable": false
+    },
+    "conformance/adapters/async-effect.ts": {
+      "normalizedSha256": "3f4bbaf5483272f61734c495a7b74ff289f29bfd9bd2fa72af2459be638fec6f",
+      "renderedSha256": "3f4bbaf5483272f61734c495a7b74ff289f29bfd9bd2fa72af2459be638fec6f",
+      "executable": false
+    },
+    "conformance/adapters/sync-worker.ts": {
+      "normalizedSha256": "8d214cd68552bbbde6942a2d909f56e926de79ce76b8b32a6c6fc29fc4de63f1",
+      "renderedSha256": "8d214cd68552bbbde6942a2d909f56e926de79ce76b8b32a6c6fc29fc4de63f1",
+      "executable": false
+    },
+    "conformance/fixtures/hung-worker.ts": {
+      "normalizedSha256": "cee9f661302e4fa487e7d1bf858cee5cd0fc96b6e4829d5b8411a36b4603fe9d",
+      "renderedSha256": "cee9f661302e4fa487e7d1bf858cee5cd0fc96b6e4829d5b8411a36b4603fe9d",
+      "executable": false
+    },
+    "conformance/fixtures/mock-core.c": {
+      "normalizedSha256": "0a61c1b3f01b9421779aec1d5c897c8f5dd996076aae4018288cac0e4826cc3f",
+      "renderedSha256": "0a61c1b3f01b9421779aec1d5c897c8f5dd996076aae4018288cac0e4826cc3f",
+      "executable": false
+    },
+    "conformance/fixtures/mock-core.mjs": {
+      "normalizedSha256": "2c1205f459d226062eb5724c5c71d5f994105d1ce541df9d47345e72f7c04ab2",
+      "renderedSha256": "2c1205f459d226062eb5724c5c71d5f994105d1ce541df9d47345e72f7c04ab2",
+      "executable": false
+    },
+    "conformance/run.ts": {
+      "normalizedSha256": "38dcc7d108a151d5b363429b226b3f45498e9c8dd2d654df27ca24ec76597b7b",
+      "renderedSha256": "38dcc7d108a151d5b363429b226b3f45498e9c8dd2d654df27ca24ec76597b7b",
+      "executable": false
+    },
+    "conformance/suite.ts": {
+      "normalizedSha256": "01f4b12cc0cc47f9c8adbdac5206583c157e4f8dfd1506569af7822e0719a6ee",
+      "renderedSha256": "01f4b12cc0cc47f9c8adbdac5206583c157e4f8dfd1506569af7822e0719a6ee",
+      "executable": false
+    },
+    "core/proofs/Events.antt": {
+      "normalizedSha256": "5decabc629f59e55e42d324772e196178286140b00ae2ac435536167a875f214",
+      "renderedSha256": "1de72acca6ff5405d724715179e26b774e5bbad4a2eb0ff43f0dcc9f92322274",
+      "executable": false
+    },
+    "core/proofs/Guarantee.antt": {
+      "normalizedSha256": "ff45910d5500a9b8f548ba32108be7c145744c33b1e6f650b7de121e53c05f07",
+      "renderedSha256": "c7f75f9eea5c1670f29a8ff17dade12bffa0ac8d10cc2b3573ab2a9720d27d0e",
+      "executable": false
+    },
+    "core/proofs/Invariants.antt": {
+      "normalizedSha256": "f7d1b932be08ef2a477ec189fbbd0d56802a2f46e7c8e8eda2191a3a8be0d032",
+      "renderedSha256": "f34e022285876f0c1959bf790026d1dbf89ae8a1f99fcd1b9cc8efa487b0ae75",
+      "executable": false
+    },
+    "core/proofs/Lib.antt": {
+      "normalizedSha256": "7208dc780c0b23fbe582872d70b37b4e21bab5e9425da47d4df2ec3176304590",
+      "renderedSha256": "672e90480f7d72e059dd2ff27782a870830c84b1185a93de6179a5794d1db7a5",
+      "executable": false
+    },
+    "core/src/main.rt": {
+      "normalizedSha256": "0751ec91b34645511c950fa61a96ebc1ebd5a7b0d76952d70080641b32e48953",
+      "renderedSha256": "1c3ac8a12ab84b6291931fdecc272a0177a157a8a4b03f004c47b586d14d9f9c",
+      "executable": false
+    },
+    "core/tests/mutations/bad-exit-code.diff": {
+      "normalizedSha256": "0b4440e1e9d05dc52b0d561ebcf67c57bf10d33e61fb647a9261106f717fefa3",
+      "renderedSha256": "0b4440e1e9d05dc52b0d561ebcf67c57bf10d33e61fb647a9261106f717fefa3",
+      "executable": false
+    },
+    "core/tests/mutations/drop-never-panics.diff": {
+      "normalizedSha256": "ddeb6b5fb93567a010301e3bddf5e5ee8d05b7753bcffe5d43a893fd023b701c",
+      "renderedSha256": "ddeb6b5fb93567a010301e3bddf5e5ee8d05b7753bcffe5d43a893fd023b701c",
+      "executable": false
+    },
+    "run": {
+      "normalizedSha256": "00689f36540c7829250e482794b71c90d51373b0d35d0a248cc15c5e40652596",
+      "renderedSha256": "286576c071b5d1590085c003ff1db37aad2bbcba5ada2aedccc425a0a32c19c9",
+      "executable": true
+    },
+    "sandbox/host-bwrap/README.md": {
+      "normalizedSha256": "85bf22fad5676ee6b8875b1e354651d727050cb4d95d6d01406c0da747727530",
+      "renderedSha256": "85bf22fad5676ee6b8875b1e354651d727050cb4d95d6d01406c0da747727530",
+      "executable": false
+    },
+    "sandbox/host-bwrap/args.ts": {
+      "normalizedSha256": "6faaffd8947fd982d666f4d2df1885a24dbb6176f4b55e61d5da18d30c5a1953",
+      "renderedSha256": "6faaffd8947fd982d666f4d2df1885a24dbb6176f4b55e61d5da18d30c5a1953",
+      "executable": false
+    },
+    "schemas/unicorn.config.schema.json": {
+      "normalizedSha256": "9b2d2dd7df1bec2b0f42a9847b9fffdc9f30addd2ac66b49310f905320fd3e1d",
+      "renderedSha256": "9b2d2dd7df1bec2b0f42a9847b9fffdc9f30addd2ac66b49310f905320fd3e1d",
+      "executable": false
+    },
+    "templates/ci/unicorn-cold-gate.yml": {
+      "normalizedSha256": "253c1aa5a757e70302c4e5d01e76756a78ce61a694e5682e61be74cc03970ab8",
+      "renderedSha256": "253c1aa5a757e70302c4e5d01e76756a78ce61a694e5682e61be74cc03970ab8",
+      "executable": false
+    },
+    "templates/init/MODULE.bazel.lock.tmpl": {
+      "normalizedSha256": "d27c0baad0207070a6e24a86d7eca7ea514d02cc7938c37bd2981ca037b10665",
+      "renderedSha256": "d27c0baad0207070a6e24a86d7eca7ea514d02cc7938c37bd2981ca037b10665",
+      "executable": false
+    },
+    "templates/n1/schema.json.tmpl": {
+      "normalizedSha256": "217717b3ed2203d201c9d2d714bd5602f68ed2a53313fa08dceac9e175511b9c",
+      "renderedSha256": "217717b3ed2203d201c9d2d714bd5602f68ed2a53313fa08dceac9e175511b9c",
+      "executable": false
+    },
+    "templates/n1/tests/mutations/decision.diff.tmpl": {
+      "normalizedSha256": "3d3f48ab6821842d47de193a4efbb337d85be7ec9a11a893776eaec344ec9dcc",
+      "renderedSha256": "3d3f48ab6821842d47de193a4efbb337d85be7ec9a11a893776eaec344ec9dcc",
+      "executable": false
+    },
+    "templates/n1/tests/mutations/dispatch.diff.tmpl": {
+      "normalizedSha256": "03165112606d31508ea14ada217bc0e65dcac5e3c55de3bac388612d449ddab9",
+      "renderedSha256": "03165112606d31508ea14ada217bc0e65dcac5e3c55de3bac388612d449ddab9",
+      "executable": false
+    },
+    "templates/n1/tests/mutations/threshold.pair.diff.tmpl": {
+      "normalizedSha256": "7c9aedee569e14b66d243545d2a23f1d0a71f3976fe06bf2c34bc14b2efa7bbd",
+      "renderedSha256": "7c9aedee569e14b66d243545d2a23f1d0a71f3976fe06bf2c34bc14b2efa7bbd",
+      "executable": false
+    },
+    "templates/n1/tests/oracle.test.ts.tmpl": {
+      "normalizedSha256": "722865bd54ae6d5fab36ff5edfc57ba05ea780d4203af80284dea185f69a3f09",
+      "renderedSha256": "722865bd54ae6d5fab36ff5edfc57ba05ea780d4203af80284dea185f69a3f09",
+      "executable": false
+    },
+    "templates/n1/tests/vectors.jsonl.tmpl": {
+      "normalizedSha256": "7b8051abcea1e13bbe0d356d3e8f570980b22c585b7d04d420fdb3f75a1902ef",
+      "renderedSha256": "7b8051abcea1e13bbe0d356d3e8f570980b22c585b7d04d420fdb3f75a1902ef",
+      "executable": false
+    },
+    "templates/n1/{{slug}}_dispatch/BUILD.bazel.tmpl": {
+      "normalizedSha256": "7c914ced74e56a15b8d0639d6b226dd449194c9eb3460d2d31c66c600b029acf",
+      "renderedSha256": "7c914ced74e56a15b8d0639d6b226dd449194c9eb3460d2d31c66c600b029acf",
+      "executable": false
+    },
+    "templates/n1/{{slug}}_dispatch/proofs/Lib.antt.tmpl": {
+      "normalizedSha256": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
+      "renderedSha256": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
+      "executable": false
+    },
+    "templates/n1/{{slug}}_dispatch/specs/Lib.antt.tmpl": {
+      "normalizedSha256": "a233fad4d66a83d7bca3d6784e7bf892b3a809c086b496651cb5ea58b533a240",
+      "renderedSha256": "a233fad4d66a83d7bca3d6784e7bf892b3a809c086b496651cb5ea58b533a240",
+      "executable": false
+    },
+    "templates/n1/{{slug}}_dispatch/src/lib.rt.tmpl": {
+      "normalizedSha256": "1181ceef055ea9a221f1b8ded7ff90619fa21755d65ea2032966de87f83f2e69",
+      "renderedSha256": "1181ceef055ea9a221f1b8ded7ff90619fa21755d65ea2032966de87f83f2e69",
+      "executable": false
+    },
+    "templates/n1/{{slug}}_model/BUILD.bazel.tmpl": {
+      "normalizedSha256": "5031309e15a42438ed69dcaf4352944fcc408fc705ee8b854a6b816fc4da699a",
+      "renderedSha256": "5031309e15a42438ed69dcaf4352944fcc408fc705ee8b854a6b816fc4da699a",
+      "executable": false
+    },
+    "templates/n1/{{slug}}_model/proofs/Lib.antt.tmpl": {
+      "normalizedSha256": "de03ca494e4ec898b83988b32675321b2d3082e853beb3d20f9352af3c2e0094",
+      "renderedSha256": "de03ca494e4ec898b83988b32675321b2d3082e853beb3d20f9352af3c2e0094",
+      "executable": false
+    },
+    "templates/n1/{{slug}}_model/specs/Decision.antt.tmpl": {
+      "normalizedSha256": "42241f2ed6111130e7d6312dd5e7459bedee44b5c37183d107431d3498cd6cbd",
+      "renderedSha256": "42241f2ed6111130e7d6312dd5e7459bedee44b5c37183d107431d3498cd6cbd",
+      "executable": false
+    },
+    "templates/n1/{{slug}}_model/specs/Lib.antt.tmpl": {
+      "normalizedSha256": "4aa4b509ae4427dde71c5fe4ffb449ee96ac62a134bfdeea104e62cee9aff5ca",
+      "renderedSha256": "4aa4b509ae4427dde71c5fe4ffb449ee96ac62a134bfdeea104e62cee9aff5ca",
+      "executable": false
+    },
+    "templates/n1/{{slug}}_model/src/decision.rt.tmpl": {
+      "normalizedSha256": "50c950d2ba24249b4a98e26c81217e4d73ba0298f2cc3957dc6b338f977d5e57",
+      "renderedSha256": "50c950d2ba24249b4a98e26c81217e4d73ba0298f2cc3957dc6b338f977d5e57",
+      "executable": false
+    },
+    "templates/n1/{{slug}}_model/src/lib.rt.tmpl": {
+      "normalizedSha256": "aaf52177a289fded162ae393632ba50f27d8329fe36ed05756d6cc587ec88b21",
+      "renderedSha256": "aaf52177a289fded162ae393632ba50f27d8329fe36ed05756d6cc587ec88b21",
+      "executable": false
+    },
+    "templates/n1/{{slug}}_model/src/tests.rt.tmpl": {
+      "normalizedSha256": "2d9c806da4ba839929e2e8223aa7ba300fec0c11a53b7f1a28f630d86d004492",
+      "renderedSha256": "2d9c806da4ba839929e2e8223aa7ba300fec0c11a53b7f1a28f630d86d004492",
+      "executable": false
+    },
+    "templates/n2/schema.json.tmpl": {
+      "normalizedSha256": "0790c5fd635b21da8c0d6f1dac344dd9301e6826c20984b0eea30b8e637d2019",
+      "renderedSha256": "0790c5fd635b21da8c0d6f1dac344dd9301e6826c20984b0eea30b8e637d2019",
+      "executable": false
+    },
+    "templates/n2/tests/mutations/dispatch.diff.tmpl": {
+      "normalizedSha256": "0112941ccce722a7b61c48210d9edd07008aef34af32f8ba696adbdcd57aef4d",
+      "renderedSha256": "0112941ccce722a7b61c48210d9edd07008aef34af32f8ba696adbdcd57aef4d",
+      "executable": false
+    },
+    "templates/n2/tests/mutations/invariant.diff.tmpl": {
+      "normalizedSha256": "656972ca387922e9ee3078a88f1727d0317fadf5dcaf077ccf4fd933212ab5dd",
+      "renderedSha256": "656972ca387922e9ee3078a88f1727d0317fadf5dcaf077ccf4fd933212ab5dd",
+      "executable": false
+    },
+    "templates/n2/tests/mutations/limit.diff.tmpl": {
+      "normalizedSha256": "2072feb09d064aa2566945b6875a11d4f7efd27dc02c63cdfe3a05c4bab094e1",
+      "renderedSha256": "2072feb09d064aa2566945b6875a11d4f7efd27dc02c63cdfe3a05c4bab094e1",
+      "executable": false
+    },
+    "templates/n2/tests/mutations/limit.pair.diff.tmpl": {
+      "normalizedSha256": "acbd4fd49ce8e8159021cf1263142037921ce9e35416cdee3f8b91f28997b530",
+      "renderedSha256": "acbd4fd49ce8e8159021cf1263142037921ce9e35416cdee3f8b91f28997b530",
+      "executable": false
+    },
+    "templates/n2/tests/mutations/terminal.diff.tmpl": {
+      "normalizedSha256": "03191f62d2e2194a8ef6a8ddc8b36a98fdc315b0a8c94190728b71e7a6be1737",
+      "renderedSha256": "03191f62d2e2194a8ef6a8ddc8b36a98fdc315b0a8c94190728b71e7a6be1737",
+      "executable": false
+    },
+    "templates/n2/tests/oracle.test.ts.tmpl": {
+      "normalizedSha256": "6fd823c2728b550980087bd342570e31678f90b3ac612427b416b5095add64b7",
+      "renderedSha256": "6fd823c2728b550980087bd342570e31678f90b3ac612427b416b5095add64b7",
+      "executable": false
+    },
+    "templates/n2/tests/vectors.jsonl.tmpl": {
+      "normalizedSha256": "efbd475bd63f7b979e0dbf6cfd85d7ff1c68af6fc5480a9478f7534b6b5c23cd",
+      "renderedSha256": "efbd475bd63f7b979e0dbf6cfd85d7ff1c68af6fc5480a9478f7534b6b5c23cd",
+      "executable": false
+    },
+    "templates/n2/{{slug}}_dispatch/BUILD.bazel.tmpl": {
+      "normalizedSha256": "7c914ced74e56a15b8d0639d6b226dd449194c9eb3460d2d31c66c600b029acf",
+      "renderedSha256": "7c914ced74e56a15b8d0639d6b226dd449194c9eb3460d2d31c66c600b029acf",
+      "executable": false
+    },
+    "templates/n2/{{slug}}_dispatch/proofs/Lib.antt.tmpl": {
+      "normalizedSha256": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
+      "renderedSha256": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
+      "executable": false
+    },
+    "templates/n2/{{slug}}_dispatch/specs/Lib.antt.tmpl": {
+      "normalizedSha256": "11105e7702b152e41971910ef1a0839c4f60cf2a354ddf13e65cbdcd340f2d2c",
+      "renderedSha256": "11105e7702b152e41971910ef1a0839c4f60cf2a354ddf13e65cbdcd340f2d2c",
+      "executable": false
+    },
+    "templates/n2/{{slug}}_dispatch/src/lib.rt.tmpl": {
+      "normalizedSha256": "3797b137cf1ae8191913203d4cbf58f0e1c8232c312c8c2c9eb52c841b1c51a2",
+      "renderedSha256": "3797b137cf1ae8191913203d4cbf58f0e1c8232c312c8c2c9eb52c841b1c51a2",
+      "executable": false
+    },
+    "templates/n2/{{slug}}_model/BUILD.bazel.tmpl": {
+      "normalizedSha256": "5031309e15a42438ed69dcaf4352944fcc408fc705ee8b854a6b816fc4da699a",
+      "renderedSha256": "5031309e15a42438ed69dcaf4352944fcc408fc705ee8b854a6b816fc4da699a",
+      "executable": false
+    },
+    "templates/n2/{{slug}}_model/proofs/Lib.antt.tmpl": {
+      "normalizedSha256": "7edb24778c142b55b8d7748da110fa9644e91afdb692d470cad29dde90af7d9d",
+      "renderedSha256": "7edb24778c142b55b8d7748da110fa9644e91afdb692d470cad29dde90af7d9d",
+      "executable": false
+    },
+    "templates/n2/{{slug}}_model/specs/Lib.antt.tmpl": {
+      "normalizedSha256": "7e775036bd96999406a936a2aeb02bb0c205d34744cea375e3127d914cc79679",
+      "renderedSha256": "7e775036bd96999406a936a2aeb02bb0c205d34744cea375e3127d914cc79679",
+      "executable": false
+    },
+    "templates/n2/{{slug}}_model/specs/Machine.antt.tmpl": {
+      "normalizedSha256": "9fd8f07f9c85b91ffe3b79efc04bc534a9ab6954dea655750ab9bdcbd6538110",
+      "renderedSha256": "9fd8f07f9c85b91ffe3b79efc04bc534a9ab6954dea655750ab9bdcbd6538110",
+      "executable": false
+    },
+    "templates/n2/{{slug}}_model/src/lib.rt.tmpl": {
+      "normalizedSha256": "7dd16471796482f1f9afb11f8aba2052279d9e8d47f63b075242d5bbb4845ef1",
+      "renderedSha256": "7dd16471796482f1f9afb11f8aba2052279d9e8d47f63b075242d5bbb4845ef1",
+      "executable": false
+    },
+    "templates/n2/{{slug}}_model/src/machine.rt.tmpl": {
+      "normalizedSha256": "5e5a6d9c7121a1c9cb9acfe83cb786327ecc06e7b40d009718b7e2b37e5d7bd3",
+      "renderedSha256": "5e5a6d9c7121a1c9cb9acfe83cb786327ecc06e7b40d009718b7e2b37e5d7bd3",
+      "executable": false
+    },
+    "templates/n2/{{slug}}_model/src/tests.rt.tmpl": {
+      "normalizedSha256": "f53b7220c76cf9b0878d217e2c2a29c29a5f39644b9c440844b5ed1605be1c54",
+      "renderedSha256": "f53b7220c76cf9b0878d217e2c2a29c29a5f39644b9c440844b5ed1605be1c54",
+      "executable": false
+    },
+    "tools/b": {
+      "normalizedSha256": "83dd8b154232b3ed04f20ccaa311a3c8f2a3e597766977b359fa2ec59f5ce42b",
+      "renderedSha256": "83dd8b154232b3ed04f20ccaa311a3c8f2a3e597766977b359fa2ec59f5ce42b",
+      "executable": true
+    },
+    "tools/check-pr.sh": {
+      "normalizedSha256": "a39b3c5a129cc739867a09a9cdd793b2ed53c4b67e6f7994391724bd67990331",
+      "renderedSha256": "a39b3c5a129cc739867a09a9cdd793b2ed53c4b67e6f7994391724bd67990331",
+      "executable": true
+    },
+    "tools/check-pr.ts": {
+      "normalizedSha256": "405658b2b3201fd79ab4a6482e2a9991131d1caf5ca06934c3380db27e4f95cd",
+      "renderedSha256": "405658b2b3201fd79ab4a6482e2a9991131d1caf5ca06934c3380db27e4f95cd",
+      "executable": false
+    },
+    "tools/config.ts": {
+      "normalizedSha256": "53ee8e6490c2d7c523d80184f65ca2d749aaefc6a2f321fef4788a547f51b569",
+      "renderedSha256": "53ee8e6490c2d7c523d80184f65ca2d749aaefc6a2f321fef4788a547f51b569",
+      "executable": false
+    },
+    "tools/env.sh": {
+      "normalizedSha256": "d4980d559afa9c9ae377a3bca11c910af3148e6c4e03b0a2426c375719aab8fa",
+      "renderedSha256": "d4980d559afa9c9ae377a3bca11c910af3148e6c4e03b0a2426c375719aab8fa",
+      "executable": true
+    },
+    "tools/gate.sh": {
+      "normalizedSha256": "2a49a785ceab5ce1c996f8a1809a196d5f072e6af0b6b17ece2b0bb54950918b",
+      "renderedSha256": "2a49a785ceab5ce1c996f8a1809a196d5f072e6af0b6b17ece2b0bb54950918b",
+      "executable": true
+    },
+    "tools/gen-dispatch.ts": {
+      "normalizedSha256": "fc8931fb8964181fcbe0866c521248e0ef19b853e4b33152b014c5065a8871a3",
+      "renderedSha256": "fc8931fb8964181fcbe0866c521248e0ef19b853e4b33152b014c5065a8871a3",
+      "executable": true
+    },
+    "tools/gen-wire.ts": {
+      "normalizedSha256": "601fd55b05378ac81b5fa459fe47e8af67dd38529a5500d695f534fa4a5d5a19",
+      "renderedSha256": "601fd55b05378ac81b5fa459fe47e8af67dd38529a5500d695f534fa4a5d5a19",
+      "executable": true
+    },
+    "tools/kit-sync.sh": {
+      "normalizedSha256": "483f2dfe04b879aadbae835483e9b01a9148019b01d69d4330078471d7c032ad",
+      "renderedSha256": "483f2dfe04b879aadbae835483e9b01a9148019b01d69d4330078471d7c032ad",
+      "executable": true
+    },
+    "tools/kit-sync.ts": {
+      "normalizedSha256": "efa6fa076e7abe00785c0ec62c49df64a8f14735fb1b7eaad6424ae8a9f400b1",
+      "renderedSha256": "efa6fa076e7abe00785c0ec62c49df64a8f14735fb1b7eaad6424ae8a9f400b1",
+      "executable": false
+    },
+    "tools/lint/build-lint.ts": {
+      "normalizedSha256": "80c72283d301af8c50cb63a7f7570f04c0621a1f89dc9c56f876f4d27777bda0",
+      "renderedSha256": "80c72283d301af8c50cb63a7f7570f04c0621a1f89dc9c56f876f4d27777bda0",
+      "executable": false
+    },
+    "tools/lint/fixture.ts": {
+      "normalizedSha256": "c9ac152ffa86acee1bed50900e94800a26157a05b3abeb6b4a298e8c7c49228d",
+      "renderedSha256": "c9ac152ffa86acee1bed50900e94800a26157a05b3abeb6b4a298e8c7c49228d",
+      "executable": false
+    },
+    "tools/lint/index.ts": {
+      "normalizedSha256": "6a2b93b9707281f9df9ac933a55e63b41c4c63f1e8291ba07bf6481ea92de3a4",
+      "renderedSha256": "6a2b93b9707281f9df9ac933a55e63b41c4c63f1e8291ba07bf6481ea92de3a4",
+      "executable": true
+    },
+    "tools/lint/lexer.ts": {
+      "normalizedSha256": "e8882f4f9da3001261901cf4ef23992356e69ac7c55b2d3c2cc383b5ef660fc3",
+      "renderedSha256": "e8882f4f9da3001261901cf4ef23992356e69ac7c55b2d3c2cc383b5ef660fc3",
+      "executable": false
+    },
+    "tools/lint/parser.ts": {
+      "normalizedSha256": "0ea69157c034ab372ce03b64d538db11951772db38bc8cf244002b024f1fdade",
+      "renderedSha256": "0ea69157c034ab372ce03b64d538db11951772db38bc8cf244002b024f1fdade",
+      "executable": false
+    },
+    "tools/lint/repo.ts": {
+      "normalizedSha256": "70ce3cdf67bae06d49b424153dd14186b58ab07e82a0c01d827381b3f9a66919",
+      "renderedSha256": "70ce3cdf67bae06d49b424153dd14186b58ab07e82a0c01d827381b3f9a66919",
+      "executable": false
+    },
+    "tools/lint/rules.ts": {
+      "normalizedSha256": "b4a52d8c7224c8bc4c5ae1e984da06a9ed88a0088ba007565952b0e43493a517",
+      "renderedSha256": "b4a52d8c7224c8bc4c5ae1e984da06a9ed88a0088ba007565952b0e43493a517",
+      "executable": false
+    },
+    "tools/lint/self.ts": {
+      "normalizedSha256": "38e87375ade8fd8481310e987c5f00c285938cdea468417a049855a11d20f819",
+      "renderedSha256": "38e87375ade8fd8481310e987c5f00c285938cdea468417a049855a11d20f819",
+      "executable": false
+    },
+    "tools/metrics.py": {
+      "normalizedSha256": "56396da520ea1397376e6c0c8e452bb8a744513064f6f52b7bd7d30784b14a55",
+      "renderedSha256": "56396da520ea1397376e6c0c8e452bb8a744513064f6f52b7bd7d30784b14a55",
+      "executable": true
+    },
+    "tools/mutate.sh": {
+      "normalizedSha256": "fb02c6a8a4c2ae947ca2780b415c0a116ee8723d179194cee9ebcb046edaeaa0",
+      "renderedSha256": "fb02c6a8a4c2ae947ca2780b415c0a116ee8723d179194cee9ebcb046edaeaa0",
+      "executable": true
+    },
+    "tools/oracle.sh": {
+      "normalizedSha256": "c266082e1d3f3e409f9633ba21795c6ed03cf2c32dca03116550d429d9f6b949",
+      "renderedSha256": "c266082e1d3f3e409f9633ba21795c6ed03cf2c32dca03116550d429d9f6b949",
+      "executable": true
+    },
+    "tools/review-log.ts": {
+      "normalizedSha256": "a82fe0b3bbc0bc8798dba9cbfa36fe3bcd410eba872f3bcbc0abcbaee769a6e4",
+      "renderedSha256": "a82fe0b3bbc0bc8798dba9cbfa36fe3bcd410eba872f3bcbc0abcbaee769a6e4",
+      "executable": true
+    },
+    "tools/review-pack.sh": {
+      "normalizedSha256": "8b8d98ccb882752e69b67f673c927ed4370879bd48624f7a70f9fdc09f67941f",
+      "renderedSha256": "8b8d98ccb882752e69b67f673c927ed4370879bd48624f7a70f9fdc09f67941f",
+      "executable": true
+    },
+    "tools/review-pack.ts": {
+      "normalizedSha256": "b8e9c24b237dc3b9ca9501d8477735c5f00cbc7c9f419633cdf925065cee3661",
+      "renderedSha256": "b8e9c24b237dc3b9ca9501d8477735c5f00cbc7c9f419633cdf925065cee3661",
+      "executable": false
+    },
+    "tools/scaffold.sh": {
+      "normalizedSha256": "cb45de18a6413ba3c06e03fadb007f72121921e2735527fabf786c1c81ef1795",
+      "renderedSha256": "cb45de18a6413ba3c06e03fadb007f72121921e2735527fabf786c1c81ef1795",
+      "executable": true
+    },
+    "tools/scaffold.ts": {
+      "normalizedSha256": "e2bfaed1778b762a2f08cc5aceb98dd25af90af2168e1f42c64f282edc5711c2",
+      "renderedSha256": "e2bfaed1778b762a2f08cc5aceb98dd25af90af2168e1f42c64f282edc5711c2",
+      "executable": true
+    },
+    "tools/slice-summary.ts": {
+      "normalizedSha256": "ad9ff21d9d390c40e4ae4c921e5c173d899dff5b417a8688591e989ae4897a73",
+      "renderedSha256": "ad9ff21d9d390c40e4ae4c921e5c173d899dff5b417a8688591e989ae4897a73",
+      "executable": true
+    },
+    "tools/unicorn-audit.ts": {
+      "normalizedSha256": "e973f43db259e7ab463ab3e286960b4467eb013536f83a2c23b3ccf84c8071b7",
+      "renderedSha256": "e973f43db259e7ab463ab3e286960b4467eb013536f83a2c23b3ccf84c8071b7",
+      "executable": true
+    },
+    "transports/async-effect/README.md": {
+      "normalizedSha256": "c897a95b477b62c3fabc4ee051a6bb3de04f13eebfd0a1e7344e0f0dce34499e",
+      "renderedSha256": "c897a95b477b62c3fabc4ee051a6bb3de04f13eebfd0a1e7344e0f0dce34499e",
+      "executable": false
+    },
+    "transports/async-effect/index.ts": {
+      "normalizedSha256": "04a2dde039924fb28b3078aadc1a96bd4318dd052f70d9297565ca4e7816376a",
+      "renderedSha256": "04a2dde039924fb28b3078aadc1a96bd4318dd052f70d9297565ca4e7816376a",
+      "executable": false
+    },
+    "transports/shared/answers.ts": {
+      "normalizedSha256": "21ade43e03985f20eea23844ae088a056ff43532d1195c1fd49971029e4744da",
+      "renderedSha256": "21ade43e03985f20eea23844ae088a056ff43532d1195c1fd49971029e4744da",
+      "executable": false
+    },
+    "transports/shared/cache.ts": {
+      "normalizedSha256": "c24dc0a669674733ab5b3f0c297e705bf1881af62da79f3cb3a92fac5401d8c9",
+      "renderedSha256": "c24dc0a669674733ab5b3f0c297e705bf1881af62da79f3cb3a92fac5401d8c9",
+      "executable": false
+    },
+    "transports/shared/codec.ts": {
+      "normalizedSha256": "22f48566dceed3f3568fc00dc3b03bcc1a70448eca188191e947d35ddb29b509",
+      "renderedSha256": "22f48566dceed3f3568fc00dc3b03bcc1a70448eca188191e947d35ddb29b509",
+      "executable": false
+    },
+    "transports/shared/errors.ts": {
+      "normalizedSha256": "ddff56f86078e1da4d850007f39bcbd01e2d3463bfb3f17c82bc604bc51a35e1",
+      "renderedSha256": "ddff56f86078e1da4d850007f39bcbd01e2d3463bfb3f17c82bc604bc51a35e1",
+      "executable": false
+    },
+    "transports/shared/manifest.ts": {
+      "normalizedSha256": "d0971215d83ea0c0bba5e3db116ca2fac6777fb3c6a455cd84688e8e2cfef613",
+      "renderedSha256": "d0971215d83ea0c0bba5e3db116ca2fac6777fb3c6a455cd84688e8e2cfef613",
+      "executable": false
+    },
+    "transports/shared/proc.ts": {
+      "normalizedSha256": "98f44b6a1119c8bda00e084af464f72838885f4f9f1bbb1f7e696e5ee2a5af30",
+      "renderedSha256": "98f44b6a1119c8bda00e084af464f72838885f4f9f1bbb1f7e696e5ee2a5af30",
+      "executable": false
+    },
+    "transports/shared/process.ts": {
+      "normalizedSha256": "62769085fff5dc310323f82fd0f3b05e98ed9ee308b26808743a3c385002d054",
+      "renderedSha256": "62769085fff5dc310323f82fd0f3b05e98ed9ee308b26808743a3c385002d054",
+      "executable": false
+    },
+    "transports/shared/types.ts": {
+      "normalizedSha256": "8ff53fe8241071f3686ca6d50503be3b3f9306b299aed50c664d3cebf8c1dd5d",
+      "renderedSha256": "8ff53fe8241071f3686ca6d50503be3b3f9306b299aed50c664d3cebf8c1dd5d",
+      "executable": false
+    },
+    "transports/sync-worker/README.md": {
+      "normalizedSha256": "2fd6e78734f2fa5afaf094907a4fce9a5bf9ace7032807838c5b1509fe68e960",
+      "renderedSha256": "2fd6e78734f2fa5afaf094907a4fce9a5bf9ace7032807838c5b1509fe68e960",
+      "executable": false
+    },
+    "transports/sync-worker/index.ts": {
+      "normalizedSha256": "9c2446859bf9f9576b07941b6c88b55553b64b44f65f4897a6f54382e2960258",
+      "renderedSha256": "9c2446859bf9f9576b07941b6c88b55553b64b44f65f4897a6f54382e2960258",
+      "executable": false
+    },
+    "transports/sync-worker/protocol.ts": {
+      "normalizedSha256": "d17ade8d69cdb73f09c6edd4587ae645d5ce2d209e4e499fb59adb26934a3492",
+      "renderedSha256": "d17ade8d69cdb73f09c6edd4587ae645d5ce2d209e4e499fb59adb26934a3492",
+      "executable": false
+    },
+    "transports/sync-worker/worker.ts": {
+      "normalizedSha256": "84b00994a862005683c5be2dc861efa64d6f0852d1e728d572ee56e522d3398a",
+      "renderedSha256": "84b00994a862005683c5be2dc861efa64d6f0852d1e728d572ee56e522d3398a",
+      "executable": false
+    }
+  }
+}

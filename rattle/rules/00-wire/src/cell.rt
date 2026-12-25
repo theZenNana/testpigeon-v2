@@ -1,0 +1,92 @@
+//! The fields of the crates written before the generated codecs: a text with its length in front, an optional field after a
+//! 0 or 1, a list of texts after its count. They have no schema limit. A new domain uses `codec.rt` instead.
+
+use crate::{get_bool, get_i64, get_u32, put_u32};
+
+/// Writes a text after its length. One whose length does not fit in 4 bytes is not written, and the answer is false.
+pub fn put_cell(out: &mut Vec<u8>, bytes: &[u8]) -> bool
+    ensures {
+        elim result [
+          | true ↦ (length bytes.now < 4294967296) × (out.new ≡ out.old ++ specs.enc_cell bytes.now)
+          | false ↦ (4294967296 ≤ length bytes.now) × (out.new ≡ out.old)
+        ]
+    }
+{
+    if bytes.len() > u32::MAX as usize {
+        return false;
+    }
+    put_u32(out, bytes.len() as u32);
+    out.extend_from_slice(bytes);
+    true
+}
+
+/// Borrows a text. A length over what is left refuses the read.
+pub fn get_cell(b: &[u8]) -> Option<(&[u8], &[u8])>
+    ensures { specs.val_pair result ≡ specs.get_cell b.now }
+{
+    let (len, rest) = get_u32(b)?;
+    rest.split_at_checked(len as usize)
+}
+
+/// A text, copied out.
+pub fn word<'a>(b: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { specs.val result ≡ specs.word b.now }
+{
+    let (found, rest) = get_cell(b)?;
+    let mut word = Vec::new();
+    word.extend_from_slice(found);
+    Some((word, rest))
+}
+
+/// 0 when absent, 1 and the text when present.
+pub fn maybe_word<'a>(b: &'a [u8]) -> Option<(Option<Vec<u8>>, &'a [u8])>
+    ensures { specs.val result ≡ specs.maybe specs.word b.now }
+{
+    let (is_there, rest) = get_bool(b)?;
+    if !is_there {
+        return Some((None, rest));
+    }
+    let (it, rest) = word(rest)?;
+    Some((Some(it), rest))
+}
+
+/// 0 when absent, 1 and the number when present.
+pub fn maybe_i64<'a>(b: &'a [u8]) -> Option<(Option<i64>, &'a [u8])>
+    ensures { specs.val result ≡ specs.maybe specs.get_i64 b.now }
+{
+    let (is_there, rest) = get_bool(b)?;
+    if !is_there {
+        return Some((None, rest));
+    }
+    let (it, rest) = get_i64(rest)?;
+    Some((Some(it), rest))
+}
+
+/// 0 when absent, 1 and the flag when present.
+pub fn maybe_bool<'a>(b: &'a [u8]) -> Option<(Option<bool>, &'a [u8])>
+    ensures { specs.val result ≡ specs.maybe specs.get_bool b.now }
+{
+    let (is_there, rest) = get_bool(b)?;
+    if !is_there {
+        return Some((None, rest));
+    }
+    let (it, rest) = get_bool(rest)?;
+    Some((Some(it), rest))
+}
+
+/// The number of texts, then each one.
+pub fn words<'a>(b: &'a [u8]) -> Option<(Vec<Vec<u8>>, &'a [u8])>
+    ensures { specs.val result ≡ specs.list specs.word b.now }
+{
+    let (count, start) = get_u32(b)?;
+    let mut left = count;
+    let mut rest = start;
+    let mut done = Vec::new();
+    'items: while left > 0 {
+        let (it, after) = word(rest)?;
+        done.push(it);
+        rest = after;
+        left -= 1;
+    }
+    Some((done, rest))
+}

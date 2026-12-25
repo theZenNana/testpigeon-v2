@@ -1,0 +1,13 @@
+# expect: `get_count` has goals
+# A list may hold exactly its maximum. The mutation refuses the last allowed element.
+--- a/rules/00-wire/src/lib.rt
++++ b/rules/00-wire/src/lib.rt
+@@ -133,7 +133,7 @@
+     ensures { specs.val result ≡ specs.get_count max b.now }
+ {
+     let (count, rest) = get_u32(b)?;
+-    if count > max {
++    if count >= max {
+         return None;
+     }
+     Some((count, rest))

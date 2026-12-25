@@ -1,8 +1,16 @@
+# sources 5691237c0636f657cc1b1d07cc76027e5e36d5ac449df06857f42d6ab7b68bbd binary d3acb45504aa976b93d71ab0d089789994bb410f811a404c970a00ae5ccfafa3
 # path	sha256	killer	pattern
-core/tests/mutations/bad-exit-code.diff	1adab512a242c60a04a902c9fed7840162e293b0dbee596aa3f8be5a0a0c2a31	proof	expected type.*◌≡◌.*0 2|CleanEof|BadFrame
-core/tests/mutations/drop-never-panics.diff	5011d05d9d86b65fe0aee98610b36fca074d527d6ce2df6ca07add613583f08b	proof	may_panic|its_claim
-core/tests/mutations/unknown-op.diff	8f5f1a15049bc6a6e1525e7e81f7d25e51983dd21c22c5bbbfd50a5f330784c9	proof	respond-respond.*has goals
-rules/00-wire/tests/mutations/bool-tag.diff	df88dd53969aa130af7a6c7b07e2ff89341d637c99c08a0ae1399cba80c8df46	proof	get_bool.*has goals
+core/tests/mutations/bad-exit-code.diff	0b4440e1e9d05dc52b0d561ebcf67c57bf10d33e61fb647a9261106f717fefa3	proof	expected type.*◌≡◌.*0 2
+core/tests/mutations/core-domain.diff	256937b2a4720d19845b9a4410eb96d97c6371307f54d8a65021143bc6c00ece	proof	`respond-respond` has goals
+core/tests/mutations/drop-never-panics.diff	ddeb6b5fb93567a010301e3bddf5e5ee8d05b7753bcffe5d43a893fd023b701c	proof	its_claim = refl|may_panic = false
+core/tests/mutations/ping-unknown-op.diff	945fb4e28f6f815b0caf79487f478ca5fc5ab39663d15411a83014e5184176e7	proof	`respond-ping` has goals
+core/tests/mutations/rules-unknown-op.diff	91a0c37c71eb22243f50d654244ebd1fd866c1d0d1ade3abf13955f48478b3d4	proof	`respond-rules` has goals
+rules/00-wire/tests/mutations/bool-tag.diff	94d59e1bd0b3316c6afae7811b123bf8955f452a2595aa25cb2317d8ad0faa58	proof	`get_bool` has goals
+rules/00-wire/tests/mutations/cell-limit.diff	32922a6565507db863b616f9436e4421b89dd8ef6e7e58cdc7b88b87b5be601b	proof	`cell-put_cell` has goals
+rules/00-wire/tests/mutations/count-limit.diff	f88a3c0a236be544c434c01f386908555ac3bc970e95a7a3a22cbbe8d1e2e855	proof	`get_count` has goals
+rules/00-wire/tests/mutations/frame-length.diff	8321cde36cb1b0208f52a096d3e488f788ef6fc7e709e517a135919d711aaee8	proof	`wrap_frame` has goals
+rules/00-wire/tests/mutations/score-nan.diff	2a9733d520c67171dae2e63a573540122241e2e68e8ab0ebbe5ad3bb374eeda7	proof	`is_finite` has goals
+rules/00-wire/tests/mutations/trailing-byte.diff	2ae39ca906e772f82ebf226ddc072e76891ffcaa1753f3c40345d0282dc6c3fc	proof	`codec-decode` has goals
 rules/01-calificare/tests/mutations/answer-one-byte-left.diff	9bcb2319fe6d499c827c35ec6e0b592039716cf0f5d066a3fc9b48f0fc8fad23	proof	answer-handle_batch.*has goals
 rules/01-calificare/tests/mutations/card-small-always.diff	d9346bbfe1e94ae2484744c2a03983305bb1df2b037f2bf4f5ba04edd2156a63	proof	card-modes.*has goals
 rules/01-calificare/tests/mutations/decision-at-half.diff	2d5dca0c633e3e13cda15a0f6496138602bd348244a587de75e14a11088bc1bd	proof	decision-valid_decision.*has goals

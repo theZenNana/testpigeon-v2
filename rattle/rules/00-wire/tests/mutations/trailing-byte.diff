@@ -1,0 +1,13 @@
+# expect: `codec-decode` has goals
+# A payload ends with its value. The mutation accepts one byte left over.
+--- a/rules/00-wire/src/codec.rt
++++ b/rules/00-wire/src/codec.rt
+@@ -28,7 +28,7 @@
+     ensures { result ≡ specs.whole C-Codec.read payload.now }
+ {
+     let (it, rest) = C::get(payload)?;
+-    if rest.len() != 0 {
++    if rest.len() > 1 {
+         return None;
+     }
+     Some(it)

@@ -1,22 +1,43 @@
+-- The binary format, stated on lists of bytes. Rules and generated codecs compose it, they do not restate it.
+
 pub mod Lemmas
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
 from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
-from Rattle.core.specs.Numbers.Int use signed, unsigned
-from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, ltb, take, true, ℤ, ◌++◌, ◌∷◌
+from Rattle.core.specs.Numbers.Int use greatest, least, signed, unsigned
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℤ, ◌&&◌, ◌++◌, ◌∷◌
+from RattleIntegers.Integer use leb_ℤ
 from RattleOwnership.References use RefValue
+
+-- ---- What a contract sees of a result that borrows the remaining bytes.
 
 abbrev pub val : {A : Type 0} → Option (A × RefValue (List ℕ)) → Option (A × List ℕ)
 val None = None
 val (Some p) = Some (p.0, p.1.now)
 
-abbrev pub val_pair : Option (RefValue (List ℕ) × RefValue (List ℕ)) → Option (List ℕ × List ℕ)
-val_pair None = None
-val_pair (Some p) = Some (p.0.now, p.1.now)
-
-abbrev pub val_frame : Option (ℕ × ℕ × RefValue (List ℕ)) → Option (ℕ × ℕ × List ℕ)
+abbrev pub val_frame : Option (ℕ × ℕ × ℕ × RefValue (List ℕ)) → Option (ℕ × ℕ × ℕ × List ℕ)
 val_frame None = None
-val_frame (Some p) = Some (p.0, p.1, p.2.now)
+val_frame (Some p) = Some (p.0, p.1, p.2, p.3.now)
+
+-- ---- Reads chain: the first one that refuses stops the rest.
+
+abbrev pub then : {A B : Type 0} → Option A → (A → Option B) → Option B
+then None _ = None
+then (Some it) next = next it
+
+-- No byte after the value.
+abbrev pub only_whole : {A : Type 0} → A × List ℕ → Option A
+only_whole (it, []) = Some it
+only_whole (_, _ ∷ _) = None
+
+abbrev pub whole : {A : Type 0} → (List ℕ → Option (A × List ℕ)) → List ℕ → Option A
+whole read bytes = then (read bytes) only_whole
+
+-- ---- Writing
+
+abbrev pub enc_u8 : ℕ → List ℕ
+enc_u8 v = [ v ]
 
 abbrev pub enc_bool : Bool → List ℕ
 enc_bool b = [ cond b 1 0 ]
@@ -30,8 +51,27 @@ enc_u64 n = little_endian 8 n
 abbrev pub enc_i64 : ℤ → List ℕ
 enc_i64 n = little_endian 8 (unsigned 64 n)
 
-abbrev pub enc_cell : List ℕ → List ℕ
-enc_cell bs = enc_u32 (length bs) ++ bs
+abbrev pub enc_i128 : ℤ → List ℕ
+enc_i128 n = little_endian 16 (unsigned 128 n)
+
+abbrev pub enc_score : ℕ → List ℕ
+enc_score bits = enc_u64 bits
+
+abbrev pub enc_bytes : List ℕ → List ℕ
+enc_bytes bs = enc_u32 (length bs) ++ bs
+
+abbrev pub enc_option : {A : Type 0} → (A → List ℕ) → Option A → List ℕ
+enc_option _ None = [ 0 ]
+enc_option write (Some it) = 1 ∷ write it
+
+abbrev pub enc_items : {A : Type 0} → (A → List ℕ) → List A → List ℕ
+enc_items _ [] = []
+enc_items write (it ∷ rest) = write it ++ enc_items write rest
+
+abbrev pub enc_list : {A : Type 0} → (A → List ℕ) → List A → List ℕ
+enc_list write items = enc_u32 (length items) ++ enc_items write items
+
+-- ---- Reading
 
 abbrev pub get_u8 : List ℕ → Option (ℕ × List ℕ)
 get_u8 [] = None
@@ -50,29 +90,113 @@ get_u64 bs = cond (ltb (length bs) 8) None (Some (of_little_endian (take 8 bs), 
 abbrev pub get_i64 : List ℕ → Option (ℤ × List ℕ)
 get_i64 bs = cond (ltb (length bs) 8) None (Some (signed 64 (of_little_endian (take 8 bs)), drop 8 bs))
 
+abbrev pub get_i128 : List ℕ → Option (ℤ × List ℕ)
+get_i128 bs = cond (ltb (length bs) 16) None (Some (signed 128 (of_little_endian (take 16 bs)), drop 16 bs))
+
+-- 9223372036854775808 is -0, only the sign bit. From 9218868437227405312 up to it, and from 18442240474082181120 on, are
+-- the infinities and NaN.
+abbrev pub is_finite : ℕ → Bool
+is_finite bits = cond (ltb bits 9223372036854775808) (ltb bits 9218868437227405312) (ltb bits 18442240474082181120)
+
+abbrev pub get_score : List ℕ → Option (ℕ × List ℕ)
+get_score bs = then (get_u64 bs) λ it.
+    cond (is_finite it.0) (Some (cond (eqb it.0 9223372036854775808) 0 it.0, it.1)) None
+
+abbrev pub get_count : (max : ℕ) → List ℕ → Option (ℕ × List ℕ)
+get_count max bs = then (get_u32 bs) λ it. cond (ltb max it.0) None (Some it)
+
+abbrev pub get_bytes : (max : ℕ) → List ℕ → Option (List ℕ × List ℕ)
+get_bytes max bs =
+    then (get_count max bs) λ it. cond (ltb (length it.1) it.0) None (Some (take it.0 it.1, drop it.0 it.1))
+
+abbrev pub option_there : {A : Type 0} → (List ℕ → Option (A × List ℕ)) → Bool × List ℕ → Option (Option A × List ℕ)
+option_there read (false, rest) = Some (None, rest)
+option_there read (true, rest) = then (read rest) λ it. Some (Some it.0, it.1)
+
+abbrev pub get_option : {A : Type 0} → (List ℕ → Option (A × List ℕ)) → List ℕ → Option (Option A × List ℕ)
+get_option read bs = then (get_bool bs) (option_there read)
+
+-- `done` holds the elements read so far.
+abbrev pub get_items : {A : Type 0} → (List ℕ → Option (A × List ℕ)) → (count : ℕ) → List ℕ → (done : List A)
+    → Option (List A × List ℕ)
+get_items _ zero bs done = Some (done, bs)
+get_items read (suc count) bs done = then (read bs) λ it. get_items read count it.1 (done ++ [ it.0 ])
+
+abbrev pub get_list : {A : Type 0} → (max : ℕ) → (List ℕ → Option (A × List ℕ)) → List ℕ → Option (List A × List ℕ)
+get_list max read bs = then (get_count max bs) λ it. get_items read it.0 it.1 []
+
+-- ---- Which values can be written. The type holds the ranges; the writer checks the schema limits and -0.
+
+abbrev pub fits_u8 : ℕ → Bool
+fits_u8 v = ltb v 256
+
+abbrev pub fits_bool : Bool → Bool
+fits_bool _ = true
+
+abbrev pub fits_u32 : ℕ → Bool
+fits_u32 v = ltb v 4294967296
+
+abbrev pub fits_u64 : ℕ → Bool
+fits_u64 v = ltb v 18446744073709551616
+
+abbrev pub fits_i64 : ℤ → Bool
+fits_i64 v = leb_ℤ (least 64) v && leb_ℤ v (greatest 64)
+
+abbrev pub fits_i128 : ℤ → Bool
+fits_i128 v = leb_ℤ (least 128) v && leb_ℤ v (greatest 128)
+
+abbrev pub fits_score : ℕ → Bool
+fits_score bits = fits_u64 bits && (is_finite bits && not (eqb bits 9223372036854775808))
+
+abbrev pub fits_bytes : (max : ℕ) → List ℕ → Bool
+fits_bytes max bs = leb (length bs) max
+
+abbrev pub fits_option : {A : Type 0} → (A → Bool) → Option A → Bool
+fits_option _ None = true
+fits_option fits (Some it) = fits it
+
+abbrev pub fits_items : {A : Type 0} → (A → Bool) → List A → Bool
+fits_items _ [] = true
+fits_items fits (it ∷ rest) = fits it && fits_items fits rest
+
+abbrev pub fits_list : {A : Type 0} → (max : ℕ) → (A → Bool) → List A → Bool
+fits_list max fits items = leb (length items) max && fits_items fits items
+
+-- All or nothing: a value above its limits is not written at all.
+abbrev pub encode : {A : Type 0} → (A → List ℕ) → (A → Bool) → A → Option (List ℕ)
+encode write fits it = cond (fits it) (Some (write it)) None
+
+-- ---- The `v2-14` frame. 8388608 is the largest body, and 10 is its share of the header.
+
+abbrev pub enc_body : (req domain op : ℕ) → List ℕ → List ℕ
+enc_body req domain op payload = enc_u64 req ++ (domain ∷ op ∷ payload)
+
+abbrev pub wrap_frame : (req domain op : ℕ) → List ℕ → Option (List ℕ)
+wrap_frame req domain op payload =
+    cond (ltb 8388598 (length payload)) None (Some (enc_u32 (length payload + 10) ++ enc_body req domain op payload))
+
+abbrev pub unwrap_body : List ℕ → Option (ℕ × ℕ × ℕ × List ℕ)
+unwrap_body bs =
+    then (get_u64 bs) λ req. then (get_u8 req.1) λ domain. then (get_u8 domain.1) λ op. Some (req.0, domain.0, op.0, op.1)
+
+abbrev pub unwrap_frame : List ℕ → Option (ℕ × ℕ × ℕ × List ℕ)
+unwrap_frame bs = then (get_count 8388608 bs) λ it. cond (eqb (length it.1) it.0) (unwrap_body it.1) None
+
+-- ---- The fields of the crates written before the generated codecs. They have no schema limit.
+
+abbrev pub val_pair : Option (RefValue (List ℕ) × RefValue (List ℕ)) → Option (List ℕ × List ℕ)
+val_pair None = None
+val_pair (Some p) = Some (p.0.now, p.1.now)
+
+abbrev pub enc_cell : List ℕ → List ℕ
+enc_cell bs = enc_u32 (length bs) ++ bs
+
 abbrev pub get_cell : List ℕ → Option (List ℕ × List ℕ)
 get_cell bs =
     elim (get_u32 bs) [
       | None ↦ None
       | Some p ↦ cond (ltb (length p.1) p.0) None (Some (take p.0 p.1, drop p.0 p.1))
     ]
-
-abbrev pub unwrap_frame : List ℕ → Option (ℕ × ℕ × List ℕ)
-unwrap_frame bs =
-    elim (get_u64 bs) [
-      | None ↦ None
-      | Some p ↦
-          elim (get_u8 p.1) [
-            | None ↦ None
-            | Some q ↦ Some (p.0, q.0, q.1)
-          ]
-    ]
-
--- ---- Câmpuri compuse. Regulile le combină fără să știe cum arată octeții.
-
-abbrev pub then : {A B : Type 0} → Option A → (A → Option B) → Option B
-then None _ = None
-then (Some it) next = next it
 
 abbrev pub word : List ℕ → Option (List ℕ × List ℕ)
 word bs = get_cell bs
@@ -84,7 +208,7 @@ maybe_there read (true, rest) = then (read rest) λ it. Some (Some it.0, it.1)
 abbrev pub maybe : {A : Type 0} → (List ℕ → Option (A × List ℕ)) → List ℕ → Option (Option A × List ℕ)
 maybe read bs = then (get_bool bs) (maybe_there read)
 
--- După elementele deja citite, `done`.
+-- `done` holds the elements read so far.
 abbrev pub items : {A : Type 0} → (List ℕ → Option (A × List ℕ)) → (count : ℕ) → List ℕ → (done : List A) → Option (List A × List ℕ)
 items _ zero bs done = Some (done, bs)
 items read (suc count) bs done = then (read bs) λ it. items read count it.1 (done ++ [ it.0 ])
@@ -92,6 +216,6 @@ items read (suc count) bs done = then (read bs) λ it. items read count it.1 (do
 abbrev pub list : {A : Type 0} → (List ℕ → Option (A × List ℕ)) → List ℕ → Option (List A × List ℕ)
 list read bs = then (get_u32 bs) λ it. items read it.0 it.1 []
 
--- Un text scris ca celulă. Unul a cărui lungime nu încape în antet nu se poate scrie.
+-- A text whose length does not fit in 4 bytes cannot be written.
 abbrev pub sized : List ℕ → Option (List ℕ)
 sized bs = cond (ltb (length bs) 4294967296) (Some (enc_cell bs)) None

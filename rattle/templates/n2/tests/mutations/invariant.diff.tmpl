@@ -1,0 +1,13 @@
+# expect: machine-valid.*has goals
+# Only an active record has open items. The mutation accepts them in every stage.
+--- a/rules/{{NN}}-{{slug}}/{{slug}}_model/src/machine.rt
++++ b/rules/{{NN}}-{{slug}}/{{slug}}_model/src/machine.rt
+@@ -18,7 +18,7 @@
+ {
+     match state.stage {
+         Stage::Active => state.open_items <= MAX_OPEN,
+-        _ => state.open_items == 0,
++        _ => state.open_items <= MAX_OPEN,
+     }
+ }
+ 

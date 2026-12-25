@@ -1,0 +1,35 @@
+{
+  "crate": "{{slug}}_wire",
+  "wire": "{{wire_label}}",
+  "types": [
+    { "name": "Stage", "enum": [
+      { "name": "Draft", "tag": 0 },
+      { "name": "Active", "tag": 1 },
+      { "name": "Closed", "tag": 2 },
+      { "name": "Cancelled", "tag": 3 }
+    ] },
+    { "name": "State", "struct": [
+      { "name": "stage", "type": "Stage" },
+      { "name": "open_items", "type": "u32" }
+    ] },
+    { "name": "Event", "enum": [
+      { "name": "Activate", "tag": 0 },
+      { "name": "AddItem", "tag": 1 },
+      { "name": "FinishItem", "tag": 2 },
+      { "name": "Close", "tag": 3 },
+      { "name": "Cancel", "tag": 4 }
+    ] },
+    { "name": "Transition", "struct": [
+      { "name": "state", "type": "Option<State>" },
+      { "name": "event", "type": "Event" }
+    ] },
+    { "name": "Outcome", "enum": [
+      { "name": "Moved", "tag": 0, "type": "State" },
+      { "name": "Refused", "tag": 1 },
+      { "name": "InvalidState", "tag": 2 }
+    ] }
+  ],
+  "operations": [
+    { "name": "advance", "domain": {{domain}}, "op": 1, "kind": "n2", "request": { "type": "Transition" }, "reply": { "type": "Outcome" } }
+  ]
+}

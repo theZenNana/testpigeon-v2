@@ -4,12 +4,31 @@ Rattle decides, TypeScript observes and executes. Everything here is compiled wi
 
 Everything starts from `rattle/run`.
 
+## The kit
+
+The tools, the transport and the sandbox come from `rattle-unicorn-kit` v2.0.0 and are not edited here.
+
+| File | What it says |
+|---|---|
+| `unicorn.config.json` | the names and choices of this project: `binaryName`, `wireCrate`, `wirePath`, `header`, `transport`, `sandbox`, `consumerRoots`, `rattleRevision`, `legacyDomains`. `schemas/unicorn.config.schema.json` has every field |
+| `unicorn.lock` | the kit commit and the digest of each of its files. `rattle/run kit-sync --check` refuses a file that was edited, added or removed; with `--kit <kit>` it also compares with the kit itself |
+
+A new version of the kit comes only through `rattle/run kit-sync --kit <kit> --target <this directory>`.
+
+`legacyDomains` lists the domains from before the kit: `01-calificare`, `02-queue`, `03-catalog` and `04-admit`. Their codecs and the router in `core/src/respond.rt` are written by hand, and lint rule L13 accepts that only for them. No domain is added to the list. A new one is generated:
+
+1. `rattle/run scaffold domain --root <this directory> --id 05 --name <slug> --kind <n1|n2>` writes `rules/05-<slug>/`. Kind `n1` is a pure decision, `n2` a step of a state machine.
+2. Describe the types and operations in its `schema.json`, then run `rattle/run gen-wire --out rules/05-<slug>/<slug>_wire rules/05-<slug>/schema.json`. It writes the codec, its proofs and `ts/codec.ts`.
+3. Write the rules in `<slug>_model` and connect them in `<slug>_dispatch`.
+4. Add the domain by hand to `core/src/respond.rt`, `core/specs/Lib.antt` and `core/BUILD.bazel`, next to the other four. `rattle/run gen-dispatch` writes these three files only once `legacyDomains` is empty, and until then refuses to overwrite them.
+5. In the console, `callOp(operations.<name>, input)` from `console/rattle-transport.ts` asks an operation of the generated `ts/codec.ts`.
+
 ## Layout
 
 | Path | Contents |
 |---|---|
-| `core/` | the binary: `main.rt` reads and writes, `respond.rt` picks the operation, `proofs/Guarantee.antt` fixes the guarantee of the machine code |
-| `rules/00-wire/` | the protocol: little-endian numbers, strings, optional fields, lists, and round-trip lemmas |
+| `core/` | the binary: `main.rt` reads and writes, `respond.rt` picks the domain and the operation, `proofs/Guarantee.antt` fixes the guarantee of the machine code |
+| `rules/00-wire/` | the protocol: `lib.rt` and `codec.rt` are the kit's frame and field codecs with their round-trip lemmas, `cell.rt` has the helpers that only the legacy domains use |
 | `rules/01-calificare/tp2_model/` | models, decisions, proofs, verdicts |
 | `rules/01-calificare/tp2_qualify/` | stages, launch, card: rules only, no bytes |
 | `rules/01-calificare/tp2_qualify_wire/` | operations 1-12: reads the records, calls the rules, writes the replies |
@@ -30,10 +49,13 @@ Everything starts from `rattle/run`.
 | `rules/04-admit/tp2_actions_wire/` | operations 63-70: reads the records, calls the rules, writes the replies |
 | `rules/04-admit/tp2_admit_wire/` | operations 59-62, and the batches of 59-77 |
 | `rules/NN-*/tests/` | reference vectors and mutations |
+| `tests/oracle-runner` | which tests judge a binary, for `rattle/run oracle` and the pair mutations |
 | `core/manifest.sha256` | digest of the binary the console accepts |
 | `core/mutations.tsv` | what killed each mutation in the last run |
-| `tools/` | linter, gate, mutations, oracle, PR boundary |
-| `bin/` | binary installed by the gate, not tracked in Git |
+| `tools/`, `schemas/`, `templates/` | from the kit: linter, gate, mutations, oracle, PR boundary, generators and what they start from |
+| `transports/`, `sandbox/` | from the kit: how a consumer starts the binary and talks to it |
+| `conformance/` | from the kit: the contract of the transports, with its own small program |
+| `bin/<sha256>/` | binaries installed by the gate, not tracked in Git |
 
 In a crate, `src/` is the code, `specs/` is the promise, `lemmas/` holds the laws proved about the promise, and `proofs/` ties the code to it. `specs/` write the values (thresholds, model names) themselves and do not take them from the code; otherwise a mistake in the code would also change the promise. A `src/` stays under 800 lines. The limit is 1,000; above it the crate is split.
 
@@ -154,13 +176,25 @@ In `tp2_qualify/specs/Properties.antt`:
 
 ## Protocol
 
-A frame is `[length u32][number u64][operation u8][payload]`, little-endian, and the length counts everything after it. The payload of operations 1-77 is `[count u32][records]`. A string is prefixed by its u32 length, an optional field by a 0 or 1 flag, a list by its element count. A score, or the second of a video, travels as IEEE-754 bits. Durations and moments are signed 64-bit milliseconds.
+A frame has the `v2-14` header: `[length u32][number u64][domain u8][operation u8][payload]`, little-endian, and the length counts everything after it. A body has at most 8 MiB, so a payload has at most 8 MiB - 10 bytes. The payload of operations 1-77 is `[count u32][records]`. A string is prefixed by its u32 length, an optional field by a 0 or 1 flag, a list by its element count. A score, or the second of a video, travels as IEEE-754 bits. Durations and moments are signed 64-bit milliseconds.
 
-The program answers frames until input closes. It exits with 0 on a clean end, 1 on an interrupted read or write, and 2 on a refused request: over 8 MiB, unknown operation, malformed record, trailing bytes. `core/specs/Lib.antt` states exactly what was read and written in each case, and the proof holds on the machine code.
+The four legacy domains share one numbering, so the operation alone says the domain and `domainOf` in `console/rattle-transport.ts` fills it in. A generated domain numbers its own operations and always names itself.
 
-The console keeps a persistent `bwrap` child inside a dedicated Worker thread (`console/rattle-transport.ts` and `console/rattle-worker.ts`), exposing a synchronous API via `SharedArrayBuffer` and `Atomics.wait` for calls made inside SQLite transactions. The Worker verifies the binary SHA-256 against `core/manifest.sha256` (refusing symlinks), blocks re-entrant calls, enforces the 8 MiB frame limit and 64 MiB batch limit, tears down the entire process group on timeout (1 second budget) or crash so SQLite transactions roll back cleanly, and unrefs itself for clean process exit. Pre-warming runs before `BEGIN IMMEDIATE`. Cached replies are deeply frozen across two generations and keyed by the binary digest; unexpected field types and non-safe integers throw instead of converting.
+| Domain | Operations |
+|---|---|
+| 0, the core | 0, `ping` |
+| 1, `01-calificare` | 1-12 |
+| 2, `02-queue` | 13-36 |
+| 3, `03-catalog` | 37-58 |
+| 4, `04-admit` | 59-77 |
 
-Two counters tell replies apart. The number in the frame (`req_id`) is one counter for the whole console process: it grows by one with each frame and does not restart with a new program, so a late reply never carries the number of a later request. A reply with another number or operation throws. The generation counts the programs. Each one gets its own Worker and its own pair of `SharedArrayBuffer`s, one for control and one for the frame, so an old Worker cannot write into the memory of the new one. The Worker stamps its generation in the control memory, and the main thread refuses a reply with another stamp.
+The program answers frames until input closes. It exits with 0 on a clean end, 1 on an interrupted read or write, and 2 on a refused request: over 8 MiB, an unknown domain, an operation that its domain does not have, a malformed record, trailing bytes. `core/specs/Lib.antt` states exactly what was read and written in each case, and the proof holds on the machine code.
+
+`console/rattle-transport.ts` calls the kit's `SyncWorkerTransport` ([transports/sync-worker/README.md](transports/sync-worker/README.md)), which keeps one sandboxed program behind a Worker and answers synchronously, for calls made inside SQLite transactions. It reads the digest from `core/manifest.sha256`, runs only bytes with that digest, never through a symlink, and refuses a binary with a write bit. A crash, a wrong reply or a second without an answer throws, ends the program and lets the transaction roll back; nothing is sent twice. The errors are `InfraError`, `CodecError` and `DomainError`, each with a `code`.
+
+What the console adds is small: the root, the domain of a legacy operation, one budget of a second for all the frames of a call, and a limit of 64 MiB for a call in each direction. `store.ts` starts the program before `BEGIN IMMEDIATE`. `rattle.ts` remembers the answer of each record under the digest of the binary, in two generations, deeply frozen; a field of another type and a number that is not a safe integer throw instead of converting.
+
+Production always reads this directory. Only an offline run, under the test runner of Node or with `MSQA_OFFLINE=1`, may name another root in `UNICORN_ORACLE_ROOT`. That is how the gate judges a candidate before it is installed, and its binary passes the same checks.
 
 A history over 4 MiB of request does not go in one frame. `askPage` cuts it into lots of at most 4 MiB. Operation 33 counts each lot, operation 35 takes those counts and says how many runs to skip and to list in each lot, and operation 36 lists them. TypeScript only adds the counters and turns a place in a lot into a place in the history. A shorter history takes one call, operation 33.
 
@@ -168,52 +202,56 @@ A history over 4 MiB of request does not go in one frame. `askPage` cuts it into
 
 `rules/01-calificare/tests/vectors.jsonl` holds 2711 answers given by the old TypeScript rules, produced by `generate.ts` before they were deleted. `rules/02-queue/tests/vectors.jsonl` holds another 2148, from the console at commit `e736e80`, and `rules/03-catalog/tests/vectors.jsonl` another 2429, from commit `bb5bbe6`, and `rules/04-admit/tests/vectors.jsonl` another 3001, from commit `f2fef83`. No file is regenerated from the current code. `console/rattle-vectors.test.ts` compares them with the binary. The `replay.ts` of `02-queue`, `03-catalog` and `04-admit` plays an input on the console, the same way for the generator and for the test.
 
-There are two kinds of mutation. A `*.diff` breaks a file in `src/` and must fail at proof time, with the name given in `# expect:`. A `*.pair.diff` breaks the code and the specification the same way, so the proof passes and only the vectors can stop it. Every rule file has at least one simple mutation.
+There are two kinds of mutation. A `*.diff` breaks a file in `src/` and must fail at proof time, with the name given in `# expect:`. A `*.pair.diff` breaks the code and the specification the same way, so the proof passes and only the vectors can stop it, with the name given in `# expect-oracle:`. Every rule file has at least one simple mutation.
 
 The console, its tests, `scripts/install.ts` and `scripts/validate-cases.ts` need `rattle/bin/` and `bwrap`. On a fresh checkout run `rattle/run gate` first.
 
 ## Commands
 
 ```sh
-rattle/run lint                                           # rules L01-L12
+rattle/run lint --skip-registry                           # rules L00-L13, for work in progress
+rattle/run lint                                           # also compares the mutations and the manifest with the sources
 rattle/run lint --self                                    # the linter checks itself
-rattle/run dev //rules/00-wire:tp2_wire.dev --only word   # proof of one function, under a second
+rattle/run kit-sync --check [--kit <kit>]                 # the files of the kit are the ones in unicorn.lock
+rattle/run dev //rules/00-wire:tp2_wire.dev --only word   # proof of one function
 rattle/run test                                           # native tests on the proved machine code
 rattle/run build                                          # the proved, O3 //core:tp2_core
-rattle/run oracle                                         # vectors and protocol tests on the built binary, in bwrap
+rattle/run oracle [--domain <directory>]                  # vectors and protocol tests on the built binary, in bwrap
+rattle/run conformance                                    # the contract of the transports
 rattle/run mutate                                         # all mutations, then core/mutations.tsv
-rattle/run gate                                           # full gate in 7 steps, the only command that installs
-rattle/run gate --cold                                    # same, with proofs rerun and named from the Bazel log
+rattle/run gate                                           # full gate in 9 steps, the only command that installs
+rattle/run gate --allow-dirty                             # same checks on uncommitted work, installs nothing
+rattle/run gate --cold                                    # same as gate, with proofs rerun and named from the Bazel log
+rattle/run scaffold, gen-wire, gen-dispatch               # a new domain, its codec and the router
 rattle/run check-pr --base=<ref> [--head=<ref>] [--mode=auto|promise|impl]
-rattle/run shutdown                                       # stops the Bazel server of the default output base
+rattle/run shutdown                                       # stops the Bazel server of this checkout
 ```
 
-The gate generates its own controlled bazelrc (`--nosystem_rc --nohome_rc --noworkspace_rc`). Before it starts Bazel for the first time, it checks the revision and the files of the Rattle checkout and the digests of both binaries. Before it builds, it checks that the build graph takes nothing from `pachete/` in that checkout and only `build/rattle` from its `build/`, the two directories that are not compared with Git. It then copies the candidate into a private read-only directory, and compares it with the verdict. Parallel mutation workers (`w0..w3` on isolated CoW copies, leaving the live working tree untouched), reference vectors, and protocol tests run against that copy. Only then does the gate install content-addressed into `bin/<sha>/tp2_core` (plus `bin/tp2_core`) and replace `core/manifest.sha256`, written first under a new name with an exclusive open. Under `--cold`, the gate requires a clean Git tree and asserts from Bazel's execution log that `RattleContracts`, `RattleTyping`, `RattleTheorem`, and `RattleVerdict` (including test harnesses) ran in `linux-sandbox` with `cacheHit=false` and zero `RattleTake` actions.
+The gate needs a clean Git tree. It lints, compares the kit with its lock, checks the Rattle checkout and the build graph, builds with all proofs, runs the native tests, then copies the candidate into a private read-only directory. The mutations, the oracle and the conformance suite judge that copy. Only then does it install `bin/<sha256>/tp2_core` and replace `core/manifest.sha256`. Commit the manifest and `core/mutations.tsv` after it: `rattle/run lint` in CI refuses sources that do not match them. Under `--cold` it also requires, from Bazel's execution log, that every proof ran now, in `linux-sandbox`.
 
-Do not call Bazel directly. `rattle/tools/b` runs one command at a time for each output base, and Bazel keeps one server for each. The gate, the build and the tests share the server of the default output base. The mutation workers `w0..w3` each have their own, in `~/.cache/testpigeon2-mutate/w0..w3/base`, next to their copies of the tree; those servers end after a minute without work. A `mutate` that fails waits for all four workers. One that is interrupted ends their process groups, Bazel clients included. `rattle/run shutdown` stops only the default server. `tools/b` logs timings to `~/.cache/testpigeon2-metrics/runs.jsonl` (override cache paths with `TP2_CACHE_DIR`, `TP2_BAZEL_ROOT`, `TP2_DISK_CACHE`, `TP2_REPO_CACHE`).
+Do not call Bazel directly. `rattle/tools/b` runs one command at a time for each output base and reads no other bazelrc than the one it writes. The mutation workers `w0..w3` have their own copies of the sources and their own servers, which end after a minute without work.
 
 ## One PR, one kind of change
 
-`rattle/run check-pr --base=<ref>` judges the committed `--head` tree via `git archive` (never the dirty working tree) and picks the mode from the changed files:
+`rattle/run check-pr --base=<ref>` judges the committed `--head` tree, never the working tree, and picks the mode from the changed files. The judge is the one of the base:
 
-- **Logic** (`promise`): touches `specs/`, `lemmas/` or `tests/`. The domains with changed logic are exactly those with changed tests, nothing from the console is included, and canonical `(rule, input)` identities in `vectors.jsonl` cannot shrink relative to `git merge-base`. The check prints each vector that is new or has another `expected`, without refusing it; the PR explains them.
-- **Implementation** (`impl`): console, function bodies and proofs. Signatures, contracts, crate attributes (`#![total]`, `#![never_panics]`), and reference tests stay. So do `src/lib.rt` and `proofs/Impls.antt` under `rules/`, `console/rattle-transport.ts`, `console/rattle-worker.ts`, every `console/rattle*.test.ts`, new ones included, `package.json`, and `scripts/check-pr.test.ts`.
+- **Logic** (`promise`): touches `specs/`, `lemmas/`, `tests/`, a `schema.json` or a `BUILD.bazel`. The domains with changed logic are exactly those with changed tests, nothing from the console is included, and no question `(rule, input)` of `vectors.jsonl` goes away. The check prints each vector with another answer, without refusing it; the PR explains them.
+- **Implementation** (`impl`): console, function bodies and proofs. Signatures, contracts, crate attributes, `src/lib.rt`, `proofs/Impls.antt` and reference tests stay.
 
-A change that needs both goes in two PRs, `promise` first. Neither mode accepts symlinks, submodules, `.gitattributes` changes, deleted reference tests, dropped vector identities, or changes in `tools/`, `core/src/main.rt`, `core/manifest.sha256`, `.bazelrc` and `.github/`. The maintainer integrates those by hand, and takes the manifest from a run of the gate. In CI the judge comes from the base branch. Whether the check is required for merge depends on repository settings, not on these files.
+A change that needs both goes in two PRs, `promise` first. Neither mode accepts symlinks, submodules, deleted reference tests, or changes to the files of the kit, `core/src/main.rt`, `unicorn.config.json`, `.gitattributes`, `package.json`, `scripts/check-pr.test.ts` and `.github/`. The maintainer integrates those by hand. The check does not protect `console/rattle-transport.ts` and `console/rattle*.test.ts`: they start no program themselves, so a reviewer has to look at them. Whether the check is required for merge depends on repository settings, not on these files.
 
 ## Setting up a new machine
 
-The gate expects the Rattle checkout in `~/.cache/rattle-dovezi/rattle` and Bazel at `~/.cache/rattle-dovezi-rust/bazel` (or `BAZEL`). It verifies the revision and both binaries by digest; the pinned values are in `tools/gate.sh`.
+The tools find what they need through the environment. Nothing about one machine is written in the repository.
 
-`tools/user.bazelrc` is not tracked in Git. Write it with only the allowed machine paths and job count:
+| Variable | What it names | Without it |
+|---|---|---|
+| `BAZEL` | the Bazel binary, of the version in `.bazelversion` | `bazel` in `PATH` |
+| `UNICORN_RATTLE_DIR` | a clean Rattle checkout at `rattleRevision`, with `build/rattle` built | `~/.cache/rattle/rattle` |
+| `UNICORN_REPO_CACHE` | the external repositories. Bazel downloads nothing, so fill it once | `~/.cache/unicorn-cache/testpigeon-v2/repos` |
+| `UNICORN_DISK_CACHE` | finished builds and proofs | `~/.cache/unicorn-cache/testpigeon-v2/disk` |
 
-```
-common --override_module=rattle=<Rattle checkout>
-build --disk_cache=<a directory used only by testpigeon2>
-build --jobs=4
-```
-
-Bazel downloads nothing, so `~/.cache/testpigeon2-bazel/cache/repos` has to be populated once. Do not put a `user.bazelrc` in the Rattle checkout: the gate refuses it.
+The gate refuses a Rattle checkout with any changed or untracked file.
 
 ## Probe B6, removed from the tree
 
@@ -221,7 +259,7 @@ Commit `733abbb` contains `rules/06-sonda`: redaction of two secret shapes, URL 
 
 ## Conventions
 
-- Above every rule, a comment in English says when it applies and what it yields. The rules of `01-calificare`, `run`, `tools/lint.ts` and `tools/oracle.sh` still have theirs in Romanian.
+- Above every rule, a comment in English says when it applies and what it yields. The rules of `01-calificare` still have theirs in Romanian.
 - In `rules/`, each equation of a public `ensures` has `result` alone on one side, or read through one function of `specs/`, and a call of `specs/` without `result` on the other (L07). A function that writes instead of returning says the same about `out.new`.
 - If a proof fails, fix the code or the proof. Do not weaken `ensures` and do not add `requires`.
 - `# expect:` names the proof: `has goals` next to the function name, or the equality with `expected type.*◌≡◌`. A bare `expected type` is refused.

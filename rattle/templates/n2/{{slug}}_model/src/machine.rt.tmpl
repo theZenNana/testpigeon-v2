@@ -1,0 +1,64 @@
+//! One step of the machine. Its limit is written a second time, as a value, in specs/Machine.antt.
+
+use {{slug}}_wire::{Event, Outcome, Stage, State, Transition};
+
+/// The most items that may be open at once.
+const MAX_OPEN: u32 = 100;
+
+/// Applies to a record that has no stored state yet: a draft without items.
+pub fn init() -> State
+    ensures { result ≡ specs.init }
+{
+    State { stage: Stage::Draft, open_items: 0 }
+}
+
+/// The invariant of every stored state. Only an active record has open items, and never more than the limit.
+pub fn valid(state: &State) -> bool
+    ensures { result ≡ specs.valid state.now }
+{
+    match state.stage {
+        Stage::Active => state.open_items <= MAX_OPEN,
+        _ => state.open_items == 0,
+    }
+}
+
+/// Applies to a valid state. Gives the next state, or nothing when the event is not allowed in this one. A closed or
+/// cancelled record allows none.
+pub fn step(state: &State, event: Event) -> Option<State>
+    ensures { result ≡ specs.step state.now event }
+{
+    let open = state.open_items;
+    match state.stage {
+        Stage::Draft => match event {
+            Event::Activate => Some(State { stage: Stage::Active, open_items: 0 }),
+            Event::Cancel => Some(State { stage: Stage::Cancelled, open_items: 0 }),
+            _ => None,
+        },
+        Stage::Active => match event {
+            Event::AddItem if open < MAX_OPEN => Some(State { stage: Stage::Active, open_items: open + 1 }),
+            Event::FinishItem if open > 0 => Some(State { stage: Stage::Active, open_items: open - 1 }),
+            Event::Close if open == 0 => Some(State { stage: Stage::Closed, open_items: 0 }),
+            Event::Cancel => Some(State { stage: Stage::Cancelled, open_items: 0 }),
+            _ => None,
+        },
+        Stage::Closed | Stage::Cancelled => None,
+    }
+}
+
+/// Applies to every request. Without a stored state the record starts as a new one. A stored state that breaks the
+/// invariant is reported and never moved.
+pub fn advance(transition: &Transition) -> Outcome
+    ensures { result ≡ specs.advance transition.now }
+{
+    let state = match transition.state {
+        Some(stored) => stored,
+        None => init(),
+    };
+    if !valid(&state) {
+        return Outcome::InvalidState;
+    }
+    match step(&state, transition.event) {
+        Some(next) => Outcome::Moved(next),
+        None => Outcome::Refused,
+    }
+}

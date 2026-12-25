@@ -1,0 +1,129 @@
+-- The lemmas from which the generator composes the proof of any type. A codec is correct (`Reads`) if it reads back
+-- exactly what it wrote, whatever bytes follow. Structs chain `field` and `last`; `Option` and `Vec` take the element's proof.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌^◌
+from Rattle.core.specs.Numbers.Int use Fits
+from Rattle.tp2_wire.specs use
+    enc_bool, enc_bytes, enc_i128, enc_i64, enc_items, enc_list, enc_option, enc_score, enc_u32, enc_u64, enc_u8, encode,
+    fits_bool, fits_bytes, fits_i128, fits_i64, fits_items, fits_list, fits_option, fits_score, fits_u32, fits_u64,
+    fits_u8, get_bool, get_bytes, get_count, get_i128, get_i64, get_items, get_list, get_option, get_score, get_u32,
+    get_u64, get_u8, only_whole, option_there, then, whole
+from Rattle.tp2_wire.specs.Lemmas.Roundtrip use
+    bool_roundtrip, bytes_roundtrip, count_roundtrip, i128_roundtrip, i64_roundtrip, score_roundtrip, u32_roundtrip,
+    u64_roundtrip, u8_roundtrip
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, leb, length, ltb, true, ℤ, ◌&&◌, ◌++◌, ◌∷◌
+from std.List use append-nil, append_assoc
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub record Reads {A : Type 0} (read : List ℕ → Option (A × List ℕ)) (write : A → List ℕ) (fits : A → Bool) : Type 0 where
+  pub back : (it : A) (tail : List ℕ) → fits it ≡ true → read (write it ++ tail) ≡ Some (it, tail)
+
+-- ---- Primitives
+
+pub u8_reads : Reads get_u8 enc_u8 fits_u8
+u8_reads = record { back = λ it tail _. u8_roundtrip it tail }
+
+pub bool_reads : Reads get_bool enc_bool fits_bool
+bool_reads = record { back = λ it tail _. bool_roundtrip it tail }
+
+pub u32_reads : Reads get_u32 enc_u32 fits_u32
+u32_reads = record { back = λ it tail ok. u32_roundtrip it tail (grind only ok) }
+
+pub u64_reads : Reads get_u64 enc_u64 fits_u64
+u64_reads = record { back = λ it tail ok. u64_roundtrip it tail (grind only ok) }
+
+pub i64_reads : Reads get_i64 enc_i64 fits_i64
+i64_reads = record { back = λ it tail ok. let inside : Fits 64 it = grind ok in i64_roundtrip it tail inside }
+
+pub i128_reads : Reads get_i128 enc_i128 fits_i128
+i128_reads = record { back = λ it tail ok. let inside : Fits 128 it = grind ok in i128_roundtrip it tail inside }
+
+pub score_reads : Reads get_score enc_score fits_score
+score_reads = record { back = λ it tail ok. score_roundtrip it tail (grind only ok) ok }
+
+pub bytes_reads : (max : ℕ) → max < 256 ^ 4 → Reads (get_bytes max) enc_bytes (fits_bytes max)
+bytes_reads max small = record { back = λ it tail ok. bytes_roundtrip max it tail small ok }
+
+-- ---- The conditions of a struct, one at a time.
+
+pub both_left : (a b : Bool) → (a && b) ≡ true → a ≡ true
+both_left false _ ok = ok
+both_left true _ _ = refl
+
+pub both_right : (a b : Bool) → (a && b) ≡ true → b ≡ true
+both_right false false ok = ok
+both_right false true _ = refl
+both_right true _ ok = ok
+
+-- ---- Structs. `field` steps over a field that has others after it, `last` over the final one.
+
+pub field : {A B : Type 0} {read : List ℕ → Option (A × List ℕ)} {write : A → List ℕ} {fits : A → Bool}
+    → Reads read write fits
+    → (it : A) (others tail : List ℕ) (next : A × List ℕ → Option B)
+    → fits it ≡ true
+    → then (read ((write it ++ others) ++ tail)) next ≡ next (it, others ++ tail)
+field {read = read} {write = write} reads it others tail next ok =
+    ap (λ bytes. then (read bytes) next) (append_assoc (write it) others tail)
+    ∙ ap (λ found. then found next) (reads.back it (others ++ tail) ok)
+
+pub last : {A B : Type 0} {read : List ℕ → Option (A × List ℕ)} {write : A → List ℕ} {fits : A → Bool}
+    → Reads read write fits
+    → (it : A) (tail : List ℕ) (next : A × List ℕ → Option B)
+    → fits it ≡ true
+    → then (read (write it ++ tail)) next ≡ next (it, tail)
+last reads it tail next ok = ap (λ found. then found next) (reads.back it tail ok)
+
+-- ---- `Option` and `Vec`
+
+option_back : {A : Type 0} {read : List ℕ → Option (A × List ℕ)} {write : A → List ℕ} {fits : A → Bool}
+    → Reads read write fits
+    → (it : Option A) (tail : List ℕ)
+    → fits_option fits it ≡ true
+    → get_option read (enc_option write it ++ tail) ≡ Some (it, tail)
+option_back _ None _ _ = refl
+option_back reads (Some it) tail ok = last reads it tail (λ found. Some (Some found.0, found.1)) ok
+
+pub option_reads : {A : Type 0} {read : List ℕ → Option (A × List ℕ)} {write : A → List ℕ} {fits : A → Bool}
+    → Reads read write fits
+    → Reads (get_option read) (enc_option write) (fits_option fits)
+option_reads reads = record { back = λ it tail ok. option_back reads it tail ok }
+
+items_back : {A : Type 0} {read : List ℕ → Option (A × List ℕ)} {write : A → List ℕ} {fits : A → Bool}
+    → Reads read write fits
+    → (items done : List A) (tail : List ℕ)
+    → fits_items fits items ≡ true
+    → get_items read (length items) (enc_items write items ++ tail) done ≡ Some (done ++ items, tail)
+items_back _ [] done tail _ = ap (λ all. Some (all, tail)) (sym (append-nil done))
+items_back {read = read} {write = write} {fits = fits} reads (it ∷ rest) done tail ok =
+    field reads it (enc_items write rest) tail
+      (λ found. get_items read (length rest) found.1 (done ++ [ found.0 ]))
+      (both_left (fits it) (fits_items fits rest) ok)
+    ∙ items_back reads rest (done ++ [ it ]) tail (both_right (fits it) (fits_items fits rest) ok)
+    ∙ ap (λ all. Some (all, tail)) (append_assoc done [ it ] rest)
+
+pub list_reads : {A : Type 0} {read : List ℕ → Option (A × List ℕ)} {write : A → List ℕ} {fits : A → Bool}
+    → (max : ℕ) → max < 256 ^ 4
+    → Reads read write fits
+    → Reads (get_list max read) (enc_list write) (fits_list max fits)
+list_reads {read = read} {write = write} {fits = fits} max small reads = record {
+  back = λ items tail ok.
+      let count = both_left (leb (length items) max) (fits_items fits items) ok in
+      let each = both_right (leb (length items) max) (fits_items fits items) ok in
+      ap (get_list max read) (append_assoc (enc_u32 (length items)) (enc_items write items) tail)
+      ∙ ap (λ found. then found λ it. get_items read it.0 it.1 [])
+          (count_roundtrip max (length items) (enc_items write items ++ tail) small count)
+      ∙ items_back reads items [] tail each;
+}
+
+-- ---- The whole message: whatever could be written reads back, with no byte left over.
+
+pub message : {A : Type 0} {read : List ℕ → Option (A × List ℕ)} {write : A → List ℕ} {fits : A → Bool}
+    → Reads read write fits
+    → (it : A) (bytes : List ℕ)
+    → encode write fits it ≡ Some bytes
+    → whole read bytes ≡ Some it
+message {read = read} {write = write} {fits = fits} reads it bytes written =
+    let ok : fits it ≡ true = grind only written in
+    let same : bytes ≡ write it ++ [] = grind (written, append-nil (write it)) in
+    ap (whole read) same ∙ ap (λ found. then found only_whole) (reads.back it [] ok)

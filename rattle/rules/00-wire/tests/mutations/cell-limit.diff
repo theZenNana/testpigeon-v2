@@ -1,0 +1,13 @@
+# expect: `cell-put_cell` has goals
+# A text of 4294967295 bytes still fits its length. The mutation refuses it.
+--- a/rules/00-wire/src/cell.rt
++++ b/rules/00-wire/src/cell.rt
+@@ -12,7 +12,7 @@
+         ]
+     }
+ {
+-    if bytes.len() > u32::MAX as usize {
++    if bytes.len() >= u32::MAX as usize {
+         return false;
+     }
+     put_u32(out, bytes.len() as u32);

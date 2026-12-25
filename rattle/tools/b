@@ -1,59 +1,54 @@
-#!/bin/bash
-# The only way to Bazel: one run at a time for each output base, and one line of telemetry for each run.
-# Usage: rattle/tools/b [--startup_flag=value ...] <bazel command> [arguments]. TP2_SLICE and TP2_KIND label the line.
-#   TP2_CACHE_DIR    parent of the defaults below, ~/.cache if unset
-#   TP2_BAZEL_ROOT   Bazel's output user root, testpigeon2-bazel
-#   TP2_DISK_CACHE   finished builds and proofs, testpigeon2-bazel-disk
-#   TP2_REPO_CACHE   external repositories, testpigeon2-bazel/cache/repos/v1. Downloads are off, so a new root needs it
-# A cache named in tools/user.bazelrc replaces its default, and one named in the environment replaces both.
-set -uo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
-cache=${TP2_CACHE_DIR:-$HOME/.cache}
-root=${TP2_BAZEL_ROOT:-$cache/testpigeon2-bazel}
-bazel=${BAZEL:-$HOME/.cache/rattle-dovezi-rust/bazel}
-export RATTLE_DEV_STATE=${RATTLE_DEV_STATE:-$cache/testpigeon2-dev/default}
-mkdir -p "$root" "$cache/testpigeon2-metrics" "$RATTLE_DEV_STATE" || exit 1
+#!/usr/bin/env bash
+# The only way to Bazel: a bazelrc written here, one server per worktree, one run at a time on that server and, with
+# UNICORN_SLICE set, one telemetry row for every run.
+# Usage: [UNICORN_SLICE=<slice>] tools/b [--max_idle_secs=N] <bazel command> [arguments]
+#   UNICORN_SLICE   the slice you are working on. Without it the run is the same and writes no telemetry row
+#   UNICORN_KIND    the kind of the run in runs.jsonl, by default the Bazel command
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+source tools/env.sh
+unicorn_check_slice
 
-startup=("--output_user_root=$root")
-lock=$root/b.lock
+startup=()
 while [[ ${1:-} == --* ]]; do
-    case $1 in --output_base=*) lock=${1#*=}.lock ;; esac
+    [[ $1 =~ ^--max_idle_secs=[0-9]+$ ]] || fail "startup option not allowed: $1"
     startup+=("$1")
     shift
 done
+[ $# -gt 0 ] || fail "the Bazel command is missing"
 
-caches=()
-# use_cache <flag> <directory from the environment> <default directory>
-use_cache() {
-    if [ -n "$2" ]; then
-        caches+=("--$1=$2")
-    elif [ -d "$3" ] && ! grep -qsE -- "--$1[= ]" tools/user.bazelrc; then
-        caches+=("--$1=$3")
-    fi
-}
-command=("$@")
-case ${1:-} in
-build | test | run | cquery | aquery | query)
-    use_cache repository_cache "${TP2_REPO_CACHE:-}" "$cache/testpigeon2-bazel/cache/repos/v1"
-    use_cache disk_cache "${TP2_DISK_CACHE:-}" "$cache/testpigeon2-bazel-disk"
-    # Before the caller's arguments, so an explicit --disk_cache= still wins.
-    command=("$1" "${caches[@]}" "${@:2}")
-    ;;
-esac
+# No caller turns the proofs off or changes the Rattle checkout or the bazelrc.
+target='' fn='' cache=warm previous=''
+for word in "$@"; do
+    case $word in
+    --unproved* | --norun_validations* | --run_validations=0 | --run_validations=false | --run_validations=no | \
+        --override_module* | --bazelrc* | *checked=*) fail "forbidden argument: $word" ;;
+    --disk_cache= | --noremote_accept_cached) cache=cold ;;
+    --only=*) fn=${word#--only=} ;;
+    //*) [ -n "$target" ] || target=$word ;;
+    esac
+    [ "$previous" != --only ] || fn=$word
+    previous=$word
+done
 
-exec 9>"$lock" || exit 1
+export RATTLE_DEV_STATE=${RATTLE_DEV_STATE:-$UNICORN_BAZEL_ROOT/dev}
+mkdir -p "$UNICORN_BAZEL_ROOT" "$RATTLE_DEV_STATE" "$UNICORN_DISK_CACHE" "$UNICORN_REPO_CACHE"
+exec 9>"$UNICORN_BAZEL_ROOT/b.lock"
 flock 9
+unicorn_write_bazelrc "$UNICORN_BAZEL_ROOT/controlled.bazelrc" "$UNICORN_RATTLE_DIR" "$UNICORN_REPO_CACHE" \
+    "$UNICORN_DISK_CACHE" "$UNICORN_BAZEL_JOBS"
+
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 start=$(date +%s.%N)
-# The Bazel server inherits neither the lock (9) nor the output (3); it would hold them until shutdown.
-{ "$bazel" "${startup[@]}" "${command[@]}" 2>&1 >&3 3>&- 9>&- | tee "$log" >&2; } 3>&1
+set +e
+# The Bazel server inherits neither the lock (9) nor the output (3): it would hold them until shutdown.
+{ "$BAZEL" "--output_user_root=$UNICORN_BAZEL_ROOT" --nosystem_rc --nohome_rc --noworkspace_rc \
+    "--bazelrc=$UNICORN_BAZEL_ROOT/controlled.bazelrc" "${startup[@]}" "$@" 2>&1 >&3 3>&- 9>&- | tee "$log" >&2; } 3>&1
 code=$?
-end=$(date +%s.%N)
-target=
-for word in "$@"; do
-    case $word in //*) target=$word; break ;; esac
-done
-python3 -I tools/metrics.py "$log" "$start" "$end" "$code" "${TP2_SLICE:-B0}" "${TP2_KIND:-${1:-none}}" "$target" \
-    >>"$cache/testpigeon2-metrics/runs.jsonl"
+set -e
+options=(--cache "$cache" --log "$log")
+[ -z "$target" ] || options+=(--target "$target")
+[ -z "$fn" ] || options+=(--fn "$fn")
+unicorn_metrics "${UNICORN_KIND:-$1}" "$code" "$start" "$(date +%s.%N)" "${options[@]}"
 exit "$code"

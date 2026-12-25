@@ -1,0 +1,13 @@
+# expect: `respond-respond` has goals
+# The core is domain 0. The mutation moves it to 1.
+--- a/core/src/respond.rt
++++ b/core/src/respond.rt
+@@ -41,7 +41,7 @@
+ {
+     let (req, domain, op, payload) = unwrap_body(body)?;
+     let answer = match domain {
+-        0 => ping(op, payload)?,
++        1 => ping(op, payload)?,
+         _ => rules(domain, op, payload)?,
+     };
+     let mut out = Vec::new();

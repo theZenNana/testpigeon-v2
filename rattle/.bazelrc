@@ -7,5 +7,3 @@ build --run_validations
 build --symlink_prefix=.bazel/
 test --test_output=errors
 test --flaky_test_attempts=1
-# Căile și resursele mașinii, în afara Git.
-try-import %workspace%/tools/user.bazelrc

@@ -1,0 +1,14 @@
+-- What the decision promises. The values are written here and never taken from the code.
+
+from Rattle.{{slug}}_wire.types use codec-Facts, codec-Verdict
+from RattleGenerated.Prelude use cond, leb, ℕ
+
+-- The fewest points that are accepted without a review.
+abbrev pub threshold : ℕ
+threshold = 50
+
+-- Blocked facts are rejected first. Then the threshold itself is accepted.
+abbrev pub decide : codec-Facts → codec-Verdict
+decide facts =
+    cond facts.is_blocked codec-Verdict.Reject
+      (cond (leb threshold facts.points) codec-Verdict.Accept codec-Verdict.Review)

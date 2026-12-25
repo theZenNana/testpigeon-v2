@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.{{slug}}_model.specs as specs
+from Rattle.{{slug}}_wire.types use codec-Facts, codec-Verdict
+from RattleGenerated.Prelude use true
+from std.Path use ◌≡◌
+
+-- No number of points gets blocked facts past the rejection.
+pub blocked_is_rejected : (facts : codec-Facts) → facts.is_blocked ≡ true → specs.decide facts ≡ codec-Verdict.Reject
+blocked_is_rejected facts blocked = grind only blocked

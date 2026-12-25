@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: advance
+# The limit is 100. The pair lowers it by one in the specification and in the code, so the proof still passes.
+--- a/rules/{{NN}}-{{slug}}/{{slug}}_model/specs/Machine.antt
++++ b/rules/{{NN}}-{{slug}}/{{slug}}_model/specs/Machine.antt
+@@ -6,7 +6,7 @@
+
+ -- The most items that may be open at once.
+ abbrev pub max_open : ℕ
+-max_open = 100
++max_open = 99
+
+ abbrev pub at : codec-Stage → ℕ → codec-State
+ at stage open_items = record { stage = stage; open_items = open_items; }
+--- a/rules/{{NN}}-{{slug}}/{{slug}}_model/src/machine.rt
++++ b/rules/{{NN}}-{{slug}}/{{slug}}_model/src/machine.rt
+@@ -3,7 +3,7 @@
+ use {{slug}}_wire::{Event, Outcome, Stage, State, Transition};
+
+ /// The most items that may be open at once.
+-const MAX_OPEN: u32 = 100;
++const MAX_OPEN: u32 = 99;
+
+ /// Applies to a record that has no stored state yet: a draft without items.
+ pub fn init() -> State

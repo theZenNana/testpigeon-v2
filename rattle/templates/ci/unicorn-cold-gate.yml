@@ -1,0 +1,164 @@
+# Unicorn cold gate: a GitHub Actions template for a repository whose Rattle core lives in rattle/.
+#
+# Install: copy this file to .github/workflows/unicorn-cold-gate.yml on the default branch and adjust `runs-on`.
+#
+# What it proves, on every pull request to main and on every push to main:
+#   1. the PR boundary (check-pr), judged by the tools of the base commit, before any file of the PR runs
+#   2. the lint judges itself (lint --self) and the kit files are the ones in unicorn.lock (kit-sync --check)
+#   3. the full gate with --cold: every proof and every verdict ran now, in linux-sandbox, with no cached result
+#   4. core/manifest.sha256 and core/mutations.tsv in the commit are the ones that this gate wrote
+#
+# Making it mandatory. A workflow that only exists protects nothing: the check must be required by the repository.
+# Settings > Branches > branch protection rule for `main` (or the same options in a ruleset):
+#   - "Require status checks before merging", and add the check named `unicorn cold gate` (the job name below).
+#     It appears in the list after the workflow has run once.
+#   - "Require branches to be up to date before merging": the proved commit is then the one that lands.
+#   - "Do not allow bypassing the above settings", so that administrators go through the gate too.
+# GitHub counts a skipped required check as passed. Never put an `if:` on the job, and never filter the triggers by
+# path: a pull request that skips the job would merge without proofs. Conditions belong on single steps only.
+# check-pr refuses a pull request that edits .github/ or rattle/tools/, but only when this workflow runs as written.
+# Require a code owner review for .github/ so that a pull request cannot rewrite its own judge.
+#
+# The runner. The gate downloads nothing (--repository_disable_download), so the runner must already hold:
+#   - Bazel, at the version in rattle/.bazelversion (`bazel` on PATH, or the path in the variable BAZEL)
+#   - the Rattle checkout, clean and at `rattleRevision` from rattle/unicorn.config.json
+#     (default ~/.cache/rattle/rattle, or the variable UNICORN_RATTLE_DIR)
+#   - the Bazel repository cache of the project, filled once (default under ~/.cache/unicorn-cache)
+#   - bwrap with unprivileged user namespaces, jq 1.7 or later, python3, git, flock, patch, readelf, sha256sum
+#   - a Node.js that runs TypeScript files directly; the kit is developed on Node.js 26
+# A self-hosted runner that is prepared once is the simple way. On a public repository, keep such a runner away from
+# pull requests of forks unless every run needs an approval: the gate executes the code of the commit.
+#
+# Optional repository variables (Settings > Secrets and variables > Actions > Variables). An empty one means the default:
+#   UNICORN_RUNNER              the runner label, by default `self-hosted`
+#   BAZEL                       the path of the Bazel binary
+#   UNICORN_RATTLE_DIR          the path of the Rattle checkout
+#   UNICORN_CACHE_BASE          the parent of the Bazel caches
+#   UNICORN_BAZEL_SHA256        when set, the Bazel binary must have this digest
+#   UNICORN_RATTLE_BIN_SHA256   when set, build/rattle in the checkout must have this digest
+name: unicorn cold gate
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unicorn-cold-gate-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    # With an explicit shell GitHub starts bash with -eo pipefail, so a failure in a pipe fails the step.
+    shell: bash
+
+jobs:
+  cold-gate:
+    # The name of the required status check. Renaming it removes the protection until the rule is updated.
+    name: unicorn cold gate
+    runs-on: ${{ vars.UNICORN_RUNNER || 'self-hosted' }}
+    timeout-minutes: 180
+    env:
+      # The slice of the telemetry rows that this job writes.
+      UNICORN_SLICE: ci
+      BAZEL: ${{ vars.BAZEL }}
+      UNICORN_RATTLE_DIR: ${{ vars.UNICORN_RATTLE_DIR }}
+      UNICORN_CACHE_BASE: ${{ vars.UNICORN_CACHE_BASE }}
+      UNICORN_BAZEL_SHA256: ${{ vars.UNICORN_BAZEL_SHA256 }}
+      UNICORN_RATTLE_BIN_SHA256: ${{ vars.UNICORN_RATTLE_BIN_SHA256 }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - name: Keep telemetry and evidence outside the repository
+        # The runner context does not exist in the job-level env, so the two paths are set here for the later steps.
+        run: |
+          echo "UNICORN_METRICS_DIR=$RUNNER_TEMP/unicorn-metrics" >>"$GITHUB_ENV"
+          echo "UNICORN_GATE_EVIDENCE=$RUNNER_TEMP/unicorn-evidence" >>"$GITHUB_ENV"
+
+      - name: Check out the commit under judgment, with its history
+        uses: actions/checkout@v7
+        with:
+          # The head of the pull request, not its merge commit: check-pr and the manifest speak about this commit.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # check-pr needs the base commit and the common ancestor.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: PR boundary, judged by the base (check-pr)
+        id: boundary
+        if: github.event_name == 'pull_request'
+        run: |
+          # The judge is taken from the base commit, so the pull request does not choose its own judge, and it runs
+          # first, so nothing that the pull request wrote has been executed before the verdict.
+          judge=$(mktemp -d)
+          git archive "$BASE_SHA" rattle/tools rattle/schemas | tar -x -C "$judge"
+          echo "judge=$judge" >>"$GITHUB_OUTPUT"
+          "$judge/rattle/tools/check-pr.sh" --base="$BASE_SHA" --head="$HEAD_SHA"
+
+      - name: The lint judges itself (lint --self)
+        run: rattle/run lint --self
+
+      - name: The kit files are the ones in unicorn.lock (kit-sync --check)
+        run: rattle/run kit-sync --check
+
+      - name: The full gate, cold (gate --cold)
+        id: gate
+        run: |
+          mkdir -p "$UNICORN_GATE_EVIDENCE"
+          rattle/run gate --cold 2>&1 | tee "$UNICORN_GATE_EVIDENCE/gate.log"
+
+      - name: The commit carries the manifest and the register of this gate
+        run: |
+          # The gate has just rewritten both files from the proved binary. A difference means that the commit names
+          # another binary, or another set of killed mutations, than the one its sources give.
+          changed=$(git status --porcelain --untracked-files=all -- rattle/core/manifest.sha256 rattle/core/mutations.tsv)
+          if [ -n "$changed" ]; then
+            echo "::error::the cold gate wrote another manifest or register than the commit has. Run the gate locally and commit both files."
+            git --no-pager diff -- rattle/core/manifest.sha256 rattle/core/mutations.tsv
+            exit 1
+          fi
+
+      - name: The mechanical review report (review-pack)
+        # A report for the reviewer, not a gate: the verdicts are the steps above. It runs from the judge of the base,
+        # so it is safe after a refused boundary too.
+        if: always() && github.event_name == 'pull_request' && steps.boundary.outputs.judge != ''
+        env:
+          JUDGE: ${{ steps.boundary.outputs.judge }}
+        run: |
+          mkdir -p "$UNICORN_GATE_EVIDENCE"
+          code=0
+          "$JUDGE/rattle/tools/review-pack.sh" --base="$BASE_SHA" --head="$HEAD_SHA" \
+            >"$UNICORN_GATE_EVIDENCE/review-pack.md" || code=$?
+          echo "review-pack exited with $code (0 acceptable, 1 blocked, 2 could not judge)"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## unicorn cold gate"
+            echo '```'
+            grep -E '^=== |GATE|FAILED' "$UNICORN_GATE_EVIDENCE/gate.log" 2>/dev/null || echo "the gate did not run"
+            echo '```'
+            cat "$UNICORN_GATE_EVIDENCE/review-pack.md" 2>/dev/null || true
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Stop the Bazel server
+        # Only when the gate started: before that, nothing of the commit may run after a refused boundary.
+        if: always() && steps.gate.conclusion != 'skipped'
+        run: rattle/run shutdown
+
+      - name: Upload the evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          # exec.json is the Bazel execution log that --cold was judged on; `needed` lists the rows required from it.
+          name: unicorn-cold-gate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/unicorn-evidence/
+            ${{ runner.temp }}/unicorn-metrics/**/runs.jsonl
+          if-no-files-found: warn
+          retention-days: 30

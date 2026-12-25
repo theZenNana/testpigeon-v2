@@ -1,0 +1,18 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "{{slug}}_model",
+    proved = True,
+    visibility = ["//visibility:public"],
+    deps = [
+        "//rules/{{NN}}-{{slug}}/{{slug}}_wire",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "{{slug}}_model_test",
+    size = "small",
+    crate = ":{{slug}}_model",
+    proved = True,
+)

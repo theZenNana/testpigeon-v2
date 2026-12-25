@@ -1,0 +1,12 @@
+//! One run on the machine code. The proofs cover the rules, and the vectors of the domain cover the binary.
+
+use crate::decide;
+use {{slug}}_wire::{Facts, Verdict};
+
+#[test]
+#[partial]
+fn decides_on_machine_code() {
+    assert!(matches!(decide(&Facts { points: 50, is_blocked: false }), Verdict::Accept));
+    assert!(matches!(decide(&Facts { points: 49, is_blocked: false }), Verdict::Review));
+    assert!(matches!(decide(&Facts { points: 4294967295, is_blocked: true }), Verdict::Reject));
+}

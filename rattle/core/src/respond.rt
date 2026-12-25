@@ -1,51 +1,53 @@
-//! Dispecerul, fără intrări sau ieșiri: [req_id u64LE][op u8][date] -> [req_id u64LE][op u8][răspuns], sau nimic.
+//! The dispatcher, without I/O:
+//! [req u64LE][domain u8][op u8][payload] -> [req u64LE][domain u8][op u8][answer], or nothing.
+//! On the wire `main.rt` reads and writes the length [len u32LE] first, so the full header is 14 bytes (`v2-14`).
 
-use tp2_wire::{put_u8, put_u64, unwrap_frame};
+use tp2_wire::{put_u8, put_u64, unwrap_body};
 
 pub const MAX_FRAME: usize = 8 * 1024 * 1024;
-const PING: u8 = 0;
 
-/// The operations of the qualification, of the queue, of the catalog, and those of the forms.
+/// Applies to domain 0, the core. Operation 0, `ping`, repeats its payload; any other is refused.
 #[total]
-fn is_op(op: u8) -> bool
-    ensures { result ≡ specs.is_op op }
+fn ping(op: u8, payload: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.ping op payload.now }
 {
-    tp2_qualify_wire::is_op(op) || tp2_queue_wire::is_op(op) || tp2_catalog_wire::is_op(op) || tp2_admit_wire::is_op(op)
+    if op != 0 {
+        return None;
+    }
+    let mut out = Vec::new();
+    out.extend_from_slice(payload);
+    Some(out)
 }
 
+/// Applies to every other domain, which has the number of its directory in rules/. An unknown domain is refused, and so is an
+/// operation that its domain does not have: before the batch is read, so also with no records.
 #[total]
-fn handle_batch(op: u8, payload: &[u8]) -> Option<Vec<u8>>
-    ensures { result ≡ specs.handle_batch op payload.now }
+fn rules(domain: u8, op: u8, payload: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.rules domain op payload.now }
 {
-    if tp2_admit_wire::is_op(op) {
-        return tp2_admit_wire::handle_batch(op, payload);
+    match domain {
+        1 => if tp2_qualify_wire::is_op(op) { tp2_qualify_wire::handle_batch(op, payload) } else { None },
+        2 => if tp2_queue_wire::is_op(op) { tp2_queue_wire::handle_batch(op, payload) } else { None },
+        3 => if tp2_catalog_wire::is_op(op) { tp2_catalog_wire::handle_batch(op, payload) } else { None },
+        4 => if tp2_admit_wire::is_op(op) { tp2_admit_wire::handle_batch(op, payload) } else { None },
+        _ => None,
     }
-    if tp2_catalog_wire::is_op(op) {
-        return tp2_catalog_wire::handle_batch(op, payload);
-    }
-    if tp2_queue_wire::is_op(op) { tp2_queue_wire::handle_batch(op, payload) } else { tp2_qualify_wire::handle_batch(op, payload) }
 }
 
-/// `ping` repetă octeții primiți. O operație necunoscută e refuzată înainte de lot, deci și cu zero înregistrări.
+/// Applies to every complete frame, whose length `main.rt` has already read. The answer repeats the request header.
 #[total]
 pub fn respond(body: &[u8]) -> Option<Vec<u8>>
     ensures { result ≡ specs.respond body.now }
 {
-    let (req_id, op, payload) = unwrap_frame(body)?;
-    if op == PING {
-        let mut out = Vec::new();
-        put_u64(&mut out, req_id);
-        put_u8(&mut out, PING);
-        out.extend_from_slice(payload);
-        return Some(out);
-    }
-    if !is_op(op) {
-        return None;
-    }
-    let answers = handle_batch(op, payload)?;
+    let (req, domain, op, payload) = unwrap_body(body)?;
+    let answer = match domain {
+        0 => ping(op, payload)?,
+        _ => rules(domain, op, payload)?,
+    };
     let mut out = Vec::new();
-    put_u64(&mut out, req_id);
+    put_u64(&mut out, req);
+    put_u8(&mut out, domain);
     put_u8(&mut out, op);
-    out.extend_from_slice(&answers);
+    out.extend_from_slice(&answer);
     Some(out)
 }

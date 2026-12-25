@@ -1,8 +1,8 @@
-# expect: get_bool.*has goals
-# Un flag e 0 sau 1. Mutația primește și 2.
+# expect: `get_bool` has goals
+# A bool is exactly 0 or 1. The mutation also accepts 2 as true.
 --- a/rules/00-wire/src/lib.rt
 +++ b/rules/00-wire/src/lib.rt
-@@ -31,7 +31,7 @@
+@@ -41,7 +41,7 @@
      let (tag, rest) = get_u8(b)?;
      if tag == 0 {
          Some((false, rest))

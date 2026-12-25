@@ -1,5 +1,5 @@
-# expect: expected type.*◌≡◌.*0 2|CleanEof|BadFrame
-# Un cadru peste limită dă codul 2. Mutația iese cu 0.
+# expect: expected type.*◌≡◌.*0 2
+# An oversized frame exits with 2. The mutation exits with 0.
 --- a/core/src/main.rt
 +++ b/core/src/main.rt
 @@ -117,7 +117,7 @@

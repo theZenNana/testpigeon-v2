@@ -1,0 +1,11 @@
+# expect: decision-decide.*has goals
+# The threshold itself is accepted. The mutation sends it to a review.
+--- a/rules/{{NN}}-{{slug}}/{{slug}}_model/src/decision.rt
++++ b/rules/{{NN}}-{{slug}}/{{slug}}_model/src/decision.rt
+@@ -13,5 +13,5 @@
+     if facts.is_blocked {
+         return Verdict::Reject;
+     }
+-    if facts.points >= THRESHOLD { Verdict::Accept } else { Verdict::Review }
++    if facts.points > THRESHOLD { Verdict::Accept } else { Verdict::Review }
+ }

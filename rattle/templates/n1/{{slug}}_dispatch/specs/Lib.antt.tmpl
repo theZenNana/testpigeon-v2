@@ -1,0 +1,11 @@
+use Rattle.{{slug}}_model.specs as model
+use Rattle.{{slug}}_wire.specs as wire
+from Rattle.{{wire_crate}}.specs use then
+from RattleGenerated.Prelude use List, None, Option, cond, eqb, ℕ
+
+-- Operation 1 is `decide`. Any other is refused, and so is a payload that is not exactly one request.
+abbrev pub dispatch : (op : ℕ) → List ℕ → Option (List ℕ)
+dispatch op payload =
+    cond (eqb op 1)
+      (then (wire.decide_request payload) λ facts. wire.decide_reply_bytes (model.decide facts))
+      None

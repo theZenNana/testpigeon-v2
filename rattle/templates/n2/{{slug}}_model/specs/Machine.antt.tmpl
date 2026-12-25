@@ -1,0 +1,72 @@
+-- The state machine. The values are written here and never taken from the code. proofs/Lib.antt proves its three laws:
+-- `init_valid`, `step_preserves` and `terminal_absorbing`.
+
+from Rattle.{{slug}}_wire.types use codec-Event, codec-Outcome, codec-Stage, codec-State, codec-Transition
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, eqb, false, leb, ltb, true, ℕ, ◌+◌, ◌-◌
+
+-- The most items that may be open at once.
+abbrev pub max_open : ℕ
+max_open = 100
+
+abbrev pub at : codec-Stage → ℕ → codec-State
+at stage open_items = record { stage = stage; open_items = open_items; }
+
+-- A new record is a draft without items.
+abbrev pub init : codec-State
+init = at codec-Stage.Draft 0
+
+-- The invariant: only an active record has open items, and never more than the limit.
+abbrev pub valid_at : codec-Stage → ℕ → Bool
+valid_at codec-Stage.Draft items = eqb items 0
+valid_at codec-Stage.Active items = leb items max_open
+valid_at codec-Stage.Closed items = eqb items 0
+valid_at codec-Stage.Cancelled items = eqb items 0
+
+abbrev pub valid : codec-State → Bool
+valid state = valid_at state.stage state.open_items
+
+abbrev pub terminal : codec-Stage → Bool
+terminal codec-Stage.Draft = false
+terminal codec-Stage.Active = false
+terminal codec-Stage.Closed = true
+terminal codec-Stage.Cancelled = true
+
+abbrev pub from_draft : codec-Event → Option codec-State
+from_draft codec-Event.Activate = Some (at codec-Stage.Active 0)
+from_draft codec-Event.AddItem = None
+from_draft codec-Event.FinishItem = None
+from_draft codec-Event.Close = None
+from_draft codec-Event.Cancel = Some (at codec-Stage.Cancelled 0)
+
+abbrev pub from_active : ℕ → codec-Event → Option codec-State
+from_active _ codec-Event.Activate = None
+from_active items codec-Event.AddItem = cond (ltb items max_open) (Some (at codec-Stage.Active (items + 1))) None
+from_active items codec-Event.FinishItem = cond (ltb 0 items) (Some (at codec-Stage.Active (items - 1))) None
+from_active items codec-Event.Close = cond (eqb items 0) (Some (at codec-Stage.Closed 0)) None
+from_active _ codec-Event.Cancel = Some (at codec-Stage.Cancelled 0)
+
+-- None is an event that is not allowed. The state then stays as it was.
+abbrev pub step_at : codec-Stage → ℕ → codec-Event → Option codec-State
+step_at codec-Stage.Draft _ event = from_draft event
+step_at codec-Stage.Active items event = from_active items event
+step_at codec-Stage.Closed _ _ = None
+step_at codec-Stage.Cancelled _ _ = None
+
+abbrev pub step : codec-State → codec-Event → Option codec-State
+step state event = step_at state.stage state.open_items event
+
+abbrev pub outcome : Option codec-State → codec-Outcome
+outcome None = codec-Outcome.Refused
+outcome (Some next) = codec-Outcome.Moved next
+
+-- Without a stored state the record starts as a new one.
+abbrev pub stored : Option codec-State → codec-State
+stored None = init
+stored (Some state) = state
+
+-- A state that breaks the invariant is reported and never moved.
+abbrev pub advance : codec-Transition → codec-Outcome
+advance transition =
+    cond (valid (stored transition.state))
+      (outcome (step (stored transition.state) transition.event))
+      codec-Outcome.InvalidState

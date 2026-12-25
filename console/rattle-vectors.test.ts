@@ -40,7 +40,13 @@ import {
 } from './store.ts';
 import type { View } from './views.ts';
 
-const FILES = ['01-calificare', '02-queue', '03-catalog', '04-admit'].map((domain) => fileURLToPath(new URL(`../rattle/rules/${domain}/tests/vectors.jsonl`, import.meta.url)));
+const ALL_DOMAINS = ['01-calificare', '02-queue', '03-catalog', '04-admit'] as const;
+const FILTER_DOMAIN = process.env.TP2_VECTOR_DOMAIN;
+if (FILTER_DOMAIN !== undefined && !(ALL_DOMAINS as readonly string[]).includes(FILTER_DOMAIN)) {
+  throw new Error(`INFRA_ERROR: unknown TP2_VECTOR_DOMAIN=${FILTER_DOMAIN}`);
+}
+const ACTIVE_DOMAINS = FILTER_DOMAIN ? [FILTER_DOMAIN] : [...ALL_DOMAINS];
+const FILES = ACTIVE_DOMAINS.map((domain) => fileURLToPath(new URL(`../rattle/rules/${domain}/tests/vectors.jsonl`, import.meta.url)));
 const COUNTS = {
   isLiteModel: 46, isFlowModel: 47, readRoutes: 1, eligibleModels: 24, executionModel: 312, acceptedDecision: 216, readStageProof: 350, agentVisualProof: 5,
   reviews: 200, modelStage: 46, nextStage: 4, stageModel: 300, scenarioState: 500, card: 250, enqueue: 350, continueFull: 60,
@@ -50,7 +56,7 @@ const COUNTS = {
   zones: 30, groups: 40, plan: 290, spec: 64, recording: 136, form: 381,
   ask: 2333, listCases: 258, startBatch: 350, batchStatus: 46, caseReview: 7, caseCorrection: 7,
 };
-const skip = existsSync(BINARY) || process.env.TP2_REQUIRE_BINARY === '1' ? false : 'lipsește rattle/bin/tp2_core: rulează rattle/run gate';
+const skip = existsSync(BINARY) || process.env.TP2_REQUIRE_BINARY === '1' ? false : 'the installed binary is missing: run rattle/run gate';
 const root = mkdtempSync(join(tmpdir(), 'rattle-vectors-'));
 after(() => rmSync(root, { recursive: true, force: true }));
 
@@ -146,7 +152,9 @@ const number = (_: string, value: unknown) =>
   typeof value === 'object' && value !== null && '$bits' in value ? Buffer.from((value.$bits as string).slice(2), 'hex').readDoubleBE() : value;
 const vectors = FILES.flatMap((file) => readFileSync(file, 'utf8').trimEnd().split('\n')).map((line) => JSON.parse(line, number) as Vector);
 
+const activeRules = new Set(vectors.map((vector) => vector.rule));
 for (const [rule, count] of Object.entries(COUNTS) as [Vector['rule'], number][]) {
+  if (FILTER_DOMAIN && !activeRules.has(rule)) continue;
   test(`${rule} answers as before on ${count} vectors`, { skip }, async () => {
     const mine = vectors.filter((vector) => vector.rule === rule);
     assert.equal(mine.length, count);
@@ -157,10 +165,12 @@ for (const [rule, count] of Object.entries(COUNTS) as [Vector['rule'], number][]
   });
 }
 
-test('the vectors have no other rule, and carry -0', () => {
-  assert.equal(vectors.length, Object.values(COUNTS).reduce((sum, count) => sum + count, 0));
-  assert.ok(vectors.some(({ rule, input }) => rule === 'acceptedDecision' && Object.is((input[0] as { score?: number } | null)?.score, -0)));
-});
+if (!FILTER_DOMAIN) {
+  test('the vectors have no other rule, and carry -0', () => {
+    assert.equal(vectors.length, Object.values(COUNTS).reduce((sum, count) => sum + count, 0));
+    assert.ok(vectors.some(({ rule, input }) => rule === 'acceptedDecision' && Object.is((input[0] as { score?: number } | null)?.score, -0)));
+  });
+}
 
 // JSON cannot carry NaN and the infinities: they reach the rule only as JavaScript numbers.
 test('a score of -0 counts as 0, and NaN or an infinity is refused', { skip }, () => {
@@ -296,19 +306,19 @@ test('a field of another type is refused, never converted', { skip }, () => {
   assert.deepEqual(ask({}), [{ refusal: undefined, step: undefined }]);
   for (const bad of [['large'], null, {}, 7, true]) {
     const why = JSON.stringify(bad);
-    for (const field of ['casePath', 'hash', 'engine', 'stage', 'model', 'mode']) assert.throws(() => ask({ [field]: bad }), /așteptam text/, `${field} ${why}`);
-    assert.throws(() => ask({}, bad as never), /așteptam text/, `saved ${why}`);
-    assert.throws(() => ask({}, undefined, [{ ...run, status: bad as never }]), /așteptam text/, `status ${why}`);
-    assert.throws(() => ask({ chain: { smallModel: bad, playwright: true } }), /așteptam text/, `chain ${why}`);
+    for (const field of ['casePath', 'hash', 'engine', 'stage', 'model', 'mode']) assert.throws(() => ask({ [field]: bad }), /expected a text/, `${field} ${why}`);
+    assert.throws(() => ask({}, bad as never), /expected a text/, `saved ${why}`);
+    assert.throws(() => ask({}, undefined, [{ ...run, status: bad as never }]), /expected a text/, `status ${why}`);
+    assert.throws(() => ask({ chain: { smallModel: bad, playwright: true } }), /expected a text/, `chain ${why}`);
     inStore([], (db) => {
-      assert.throws(() => db.enqueue([{ ...run, stage: bad as never }]), /așteptam text/, `enqueue ${why}`);
+      assert.throws(() => db.enqueue([{ ...run, stage: bad as never }]), /expected a text/, `enqueue ${why}`);
       assert.equal(db.list().length, 0);
     });
     assert.equal(acceptedDecision(bad), false, `decision ${why}`);
     assert.equal(isFlowModel(bad), false, `model ${why}`);
   }
-  for (const bad of ['da', null, {}, 1]) assert.throws(() => ask({ chain: { smallModel: 'sub/gpt-5.6-luna', playwright: bad } }), /așteptam da sau nu/);
-  for (const bad of [null, 'x', true]) assert.throws(() => ask({ chain: bad }), /așteptam un lanț/);
+  for (const bad of ['da', null, {}, 1]) assert.throws(() => ask({ chain: { smallModel: 'sub/gpt-5.6-luna', playwright: bad } }), /expected a boolean/);
+  for (const bad of [null, 'x', true]) assert.throws(() => ask({ chain: bad }), /expected a chain/);
 });
 
 test('a form or a selection with a field of another type is refused, never converted', { skip }, () => {
@@ -346,10 +356,11 @@ test('a form or a selection with a field of another type is refused, never conve
 
 test('a child process finds the program with only the environment runner.ts gives it', { skip }, () => {
   // An empty HOME: no settings of this machine, so the ids below come only from the rule.
-  // The gate's candidate is not installed yet, so only its two variables come along.
-  const { TP2_RATTLE_BIN, TP2_RATTLE_SHA } = process.env;
+  // The gate's candidate is not installed yet, so the root it waits in comes along.
+  const { UNICORN_ORACLE_ROOT } = process.env;
   const env = { ...childEnv('sub/gpt-5.6-luna', root, root, {}, 'k', { PATH: process.env.PATH, HOME: root }),
-    ...(TP2_RATTLE_BIN && { TP2_RATTLE_BIN, TP2_RATTLE_SHA, MSQA_OFFLINE: '1' }) };
+    ...(UNICORN_ORACLE_ROOT && { UNICORN_ORACLE_ROOT }) };
+  const preload = UNICORN_ORACLE_ROOT ? ['--import', fileURLToPath(new URL('../scripts/oracle-root.ts', import.meta.url))] : [];
   const code = `import('${new URL('./models.ts', import.meta.url).href}').then((it) => console.log(it.isLiteModel('sub/gpt-5.6-luna'), it.isLiteModel('x')))`;
-  assert.equal(execFileSync(process.execPath, ['--import', 'tsx', '-e', code], { env, encoding: 'utf8' }).trim(), 'true false');
+  assert.equal(execFileSync(process.execPath, ['--import', 'tsx', ...preload, '-e', code], { env, encoding: 'utf8' }).trim(), 'true false');
 });

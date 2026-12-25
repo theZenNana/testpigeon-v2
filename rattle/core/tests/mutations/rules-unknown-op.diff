@@ -1,0 +1,13 @@
+# expect: `respond-rules` has goals
+# An operation of another domain is refused, also with no records. The mutation hands it to the batch of domain 1.
+--- a/core/src/respond.rt
++++ b/core/src/respond.rt
+@@ -27,7 +27,7 @@
+     ensures { result ≡ specs.rules domain op payload.now }
+ {
+     match domain {
+-        1 => if tp2_qualify_wire::is_op(op) { tp2_qualify_wire::handle_batch(op, payload) } else { None },
++        1 => tp2_qualify_wire::handle_batch(op, payload),
+         2 => if tp2_queue_wire::is_op(op) { tp2_queue_wire::handle_batch(op, payload) } else { None },
+         3 => if tp2_catalog_wire::is_op(op) { tp2_catalog_wire::handle_batch(op, payload) } else { None },
+         4 => if tp2_admit_wire::is_op(op) { tp2_admit_wire::handle_batch(op, payload) } else { None },

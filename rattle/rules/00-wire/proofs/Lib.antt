@@ -1,8 +1,14 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
+
 from Rattle.core.specs.Lemmas.Auto use auto
-from std.List use append-nil, append_assoc
+from Rattle.tp2_wire.specs.Lemmas.Cell use bool_inverse, cell_inverse, cell_roundtrip, le_inverse, u32_inverse
+from Rattle.tp2_wire.specs.Lemmas.Compose use
+    bool_reads, bytes_reads, field, i128_reads, i64_reads, last, list_reads, message, option_reads, score_reads, u32_reads,
+    u64_reads, u8_reads
 from Rattle.tp2_wire.specs.Lemmas.Roundtrip use
-    bool_inverse, bool_roundtrip, cell_inverse, cell_roundtrip, i64_roundtrip, le_inverse, le_len,
-    le_roundtrip, u32_inverse, u32_roundtrip, u64_roundtrip, u8_roundtrip
+    bool_roundtrip, bytes_roundtrip, frame_roundtrip, i128_roundtrip, i64_roundtrip, score_roundtrip, u32_roundtrip,
+    u64_roundtrip, u8_roundtrip
+from std.List use append-nil, append_assoc
+
 pub ruleset default_tactic = (auto, append-nil, append_assoc)

@@ -1,0 +1,16 @@
+//! One run on the machine code. The proofs cover the rules, and the vectors of the domain cover the binary.
+
+use crate::advance;
+use {{slug}}_wire::{Event, Outcome, Stage, State, Transition};
+
+#[test]
+#[partial]
+fn steps_on_machine_code() {
+    let full = State { stage: Stage::Active, open_items: 100 };
+    let over = State { stage: Stage::Active, open_items: 101 };
+    let closed = State { stage: Stage::Closed, open_items: 0 };
+    assert!(matches!(advance(&Transition { state: None, event: Event::Activate }), Outcome::Moved(_)));
+    assert!(matches!(advance(&Transition { state: Some(full), event: Event::AddItem }), Outcome::Refused));
+    assert!(matches!(advance(&Transition { state: Some(over), event: Event::FinishItem }), Outcome::InvalidState));
+    assert!(matches!(advance(&Transition { state: Some(closed), event: Event::Cancel }), Outcome::Refused));
+}

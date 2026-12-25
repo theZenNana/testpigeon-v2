@@ -3,7 +3,7 @@
 // for example rattle/rules/01-calificare/tp2_qualify_wire. Encoders only copy fields, and a field of another type than its
 // rule reads throws; the rules are in rattle/rules.
 import { createHash } from 'node:crypto';
-import { call, locate, MAX_FRAME, verify } from './rattle-transport.ts';
+import { call, HEADER, locate, MAX_BATCH, MAX_FRAME, rattleStatus, verify } from './rattle-transport.ts';
 import type { Review, Run, Stage } from './store.ts';
 
 export { ping } from './rattle-transport.ts';
@@ -13,7 +13,7 @@ export const BINARY = locate().binary;
 // ---- Rule calls: rattle/rules/00-wire. A text has its length before it, an optional field a flag, a list its count.
 
 const wrong = (wanted: string, value: unknown) =>
-  new TypeError(`Rattle: așteptam ${wanted}, nu ${value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value}`);
+  new TypeError(`Rattle: expected ${wanted}, not ${value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value}`);
 
 const whole = (value: number, max: number) => {
   if (!Number.isSafeInteger(value) || value < 0 || value > max) throw new TypeError(`Rattle: expected an integer from 0 to ${max}`);
@@ -41,27 +41,27 @@ export class Request {
   u32 = (value: number) => { whole(value, 0xffff_ffff); const at = this.room(4); this.bytes.writeUInt32LE(value, at); };
   /** An id or a place in a list. */
   u64 = (value: number) => {
-    if (!Number.isSafeInteger(value) || value < 0) throw wrong('un număr întreg pozitiv', value);
+    if (!Number.isSafeInteger(value) || value < 0) throw wrong('a whole number from 0', value);
     const at = this.room(8);
     this.bytes.writeBigUInt64LE(BigInt(value), at);
   };
   i64 = (value: number | bigint) => {
-    if (typeof value === 'bigint' ? BigInt.asIntN(64, value) !== value : !Number.isSafeInteger(value)) throw wrong('un întreg pe 64 de biți', value);
+    if (typeof value === 'bigint' ? BigInt.asIntN(64, value) !== value : !Number.isSafeInteger(value)) throw wrong('a 64-bit integer', value);
     const at = this.room(8);
     this.bytes.writeBigInt64LE(BigInt(value), at);
   };
   /** The IEEE-754 bits as they are; Rattle counts -0 as 0. */
   score = (value: number) => {
-    if (typeof value !== 'number') throw wrong('un scor', value);
+    if (typeof value !== 'number') throw wrong('a score', value);
     const at = this.room(8);
     this.bytes.writeDoubleLE(value, at);
   };
   flag = (value: boolean) => {
-    if (typeof value !== 'boolean') throw wrong('da sau nu', value);
+    if (typeof value !== 'boolean') throw wrong('a boolean', value);
     this.u8(value ? 1 : 0);
   };
   word = (value: string) => {
-    if (typeof value !== 'string') throw wrong('text', value);
+    if (typeof value !== 'string') throw wrong('a text', value);
     const size = Buffer.byteLength(value);
     this.u32(size);
     const at = this.room(size);
@@ -73,7 +73,7 @@ export class Request {
     if (value !== undefined) write(value);
   };
   list = <T>(values: readonly T[], write: (value: T) => void) => {
-    if (!Array.isArray(values)) throw wrong('o listă', values);
+    if (!Array.isArray(values)) throw wrong('a list', values);
     this.u32(values.length);
     values.forEach((value) => write(value));
   };
@@ -95,7 +95,7 @@ export class Reply {
   private take(size: number) {
     const from = this.at;
     this.at += size;
-    if (this.at > this.bytes.length) throw new Error('Rattle: răspuns invalid');
+    if (this.at > this.bytes.length) throw new Error('Rattle: the reply ends early');
     return from;
   }
   u8 = () => this.bytes.readUInt8(this.take(1));
@@ -111,16 +111,16 @@ export class Reply {
   maybe = <T>(read: () => T) => (this.flag() ? read() : undefined);
   oneOf = <T>(names: readonly T[]) => {
     const code = this.u8();
-    if (code >= names.length) throw new Error('Rattle: cod necunoscut în răspuns');
+    if (code >= names.length) throw new Error('Rattle: unknown code in the reply');
     return names[code];
   };
   known = <T>(names: readonly (T | undefined)[]) => {
     const name = this.oneOf(names);
-    if (name === undefined) throw new Error('Rattle: cod necunoscut în răspuns');
+    if (name === undefined) throw new Error('Rattle: unknown code in the reply');
     return name;
   };
   end() {
-    if (this.at !== this.bytes.length) throw new Error('Rattle: octeți în plus în răspuns');
+    if (this.at !== this.bytes.length) throw new Error('Rattle: bytes left in the reply');
   }
 }
 
@@ -140,20 +140,18 @@ function frozen<T>(value: T): T {
 }
 
 function ask<I, O>({ op, write, read }: Rule<I, O>, inputs: readonly I[]): O[] {
-  const binary = verify();
+  const { sha256 } = rattleStatus().pid === undefined ? verify() : locate();
   const asked = inputs.map((input) => {
     const request = new Request();
     write(request, input);
     const record = request.done();
-    return { input, record, key: `${binary.sha256} ${op} ${createHash('sha256').update(record).digest('base64')}` };
+    return { input, record, key: `${sha256} ${op} ${createHash('sha256').update(record).digest('base64')}` };
   });
   if (memory.size > MEMORY) { older = memory; memory = new Map(); }
   for (const { key } of asked) if (!memory.has(key) && older.has(key)) memory.set(key, older.get(key));
   const missing = [...new Map(asked.filter(({ key }) => !memory.has(key)).map((it) => [it.key, it])).values()];
   if (missing.length) {
     // Split records into <= 8 MiB frames and send frames in <= 64 MiB batches so large histories/catalogs never hit transport caps.
-    const HEADER = 13;
-    const MAX_BATCH = 8 * MAX_FRAME;
     const lots: (typeof missing)[] = [];
     let size = Infinity;
     for (const it of missing) {
@@ -168,7 +166,7 @@ function ask<I, O>({ op, write, read }: Rule<I, O>, inputs: readonly I[]): O[] {
     let batchSize = 0;
     const flush = () => {
       if (!batch.length) return;
-      replies.push(...call(batch, binary));
+      replies.push(...call(batch));
       batch = [];
       batchSize = 0;
     };
@@ -179,10 +177,12 @@ function ask<I, O>({ op, write, read }: Rule<I, O>, inputs: readonly I[]): O[] {
       batchSize += framed;
     }
     flush();
+    // The gate may install another binary meanwhile, and its answers do not belong under this digest.
+    if (locate().sha256 !== sha256) throw new Error('Rattle: the binary changed during the call');
     // All replies are read before any is kept.
     const answers = lots.flatMap((lot, index) => {
       const reply = new Reply(replies[index]);
-      if (reply.u32() !== lot.length) throw new Error('Rattle: alt antet în răspuns');
+      if (reply.u32() !== lot.length) throw new Error('Rattle: the reply has another number of records');
       const found = lot.map(({ key, input }) => [key, frozen(read(reply, input))] as const);
       reply.end();
       return found;
@@ -359,7 +359,7 @@ const requestRecord = (to: Request) => (run: Run) => {
   to.word(run.casePath); to.word(run.hash === undefined ? '' : run.hash); to.flag(run.recording !== undefined);
   to.maybe(run.engine, to.word); to.maybe(run.stage, to.word); to.maybe(run.model, to.word); to.maybe(run.mode, to.word);
   to.maybe(run.chain, (chain: Partial<NonNullable<Run['chain']>>) => {
-    if (typeof chain !== 'object' || chain === null) throw wrong('un lanț', chain);
+    if (typeof chain !== 'object' || chain === null) throw wrong('a chain', chain);
     to.maybe(chain.smallModel, to.word); to.maybe(chain.playwright, to.flag);
   });
   to.flag(run.verifyDb === true);

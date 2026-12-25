@@ -1,0 +1,13 @@
+# expect: `dispatch` has goals
+# The domain knows only operation 1. The mutation also answers 0.
+--- a/rules/{{NN}}-{{slug}}/{{slug}}_dispatch/src/lib.rt
++++ b/rules/{{NN}}-{{slug}}/{{slug}}_dispatch/src/lib.rt
+@@ -11,7 +11,7 @@
+ pub fn dispatch(op: u8, payload: &[u8]) -> Option<Vec<u8>>
+     ensures { result ≡ specs.dispatch op payload.now }
+ {
+-    if op != 1 {
++    if op > 1 {
+         return None;
+     }
+     let transition = advance_request(payload)?;

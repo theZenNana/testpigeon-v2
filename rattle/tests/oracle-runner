@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# The tests that judge one binary. Only tools/oracle.sh starts it, and says in UNICORN_ORACLE_ROOT where that binary is.
+# Usage: tests/oracle-runner [--domain <directory>]
+#   a legacy domain, core or the wire crate   the tests of the console (filtered to that domain for 01..04)
+#   a domain with tests/*.test.ts             those tests, written from the kit's template
+#   without --domain                          all of them (every generated domain must have tests/*.test.ts)
+# Exits with 0 when every suite passed, 1 when a suite failed cleanly with AssertionError and no infra sign, and 2 on any
+# infrastructure/setup/unexpected error. Each suite is classified independently before aggregation.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+infra() { echo "INFRA_ERROR: oracle-runner: $*" >&2; exit 2; }
+
+domain=''
+case $#:${1:-} in
+0:) ;;
+2:--domain) domain=${2%/} ;;
+*) infra "usage: tests/oracle-runner [--domain <directory>]" ;;
+esac
+[ -n "${UNICORN_ORACLE_ROOT:-}" ] || infra "no binary to judge: start this with rattle/run oracle"
+
+legacy='' legacy_domain='' files=()
+wire_path=$(jq -r '.wirePath' unicorn.config.json) || infra "unicorn.config.json cannot be read"
+
+if [ -z "$domain" ] && [ $# -eq 0 ]; then
+    legacy=1
+    # Every non-legacy domain directory under rules/ (excluding wirePath) must have at least one oracle test file.
+    for dir in rules/*/; do
+        dir=${dir%/}
+        [ -d "$dir" ] || continue
+        [[ "$wire_path/" != "$dir"/* ]] || continue
+        is_legacy=$(jq -r --arg d "$dir" 'if (.legacyDomains // [] | map("rules/" + .) | index($d)) then "yes" else "no" end' unicorn.config.json) ||
+            infra "unicorn.config.json cannot be read"
+        if [ "$is_legacy" = no ]; then
+            mapfile -t dom_files < <(find "$dir" -path '*/tests/*.test.ts' -type f | LC_ALL=C sort)
+            [ ${#dom_files[@]} -gt 0 ] || infra "$dir has no tests/*.test.ts and is not in legacyDomains"
+            files+=("${dom_files[@]}")
+        fi
+    done
+else
+    [ -d "$domain" ] || domain=rules/$domain
+    [[ $domain != *..* && $domain != /* && $domain != rules/ && -d $domain ]] || infra "the domain $domain is missing"
+    mapfile -t files < <(find "$domain" -path '*/tests/*.test.ts' -type f | LC_ALL=C sort)
+    kind=$(jq -r --arg domain "$domain" \
+        'if [.wirePath, "core"] | index($domain) then "core"
+         elif (.legacyDomains // [] | map("rules/" + .) | index($domain)) then "legacy-domain"
+         else "generated" end' \
+        unicorn.config.json) || infra "unicorn.config.json cannot be read"
+    case $kind in
+    core) legacy=1 ;;
+    legacy-domain)
+        legacy=1
+        legacy_domain=${domain#rules/}
+        ;;
+    generated)
+        [ ${#files[@]} -gt 0 ] || infra "$domain has no tests/*.test.ts and is not in legacyDomains"
+        ;;
+    esac
+fi
+
+export MSQA_OFFLINE=1 TP2_REQUIRE_BINARY=1
+judge=(--test --test-isolation=none --test-reporter=spec)
+preload=(--import ./scripts/oracle-root.ts)
+out=$(mktemp -d)
+trap 'rm -f "$out"/[0-9]*; rmdir "$out"' EXIT
+pids=()
+names=()
+# Run each suite in its own process with its own output file so failures are classified independently.
+if [ -n "$legacy" ]; then
+    if [ -n "$legacy_domain" ]; then
+        (cd .. && exec env "TP2_VECTOR_DOMAIN=$legacy_domain" node --import tsx "${preload[@]}" "${judge[@]}" console/rattle-vectors.test.ts) >"$out/${#pids[@]}" 2>&1 &
+        pids+=($!)
+        names+=("vectors:$legacy_domain")
+    else
+        for name in rattle rattle-vectors; do
+            (cd .. && exec node --import tsx "${preload[@]}" "${judge[@]}" "console/$name.test.ts") >"$out/${#pids[@]}" 2>&1 &
+            pids+=($!)
+            names+=("console/$name.test.ts")
+        done
+    fi
+fi
+if [ ${#files[@]} -gt 0 ]; then
+    node "${judge[@]}" "${files[@]}" >"$out/${#pids[@]}" 2>&1 &
+    pids+=($!)
+    names+=("domains")
+fi
+
+infra_signs='INFRA_ERROR|InfraError|bwrap:|timed out|ETIMEDOUT|SIGKILL|SIGTERM|SIGABRT|SIGSEGV|EACCES|ENOENT|ENOMEM|spawnSync .* E|process exited with code [^01]|exited with code [2-9]|exited with code [0-9]{2,}|uncaughtException|ERR_WORKER'
+
+worst=0
+for at in "${!pids[@]}"; do
+    code=0
+    wait "${pids[at]}" || code=$?
+    cat "$out/$at"
+    if [ "$code" -eq 0 ]; then
+        continue
+    elif [ "$code" -eq 1 ]; then
+        if grep -qE -- "$infra_signs" "$out/$at" || ! grep -q 'AssertionError' "$out/$at"; then
+            echo "INFRA_ERROR: oracle-runner: suite ${names[at]} exited 1 without clean AssertionError" >&2
+            worst=2
+        elif [ "$worst" -lt 1 ]; then
+            worst=1
+        fi
+    else
+        echo "INFRA_ERROR: oracle-runner: suite ${names[at]} exited with $code" >&2
+        worst=2
+    fi
+done
+exit "$worst"

@@ -1,33 +1,91 @@
 #!/usr/bin/env bash
-# Singura comandă pentru nucleul Rattle. Fiecare ramură doar pornește unealta ei din tools/.
+# The only command for the Rattle core. Each branch just starts its tool from tools/.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
+
+fail() { echo "run: $*" >&2; exit 2; }
+
+# A tool is tools/<name>.sh, tools/<name>.ts or tools/<name>/index.ts. An absent one is an error, not a skipped command.
+tool() {
+    if [ -f "tools/$1.sh" ]; then exec bash "tools/$1.sh" "${@:2}"; fi
+    if [ -f "tools/$1.ts" ]; then exec node "tools/$1.ts" "${@:2}"; fi
+    if [ -f "tools/$1/index.ts" ]; then exec node "tools/$1/index.ts" "${@:2}"; fi
+    fail "this kit has no tool for '$1' yet"
+}
 
 cmd=${1:-help}
 shift || true
 
 case $cmd in
-lint) exec node tools/lint.ts "$@" ;;
-dev) exec tools/b run "${1:-//core:tp2_core.dev}" -- "${@:2}" ;;
-test) exec tools/b test //rules/... ;;
+dev)
+    # The proof loop of one crate. With UNICORN_SLICE set, tools/b writes one telemetry row per run, with the kind `dev`
+    # and the function of --only, and tools/metrics.py counts the proof failures in a row on the same (slice, fn).
+    target=//core:tp2_core.dev
+    if [[ ${1:-} == //* ]]; then
+        target=$1
+        shift
+    fi
+    goal=$target previous=''
+    for word in "$@"; do
+        [[ $word != --only=* ]] || goal=${word#--only=}
+        [ "$previous" != --only ] || goal=$word
+        previous=$word
+    done
+    code=0
+    UNICORN_KIND=dev tools/b run "$target" -- "$@" || code=$?
+    # After a failure, a goal that is stuck gets the way out, not one more attempt of the same kind.
+    if [ "$code" -ne 0 ] && [ -n "${UNICORN_SLICE:-}" ] && [ -z "${UNICORN_NO_METRICS:-}" ] && [ -f tools/metrics.py ]; then
+        (
+            source tools/env.sh
+            # check-stuck exits with 1 when it finds a goal, so its rows are read, not its code.
+            stuck=$(python3 -I tools/metrics.py check-stuck --project "$UNICORN_PROJECT" --slice "$UNICORN_SLICE" 2>/dev/null) || true
+            jq -e --arg fn "$goal" 'select(.fn == $fn)' <<<"$stuck" >/dev/null 2>&1 || exit 0
+            cat >&2 <<TIP
+run: STUCK on $goal in slice $UNICORN_SLICE: the same proof keeps failing. Do not retry it as it is:
+  1. read the contract of $goal against specs/: the promise may be wrong, or stronger than the code;
+  2. extract the missing step into a lemma, in the lemmas/ of the crate or, for bytes and frames, in $UNICORN_WIRE_PATH/lemmas/;
+  3. prove the lemma alone with --only, then come back to $goal.
+TIP
+        ) || true
+    fi
+    exit "$code"
+    ;;
 build) exec tools/b build //core:tp2_core ;;
-oracle) exec tools/oracle.sh "$@" ;;
-mutate) exec tools/mutate.sh ;;
-gate) exec tools/gate.sh "$@" ;;
-check-pr) exec tools/check-pr.sh "$@" ;;
+test) exec tools/b test //... ;;
 shutdown) exec tools/b shutdown ;;
-*)
+conformance) exec node --test "$@" conformance/run.ts ;;
+selftest)
+    node tools/lint/index.ts --self
+    node tools/lint/index.ts --root . --skip-registry
+    if [ -f MANIFEST.sha256 ]; then bash tools/manifest.sh --check; fi
+    exec node --test "$@" tools/tests/*.test.ts conformance/run.ts
+    ;;
+audit) tool unicorn-audit "$@" ;;
+gate | lint | mutate | oracle | check-pr | review-pack | kit-sync | review-log | slice-summary | gen-wire | gen-dispatch | \
+    scaffold) tool "$cmd" "$@" ;;
+help | -h | --help)
     cat <<'HELP'
-Folosire: rattle/run <comandă>
-  lint [--self|--skip-registry]   regulile L01-L12, sub o secundă
-  dev [țintă.dev] [--only fn]     dovada unui singur crate, implicit //core:tp2_core.dev
-  test                            testele native, pe codul mașină dovedit
-  build                           binarul //core:tp2_core, dovedit și O3
-  oracle [binar] [sha256]         vectorii și testele de protocol pe un binar, în bwrap
-  mutate                          toate mutațiile, apoi core/mutations.tsv
-  gate [--cold]                   poarta în 7 pași; doar ea instalează binarul
+Usage: rattle/run <command>
+  lint [--self|--skip-registry]   the lint rules, in under a second
+  dev [target.dev] [--only fn]    the proof of a single crate, //core:tp2_core.dev by default. With UNICORN_SLICE
+                                  set, after 3 proof failures in a row on one function it says how to get unstuck
+  test                            the native tests, on the proven machine code
+  build                           the //core:tp2_core binary, proven and O3
+  oracle [--bin <path>] [--digest <sha256>] [--domain <dir>]
+                                  the vectors against a binary, in the sandbox
+  conformance                     the transport contracts
+  selftest                        kit self-check: lint --self, kit lint, manifest, and all tests
+  mutate                          every mutation, then core/mutations.tsv
+  gate [--cold]                   the full gate; only it installs the binary
   check-pr --base=<ref> [--head=<ref>] [--mode=auto|promise|impl]
-  shutdown                        oprește serverul Bazel
+  review-pack                     the mechanical report for a review
+  kit-sync --check [--kit <kit>]  the kit files are the ones in unicorn.lock
+  gen-wire, gen-dispatch          the codec and the router from schema.json
+  scaffold                        the skeleton of a new domain
+  review-log, slice-summary       the review and slice journals
+  audit                           repeated findings across all projects
+  shutdown                        stops the Bazel server
 HELP
     ;;
+*) fail "unknown command: $cmd; see rattle/run help" ;;
 esac

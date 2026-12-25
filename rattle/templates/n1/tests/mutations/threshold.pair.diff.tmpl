@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: decide
+# The threshold is 50. The pair raises it by one in the specification and in the code, so the proof still passes.
+--- a/rules/{{NN}}-{{slug}}/{{slug}}_model/specs/Decision.antt
++++ b/rules/{{NN}}-{{slug}}/{{slug}}_model/specs/Decision.antt
+@@ -5,7 +5,7 @@
+ 
+ -- The fewest points that are accepted without a review.
+ abbrev pub threshold : ℕ
+-threshold = 50
++threshold = 51
+ 
+ -- Blocked facts are rejected first. Then the threshold itself is accepted.
+ abbrev pub decide : codec-Facts → codec-Verdict
+--- a/rules/{{NN}}-{{slug}}/{{slug}}_model/src/decision.rt
++++ b/rules/{{NN}}-{{slug}}/{{slug}}_model/src/decision.rt
+@@ -3,7 +3,7 @@
+ use {{slug}}_wire::{Facts, Verdict};
+ 
+ /// The fewest points that are accepted without a review.
+-const THRESHOLD: u32 = 50;
++const THRESHOLD: u32 = 51;
+ 
+ /// Applies to every request. Blocked facts are rejected, whatever their points. Otherwise the threshold and anything
+ /// above it is accepted, and anything below it goes to a review.

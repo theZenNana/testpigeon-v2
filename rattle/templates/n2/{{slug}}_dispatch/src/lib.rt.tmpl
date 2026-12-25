@@ -1,0 +1,28 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The way into domain {{NN}}-{{slug}}: reads the payload, asks the rules and writes the answer. No rule lives here.
+
+use {{slug}}_model::advance;
+use {{slug}}_wire::{advance_reply_bytes, advance_request};
+
+/// Applies to every request that the core routes to this domain. The answer is the bytes of the reply. An unknown
+/// operation, or a payload with a wrong, missing or additional byte, gets none.
+pub fn dispatch(op: u8, payload: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.dispatch op payload.now }
+{
+    if op != 1 {
+        return None;
+    }
+    let transition = advance_request(payload)?;
+    advance_reply_bytes(&advance(&transition))
+}
+
+#[test]
+#[partial]
+fn answers_on_machine_code() {
+    // No stored state yet, and the event Activate.
+    let moved = dispatch(1, &[0, 0]).unwrap();
+    assert!(moved.len() == 6 && moved[0] == 0 && moved[1] == 1 && moved[2] == 0);
+    assert!(dispatch(0, &[0, 0]).is_none() && dispatch(1, &[0]).is_none());
+}

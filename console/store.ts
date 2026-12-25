@@ -516,7 +516,7 @@ export function openStore(filename: string) {
       model: `case requires model ${saved}`,
       busy: `case ${run.casePath} has an active run, and a full run shares its case with none`,
     }[reason]}`;
-    if (refusal === undefined) throw new Error('Rattle: refuz fără motiv');
+    if (refusal === undefined) throw new Error('Rattle: a refusal without a reason');
     return `run ${id}: ${{
       hash: 'needs the case hash, 64 lowercase hex',
       path: `path must match ${ROOT_CASE}`,

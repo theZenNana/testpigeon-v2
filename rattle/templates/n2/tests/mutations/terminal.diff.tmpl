@@ -1,0 +1,13 @@
+# expect: machine-step.*has goals
+# No event leads out of a terminal state. The mutation starts a closed or cancelled record again.
+--- a/rules/{{NN}}-{{slug}}/{{slug}}_model/src/machine.rt
++++ b/rules/{{NN}}-{{slug}}/{{slug}}_model/src/machine.rt
+@@ -41,7 +41,7 @@
+             Event::Cancel => Some(State { stage: Stage::Cancelled, open_items: 0 }),
+             _ => None,
+         },
+-        Stage::Closed | Stage::Cancelled => None,
++        Stage::Closed | Stage::Cancelled => Some(init()),
+     }
+ }
+ 

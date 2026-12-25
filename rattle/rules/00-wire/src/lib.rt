@@ -1,13 +1,22 @@
 #![targets("x86_64-linux")]
 #![total]
 
-//! Binary little-endian wire primitives: fixed-width scalars + length-prefixed cells.
-//! Proved once here; all domain crates compose these primitives without loops or invariants.
+//! The little-endian primitives, proven once. Generated codecs only compose them.
+//! The `v2-14` frame: [len u32][req u64][domain u8][op u8][payload]. `len` counts everything after itself.
 
-pub const MAX_FRAME: usize = 8 * 1024 * 1024;
+mod cell;
+mod codec;
+
+pub use cell::{get_cell, maybe_bool, maybe_i64, maybe_word, put_cell, word, words};
+pub use codec::{Bool, Bytes, Codec, I64, I128, List, Opt, Score, U8, U32, U64, decode, encode};
+
+/// The largest frame body accepted.
+pub const MAX_FRAME: u32 = 8388608;
+/// The bits of -0.0. Reading turns them into 0.
+const MINUS_ZERO: u64 = 0x8000000000000000;
 
 pub fn put_u8(out: &mut Vec<u8>, v: u8)
-    ensures { out.new ≡ out.old ++ [ v ] }
+    ensures { out.new ≡ out.old ++ specs.enc_u8 v }
 {
     out.push(v);
 }
@@ -19,6 +28,7 @@ pub fn get_u8(b: &[u8]) -> Option<(u8, &[u8])>
     Some((*x, rest))
 }
 
+/// A bool is exactly 0 or 1. Any other byte refuses the read.
 pub fn put_bool(out: &mut Vec<u8>, v: bool)
     ensures { out.new ≡ out.old ++ specs.enc_bool v }
 {
@@ -77,114 +87,152 @@ pub fn get_i64(b: &[u8]) -> Option<(i64, &[u8])>
     Some((i64::from_le_bytes(*chunk), rest))
 }
 
-pub fn put_cell(out: &mut Vec<u8>, bytes: &[u8]) -> bool
-    ensures {
-        elim result [
-          | true ↦ (length bytes.now < 4294967296) × (out.new ≡ out.old ++ specs.enc_cell bytes.now)
-          | false ↦ (4294967296 ≤ length bytes.now) × (out.new ≡ out.old)
-        ]
-    }
+pub fn put_i128(out: &mut Vec<u8>, v: i128)
+    ensures { out.new ≡ out.old ++ specs.enc_i128 v }
 {
-    if bytes.len() > u32::MAX as usize {
-        return false;
+    out.extend_from_slice(&v.to_le_bytes());
+}
+
+pub fn get_i128(b: &[u8]) -> Option<(i128, &[u8])>
+    ensures { specs.val result ≡ specs.get_i128 b.now }
+{
+    let (chunk, rest) = b.split_first_chunk::<16>()?;
+    Some((i128::from_le_bytes(*chunk), rest))
+}
+
+/// Infinities and NaN have every exponent bit set. As plain integers they are above any threshold, so they never get in.
+pub fn is_finite(bits: u64) -> bool
+    ensures { result ≡ specs.is_finite bits }
+{
+    if bits < 0x8000000000000000 {
+        bits < 0x7ff0000000000000
+    } else {
+        bits < 0xfff0000000000000
     }
-    put_u32(out, bytes.len() as u32);
+}
+
+/// A finite score is its IEEE-754 bits, unchanged except for -0, which becomes 0. Its range is judged by the rule.
+pub fn get_score(b: &[u8]) -> Option<(u64, &[u8])>
+    ensures { specs.val result ≡ specs.get_score b.now }
+{
+    let (bits, rest) = get_u64(b)?;
+    if !is_finite(bits) {
+        return None;
+    }
+    Some((if bits == MINUS_ZERO { 0 } else { bits }, rest))
+}
+
+pub fn put_score(out: &mut Vec<u8>, bits: u64)
+    ensures { out.new ≡ out.old ++ specs.enc_score bits }
+{
+    put_u64(out, bits);
+}
+
+/// The length in front of a text or a list. Above `max` it refuses before any element is read.
+pub fn get_count(b: &[u8], max: u32) -> Option<(u32, &[u8])>
+    ensures { specs.val result ≡ specs.get_count max b.now }
+{
+    let (count, rest) = get_u32(b)?;
+    if count > max {
+        return None;
+    }
+    Some((count, rest))
+}
+
+/// Writes a length. Above 2^32 only the low 4 bytes would remain, but the codec checks the schema limit first.
+pub fn put_count(out: &mut Vec<u8>, count: usize)
+    ensures { out.new ≡ out.old ++ specs.enc_u32 count }
+{
+    let all = (count as u64).to_le_bytes();
+    let [a, b, c, d, ..] = all;
+    out.push(a);
+    out.push(b);
+    out.push(c);
+    out.push(d);
+}
+
+/// Length-prefixed bytes, copied out.
+pub fn put_bytes(out: &mut Vec<u8>, bytes: &[u8])
+    ensures { out.new ≡ out.old ++ specs.enc_bytes bytes.now }
+{
+    put_count(out, bytes.len());
     out.extend_from_slice(bytes);
-    true
 }
 
-pub fn get_cell(b: &[u8]) -> Option<(&[u8], &[u8])>
-    ensures { specs.val_pair result ≡ specs.get_cell b.now }
+pub fn get_bytes<'a>(b: &'a [u8], max: u32) -> Option<(Vec<u8>, &'a [u8])>
+    ensures { specs.val result ≡ specs.get_bytes max b.now }
 {
-    let (len, rest) = get_u32(b)?;
-    rest.split_at_checked(len as usize)
+    let (count, rest) = get_count(b, max)?;
+    let (found, rest) = rest.split_at_checked(count as usize)?;
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(found);
+    Some((bytes, rest))
 }
 
-pub fn unwrap_frame(b: &[u8]) -> Option<(u64, u8, &[u8])>
+/// The `v2-14` header followed by the payload. Refuses a body above `MAX_FRAME`.
+pub fn wrap_frame(req: u64, domain: u8, op: u8, payload: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.wrap_frame req domain op payload.now }
+{
+    if payload.len() > 8388598 {
+        return None;
+    }
+    let mut out = Vec::new();
+    put_count(&mut out, payload.len() + 10);
+    put_u64(&mut out, req);
+    put_u8(&mut out, domain);
+    put_u8(&mut out, op);
+    out.extend_from_slice(payload);
+    Some(out)
+}
+
+/// The body of a frame, after `len`: [req u64][domain u8][op u8][payload].
+pub fn unwrap_body(b: &[u8]) -> Option<(u64, u8, u8, &[u8])>
+    ensures { specs.val_frame result ≡ specs.unwrap_body b.now }
+{
+    let (req, rest) = get_u64(b)?;
+    let (domain, rest) = get_u8(rest)?;
+    let (op, payload) = get_u8(rest)?;
+    Some((req, domain, op, payload))
+}
+
+/// Exactly one whole frame: `len` is precisely what follows it.
+pub fn unwrap_frame(b: &[u8]) -> Option<(u64, u8, u8, &[u8])>
     ensures { specs.val_frame result ≡ specs.unwrap_frame b.now }
 {
-    let (req_id, r1) = get_u64(b)?;
-    let (op, payload) = get_u8(r1)?;
-    Some((req_id, op, payload))
-}
-
-// ---- Câmpuri compuse: un text copiat, un câmp opțional cu 0 sau 1 în față, o listă cu numărul de elemente în față.
-
-pub fn word<'a>(b: &'a [u8]) -> Option<(Vec<u8>, &'a [u8])>
-    ensures { specs.val result ≡ specs.word b.now }
-{
-    let (found, rest) = get_cell(b)?;
-    let mut word = Vec::new();
-    word.extend_from_slice(found);
-    Some((word, rest))
-}
-
-pub fn maybe_word<'a>(b: &'a [u8]) -> Option<(Option<Vec<u8>>, &'a [u8])>
-    ensures { specs.val result ≡ specs.maybe specs.word b.now }
-{
-    let (is_there, rest) = get_bool(b)?;
-    if !is_there {
-        return Some((None, rest));
+    let (len, body) = get_count(b, MAX_FRAME)?;
+    if body.len() != len as usize {
+        return None;
     }
-    let (it, rest) = word(rest)?;
-    Some((Some(it), rest))
-}
-
-pub fn maybe_i64<'a>(b: &'a [u8]) -> Option<(Option<i64>, &'a [u8])>
-    ensures { specs.val result ≡ specs.maybe specs.get_i64 b.now }
-{
-    let (is_there, rest) = get_bool(b)?;
-    if !is_there {
-        return Some((None, rest));
-    }
-    let (it, rest) = get_i64(rest)?;
-    Some((Some(it), rest))
-}
-
-pub fn maybe_bool<'a>(b: &'a [u8]) -> Option<(Option<bool>, &'a [u8])>
-    ensures { specs.val result ≡ specs.maybe specs.get_bool b.now }
-{
-    let (is_there, rest) = get_bool(b)?;
-    if !is_there {
-        return Some((None, rest));
-    }
-    let (it, rest) = get_bool(rest)?;
-    Some((Some(it), rest))
-}
-
-pub fn words<'a>(b: &'a [u8]) -> Option<(Vec<Vec<u8>>, &'a [u8])>
-    ensures { specs.val result ≡ specs.list specs.word b.now }
-{
-    let (count, start) = get_u32(b)?;
-    let mut left = count;
-    let mut rest = start;
-    let mut done = Vec::new();
-    'items: while left > 0 {
-        let (it, after) = word(rest)?;
-        done.push(it);
-        rest = after;
-        left -= 1;
-    }
-    Some((done, rest))
+    unwrap_body(body)
 }
 
 #[test]
 #[partial]
-fn roundtrip_scalars_and_cell() {
-    let mut buf = Vec::new();
-    put_u64(&mut buf, 42);
-    put_u8(&mut buf, 1);
-    put_i64(&mut buf, -9223372036854775808i64);
-    put_bool(&mut buf, true);
-    assert!(put_cell(&mut buf, b"hi"));
-    let (id, op, r) = unwrap_frame(&buf).unwrap();
-    assert_eq!(id, 42);
-    assert_eq!(op, 1);
-    let (n, r) = get_i64(r).unwrap();
-    assert_eq!(n, -9223372036854775808i64);
-    let (fl, r) = get_bool(r).unwrap();
-    assert!(fl);
-    let (cell, tail) = get_cell(r).unwrap();
-    assert_eq!(cell, b"hi");
-    assert_eq!(tail.len(), 0);
+fn every_primitive_on_machine_code() {
+    let mut out = Vec::new();
+    put_bool(&mut out, true);
+    put_u32(&mut out, 4294967295);
+    put_i64(&mut out, -9223372036854775808i64);
+    put_i128(&mut out, -170141183460469231731687303715884105728i128);
+    put_u64(&mut out, MINUS_ZERO);
+    put_bytes(&mut out, b"hi");
+    let frame = wrap_frame(18446744073709551615, 1, 3, &out).unwrap();
+    assert!(frame.len() == 14 + out.len() && frame[0] == 53 && frame[12] == 1 && frame[13] == 3);
+    let (req, domain, op, rest) = unwrap_frame(&frame).unwrap();
+    assert!(req == 18446744073709551615 && domain == 1 && op == 3);
+    let (flag, rest) = get_bool(rest).unwrap();
+    let (n32, rest) = get_u32(rest).unwrap();
+    let (n64, rest) = get_i64(rest).unwrap();
+    let (n128, rest) = get_i128(rest).unwrap();
+    assert!(flag && n32 == 4294967295 && n64 == -9223372036854775808i64);
+    assert!(n128 == -170141183460469231731687303715884105728i128);
+    let (score, rest) = get_score(rest).unwrap();
+    assert!(score == 0 && get_bytes(rest, 1).is_none());
+    let (text, rest) = get_bytes(rest, 2).unwrap();
+    assert!(text == b"hi" && rest.len() == 0);
+    let mut cell = Vec::new();
+    assert!(put_cell(&mut cell, b"hi"));
+    let (inside, tail) = get_cell(&cell).unwrap();
+    assert!(inside == b"hi" && tail.len() == 0 && get_cell(&cell[..5]).is_none());
+    assert!(unwrap_frame(&frame[1..]).is_none() && get_bool(&[2]).is_none() && get_score(&[255; 8]).is_none());
 }

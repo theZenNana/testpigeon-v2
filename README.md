@@ -16,7 +16,7 @@ The qualification decisions (which stage runs next, which models a case can use,
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm exec playwright install chromium
-rattle/run gate                        # proves, tests and installs rattle/bin/tp2_core
+rattle/run gate                        # proves, tests and installs rattle/bin/<sha256>/tp2_core
 pnpm check
 MSQA_PACK="$PWD/packs/demo" pnpm console
 ```
@@ -64,13 +64,13 @@ Editing the YAML restarts the stages. Cases in subdirectories have no stages. AI
 
 ## Rattle program
 
-The console starts one program, `rattle/bin/tp2_core`, inside `bwrap` with no network and no environment. It checks the binary's SHA-256 against `rattle/core/manifest.sha256`. A missing binary, a wrong digest or a bad reply raises an error. There is no TypeScript fallback.
+The console starts one program, `rattle/bin/<sha256>/tp2_core`, inside `bwrap` with no network and no environment. It checks the binary's SHA-256 against `rattle/core/manifest.sha256`. A missing binary, a wrong digest or a bad reply raises an error. There is no TypeScript fallback.
 
 `rattle/run gate` is the only command that installs the binary. It expects:
 
-- a clean Rattle checkout at revision `3237c1496bb7566637d2bacf51c67d8c984d4e56` in `~/.cache/rattle-dovezi/rattle`, with `build/rattle` built;
-- the pinned Bazel binary at `~/.cache/rattle-dovezi-rust/bazel`, or the path in `BAZEL`;
-- `rattle/tools/user.bazelrc` with the machine's paths (see [rattle/README.md](rattle/README.md#setting-up-a-new-machine)).
+- a clean Rattle checkout at revision `3237c1496bb7566637d2bacf51c67d8c984d4e56` in `UNICORN_RATTLE_DIR`, with `build/rattle` built;
+- Bazel, of the version in `rattle/.bazelversion`, in `BAZEL`;
+- the external repositories in `UNICORN_REPO_CACHE` (see [rattle/README.md](rattle/README.md#setting-up-a-new-machine)).
 
 The gate checks both binaries and the revision by digest.
 

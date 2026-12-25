@@ -2,32 +2,57 @@
 // except under TP2_REQUIRE_BINARY=1, which rattle/run oracle sets.
 //   pnpm exec tsx --test console/rattle.test.ts
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import fs, { closeSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, test, type TestContext } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Worker } from 'node:worker_threads';
 import * as Effect from 'effect/Effect';
+import { bwrapArgs } from '../rattle/sandbox/host-bwrap/args.ts';
+import { CodecError, DomainError, InfraError } from '../rattle/transports/sync-worker/index.ts';
 import { askCases, askPage, askSlow, BINARY, Reply, Request, type PageQuestion } from './rattle.ts';
-import { call, CELL, closeRattle, locate, ping, rattleStatus, readManifest, readReplies, REASON, SANDBOX, STATE, warmRattle, type Frame } from './rattle-transport.ts';
+import { call, callOp, closeRattle, domainOf, locate, ping, rattleStatus, setTestRoot, verify, warmRattle, type Frame, type Operation } from './rattle-transport.ts';
 import { attempt } from './scheduler.ts';
 import { openStore, type Run, type Store } from './store.ts';
 
+// The transport itself is judged by rattle/conformance, which rattle/run gate runs. Here is what the console adds to it.
 const dir = mkdtempSync(join(tmpdir(), 'rattle-'));
-after(() => rmSync(dir, { recursive: true, force: true }));
+after(() => {
+  // The directory of an installed binary has no write bit.
+  for (const it of readdirSync(dir, { recursive: true, withFileTypes: true })) if (it.isDirectory()) chmodSync(join(it.parentPath, it.name), 0o755);
+  rmSync(dir, { recursive: true, force: true });
+});
 
+const REPO = fileURLToPath(new URL('..', import.meta.url));
 const skip = existsSync(BINARY) || process.env.TP2_REQUIRE_BINARY === '1' ? false : 'the installed binary is missing: run rattle/run gate';
 const LIMIT = 8 * 1024 * 1024;
 const hex = (text: string) => Buffer.from(text.replaceAll(' ', ''), 'hex');
-const sha256 = (file: string) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+const failsWith = (kind: typeof InfraError | typeof CodecError | typeof DomainError, code: string) => (error: unknown) => error instanceof kind && error.code === code;
+
+/** Installs a program as the gate does, and names it in the manifest. Only its digest is right: the bytes may be anything. */
+const installAt = (root: string, bytes: Uint8Array) => {
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  const home = join(root, 'bin', digest);
+  mkdirSync(home, { recursive: true });
+  writeFileSync(join(home, basename(BINARY)), bytes, { mode: 0o555 });
+  chmodSync(home, 0o555);
+  mkdirSync(join(root, 'core'), { recursive: true });
+  writeFileSync(join(root, 'core/manifest.sha256'), `${digest}  ${basename(BINARY)}\n`);
+  return digest;
+};
+/** Reads the program from this root from now on. Returns what puts the old one back. */
+const useRoot = (root: string) => {
+  const before = setTestRoot(root);
+  return () => {
+    setTestRoot(before);
+  };
+};
 
 test('ping repeats the bytes, none and as many as one frame holds', { skip }, () => {
-  for (const sent of [Buffer.alloc(0), Buffer.from('ș\n1 0 0:\0'), Buffer.alloc(LIMIT - 9, 'x')]) assert.ok(ping(sent).equals(sent), `${sent.length}`);
+  for (const sent of [Buffer.alloc(0), Buffer.from('ș\n1 0 0:\0'), Buffer.alloc(LIMIT - 10, 'x')]) assert.ok(ping(sent).equals(sent), `${sent.length}`);
 });
 
 test('one process answers many frames, in order', { skip }, () => {
@@ -35,83 +60,47 @@ test('one process answers many frames, in order', { skip }, () => {
   assert.deepEqual(call(frames), frames.map(({ op, payload }) => (op ? hex('01000000 01') : payload)));
 });
 
-test('the program refuses an unknown operation with exit code 2, also without records', { skip }, () => {
-  for (const op of [78, 99, 255]) {
-    for (const payload of [hex('00000000'), hex('01000000 01')]) assert.throws(() => call([{ op, payload }]), /exit code 2/, `${op} ${payload.length}`);
+test('the program refuses an operation its domain does not have, also without records', { skip }, () => {
+  for (const [domain, op] of [[0, 1], [1, 0], [1, 13], [2, 12], [2, 37], [3, 36], [3, 59], [4, 58], [4, 78], [200, 1], [255, 0]]) {
+    for (const payload of [hex('00000000'), hex('01000000 01')]) assert.throws(() => call([{ domain, op, payload }]), failsWith(DomainError, 'REFUSED'), `${domain} ${op} ${payload.length}`);
   }
   assert.deepEqual(call([{ op: 11, payload: hex('00000000') }]), [hex('00000000')], 'a known one answers no records');
+  assert.deepEqual(call([{ domain: 1, op: 11, payload: hex('00000000') }]), [hex('00000000')], 'also when its domain is named');
 });
 
-test('the program itself tells a clean end, a cut request and a bad frame apart', { skip }, (t) => {
-  const binary = openSync(BINARY, 'r');
-  t.after(() => closeSync(binary));
+test('each operation of the shared numbering has one domain, and any other number none', () => {
+  assert.deepEqual([0, 1, 12, 13, 36, 37, 58, 59, 77].map(domainOf), [0, 1, 1, 2, 2, 3, 3, 4, 4]);
+  for (const op of [-1, 0.5, 78, 256, NaN]) assert.throws(() => call([{ op, payload: Buffer.alloc(0) }]), failsWith(CodecError, 'RANGE'), `${op}`);
+});
+
+test('the program itself tells a clean end, a cut request and a bad frame apart', { skip }, () => {
   const run = (input: string) => {
-    const { status, stdout } = spawnSync('/usr/bin/bwrap', SANDBOX, { input: hex(input), stdio: ['pipe', 'pipe', 'ignore', binary] });
+    // The sandbox reads it to the end, so each run opens its own.
+    const binary = openSync(BINARY, 'r');
+    const { status, stdout } = spawnSync('/usr/bin/bwrap', bwrapArgs(), { input: hex(input), stdio: ['pipe', 'pipe', 'ignore', binary] });
+    closeSync(binary);
     return [status, stdout.toString('hex')];
   };
-  const ok = '0e000000 0500000000000000 0b 01000000 01';
+  const ok = '0f000000 0500000000000000 01 0b 01000000 01';
   const reply = ok.replaceAll(' ', '');
   assert.deepEqual(run(''), [0, '']);
   assert.deepEqual(run(ok), [0, reply]);
-  assert.deepEqual(run(`${ok} 0e0000`), [1, reply], 'cut in the length');
-  assert.deepEqual(run(`${ok} 0e000000 05`), [1, reply], 'cut in the body');
+  assert.deepEqual(run(`${ok} 0f0000`), [1, reply], 'cut in the length');
+  assert.deepEqual(run(`${ok} 0f000000 05`), [1, reply], 'cut in the body');
   assert.deepEqual(run('00000000'), [2, ''], 'an empty body has no operation');
   assert.deepEqual(run('01008000'), [2, ''], '8 MiB and one byte');
-  assert.deepEqual(run('0f000000 0500000000000000 0b 01000000 01 00'), [2, ''], 'a byte after the last record');
-  assert.deepEqual(run('0e000000 0500000000000000 0b 02000000 01'), [2, ''], 'fewer records than announced');
+  assert.deepEqual(run('10000000 0500000000000000 01 0b 01000000 01 00'), [2, ''], 'a byte after the last record');
+  assert.deepEqual(run('0f000000 0500000000000000 01 0b 02000000 01'), [2, ''], 'fewer records than announced');
+  assert.deepEqual(run('0f000000 0500000000000000 02 0b 01000000 01'), [2, ''], 'an operation of another domain');
 });
 
 test('a call that takes too long throws', { skip }, () => {
   // The budget covers the start too, and no Worker starts within a millisecond.
   closeRattle();
-  assert.throws(() => ping(Buffer.alloc(0), { timeout: 1 }), /ETIMEDOUT/);
+  assert.throws(() => ping(Buffer.alloc(0), { timeout: 1 }), failsWith(InfraError, 'TIMEOUT'));
+  assert.equal(ping(Buffer.from('a')).toString(), 'a', 'the next call starts another program');
 });
 
-test('a start cut short at any moment leaves no process', { skip }, () => {
-  // Its own path, so that only the processes of this test are counted.
-  const binary = join(dir, 'cut-short');
-  copyFileSync(BINARY, binary);
-  fs.chmodSync(binary, 0o755);
-  const options = { binary, sha256: sha256(binary) };
-  const { dev, ino } = statSync(binary);
-  const holds = (file: string) => {
-    try {
-      const it = statSync(file);
-      return it.dev === dev && it.ino === ino;
-    } catch {
-      return false;
-    }
-  };
-  const mine = String(process.pid);
-  const left = () => fs.readdirSync('/proc').filter((pid) => /^\d+$/.test(pid) && pid !== mine && (holds(`/proc/${pid}/exe`) || holds(`/proc/${pid}/fd/3`)));
-  ping(Buffer.alloc(0), options);
-  assert.ok(left().length > 0, 'a running program is found');
-  let cut = 0;
-  for (let timeout = 2; timeout <= 80; timeout += 2) {
-    closeRattle();
-    try {
-      ping(Buffer.alloc(0), { ...options, timeout });
-    } catch (error) {
-      assert.match((error as Error).message, /ETIMEDOUT/);
-      cut++;
-      assert.deepEqual(left(), [], `${timeout} ms`);
-    }
-  }
-  assert.ok(cut > 0);
-  closeRattle();
-  assert.deepEqual(left(), []);
-});
-
-/** Puts back the two variables of the binary. */
-const keepEnv = () => {
-  const { TP2_RATTLE_BIN, TP2_RATTLE_SHA } = process.env;
-  return () => {
-    for (const [name, value] of Object.entries({ TP2_RATTLE_BIN, TP2_RATTLE_SHA })) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
-  };
-};
 /** The program itself, below the sandbox that waits for it. */
 const programPid = () => {
   let pid = rattleStatus().pid!;
@@ -135,7 +124,7 @@ const until = async (holds: () => boolean) => {
   return holds();
 };
 
-for (const [name, signal, wanted] of [['crashed', 'SIGKILL', /exit code 137/], ['is stuck', 'SIGSTOP', /ETIMEDOUT/]] as const) {
+for (const [name, signal, wanted] of [['crashed', 'SIGKILL', 'CRASH'], ['is stuck', 'SIGSTOP', 'TIMEOUT']] as const) {
   test(`a program that ${name} during a transaction rolls it back, and the next call starts another`, { skip }, () => {
     const file = join(dir, `${signal}.sqlite`);
     const db = new DatabaseSync(file);
@@ -164,7 +153,7 @@ for (const [name, signal, wanted] of [['crashed', 'SIGKILL', /exit code 137/], [
         process.kill(pids[1], 'SIGSTOP');
         if (signal === 'SIGKILL') process.kill(pids[1], signal);
         ping(Buffer.alloc(100));
-      }), wanted);
+      }), failsWith(InfraError, wanted));
       // One budget, and the program is gone when the call returns: other writers wait 5 s.
       const took = performance.now() - start;
       assert.ok(signal === 'SIGKILL' ? took < 900 : took > 990 && took < 1900, `${took}`);
@@ -187,7 +176,7 @@ test('the store rolls back when the program is stuck, and works on the next call
   try {
     ping(Buffer.alloc(0));
     process.kill(programPid(), 'SIGSTOP');
-    assert.throws(() => store.enqueue([run('stuck')]), /ETIMEDOUT/);
+    assert.throws(() => store.enqueue([run('stuck')]), failsWith(InfraError, 'TIMEOUT'));
     assert.equal(store.list().length, 0);
     // Not a transaction within a transaction: the first one is over.
     store.enqueue([run('next')]);
@@ -246,176 +235,122 @@ test('the program runs before the store takes the write lock', { skip }, async (
 });
 
 test('without a program nothing that needs it takes the write lock, and the rest of the store works', (t) => {
-  const restoreEnv = keepEnv();
-  closeRattle();
+  const root = join(dir, 'no-program');
+  mkdirSync(join(root, 'core'), { recursive: true });
+  writeFileSync(join(root, 'core/manifest.sha256'), `${'a'.repeat(64)}  ${basename(BINARY)}\n`);
+  const restoreRoot = useRoot(root);
+  const isMissing = failsWith(InfraError, 'BINARY_INVALID');
   try {
-    Object.assign(process.env, { TP2_RATTLE_BIN: join(dir, 'no-program'), TP2_RATTLE_SHA: 'a'.repeat(64) });
-    assert.throws(warmRattle, /ENOENT.*no-program/);
+    assert.throws(warmRattle, isMissing);
     const store = openStore(':memory:');
     const locks = atLock(t, () => true);
-    for (const [name, decide] of Object.entries(decisions(store))) assert.throws(decide, /ENOENT.*no-program/, name);
+    for (const [name, decide] of Object.entries(decisions(store))) assert.throws(decide, isMissing, name);
     assert.deepEqual(locks, []);
     store.setGroups(['cases/a.yaml'], { zone: 'z', group: 'g' });
     assert.deepEqual([locks, store.groups().get('cases/a.yaml')], [[true], { zone: 'z', group: 'g' }]);
     store.close();
   } finally {
-    restoreEnv();
-  }
-});
-
-/** The transport and its Worker copied under a rattle/ of their own, with this code after the Worker's, or in place of its bwrap. */
-const copyTransport = (name: string, { after = '', bwrap = '/usr/bin/bwrap' } = {}) => {
-  const home = join(dir, name);
-  mkdirSync(join(home, 'console'), { recursive: true });
-  writeFileSync(join(home, 'package.json'), '{"type":"module"}');
-  for (const file of ['rattle-transport.ts', 'rattle-worker.ts']) {
-    const text = readFileSync(new URL(file, import.meta.url), 'utf8');
-    writeFileSync(join(home, 'console', file), file === 'rattle-worker.ts' ? `${text.replace('/usr/bin/bwrap', bwrap)}\n${after}` : text);
-  }
-  const url = pathToFileURL(join(home, 'console/rattle-transport.ts'));
-  return { home, worker: new URL('rattle-worker.ts', url), load: () => import(url.href) as Promise<typeof import('./rattle-transport.ts')> };
-};
-/** A Worker without the transport: the test holds the shared memory itself. */
-const startWorker = (url: URL, binary: string) => {
-  const control = new Int32Array(new SharedArrayBuffer(4 * Object.keys(CELL).length));
-  const shared = Buffer.from(new SharedArrayBuffer(REASON + 256));
-  const worker = new Worker(url, {
-    workerData: { control, shared, generation: 1, binary, sha256: sha256(binary) }, ...(process.features.typescript && { execArgv: [] }),
-  });
-  const state = () => Atomics.load(control, CELL.state);
-  return { control, shared, worker, state, reason: () => shared.toString('utf8', REASON, REASON + Atomics.load(control, CELL.reason)) };
-};
-
-for (const [name, hang, ends] of [['loops', 'for (;;);', true], ['is stuck in the system', 'readFileSync(PIPE);', false]] as const) {
-  test(`after a Worker that ${name}, no second one starts before the first and its program have ended`, { skip }, async () => {
-    const pipe = join(dir, `${ends}.pipe`);
-    const isHung = join(dir, `${ends}.hung`);
-    assert.equal(spawnSync('mkfifo', [pipe]).status, 0);
-    const it = await copyTransport(`hung-${ends}`, { after: `
-      import { existsSync, readFileSync } from 'node:fs';
-      const PIPE = ${JSON.stringify(pipe)};
-      parentPort!.on('message', () => { if (existsSync(${JSON.stringify(isHung)})) ${hang} });` }).load();
-    const options = { binary: BINARY, sha256: sha256(BINARY) };
-    /** A writer lets the read end, and the thread with it. */
-    const release = () => closeSync(openSync(pipe, constants.O_WRONLY | constants.O_NONBLOCK));
-    const restoreEnv = keepEnv();
-    Object.assign(process.env, { TP2_RATTLE_BIN: BINARY, TP2_RATTLE_SHA: options.sha256 });
-    try {
-      it.ping(Buffer.alloc(0), options);
-      const { pid, thread } = it.rattleStatus();
-      assert.ok(isAlive(pid!) && isThread(thread!));
-      writeFileSync(isHung, '');
-      assert.throws(() => it.ping(Buffer.alloc(0), { ...options, timeout: 100 }), /ETIMEDOUT/);
-      rmSync(isHung);
-      if (!ends) {
-        assert.ok(isThread(thread!), 'nothing ends a thread that waits in the system');
-        assert.throws(() => it.ping(Buffer.alloc(0), options), /generation 1 has not stopped yet/);
-        assert.equal(it.rattleStatus().generation, 1);
-        release();
-      }
-      if (ends) assert.deepEqual([isAlive(pid!), isThread(thread!)], [false, false], 'both have ended when the call returns');
-      assert.equal(it.ping(Buffer.from('a'), options).toString(), 'a');
-      assert.deepEqual([it.rattleStatus().generation, isAlive(pid!), isThread(thread!)], [2, false, false]);
-    } finally {
-      restoreEnv();
-      try {
-        release();
-      } catch {
-        // Nobody reads any more, unless the test failed above.
-      }
-      await it.closeRattle();
-    }
-    assert.equal(it.rattleStatus().threads, 0);
-  });
-}
-
-test('bytes that nobody asked for end the program, and never reach the next request', async () => {
-  // It repeats each request, and a moment later sends more.
-  const bwrap = join(dir, 'chatty');
-  writeFileSync(bwrap, `#!${process.execPath}
-process.stdin.on('data', (data) => { process.stdout.write(data); setTimeout(() => process.stdout.write('XXXX'), 200); });
-`, { mode: 0o755 });
-  const { control, shared, worker, state, reason } = startWorker(copyTransport('chatty-home', { bwrap }).worker, '/bin/true');
-  const exited = new Promise((resolve) => { worker.once('exit', resolve); });
-  const request = hex('09000000 0100000000000000 00');
-  request.copy(shared);
-  Atomics.store(control, CELL.size, request.length);
-  Atomics.store(control, CELL.state, STATE.busy);
-  worker.postMessage('request');
-  assert.ok(await until(() => state() !== STATE.busy));
-  assert.equal(state(), STATE.reply, reason());
-  // The main thread has written the next request, and the Worker has not read it yet.
-  shared.fill('n', 0, 64);
-  Atomics.store(control, CELL.state, STATE.busy);
-  assert.ok(await until(() => state() !== STATE.busy));
-  assert.equal(state(), STATE.gone);
-  assert.equal(reason(), 'bytes after the reply');
-  assert.equal(shared.toString('utf8', 0, 64), 'n'.repeat(64));
-  await exited;
-});
-
-test('a missing manifest or a bad binary says so, not that the time is over', async () => {
-  const { worker: url, load } = copyTransport('no-manifest');
-  const restoreEnv = keepEnv();
-  try {
-    delete process.env.TP2_RATTLE_BIN;
-    const it = await load();
-    assert.throws(() => it.ping(Buffer.alloc(0)), /ENOENT.*manifest\.sha256/);
-  } finally {
-    restoreEnv();
-  }
-  // The Worker needs no manifest, and leaves the reason why it refuses the binary.
-  const open = join(dir, 'open-to-all');
-  copyFileSync('/bin/true', open);
-  fs.chmodSync(open, 0o777);
-  const { worker, state, reason } = startWorker(url, open);
-  worker.on('error', () => {});
-  assert.ok(await until(() => state() === STATE.gone));
-  assert.match(reason(), /others than its owner may write/);
-});
-
-test('a binary that is a link, a pipe or open to others is refused', () => {
-  const good = join(dir, 'plain');
-  copyFileSync('/bin/true', good);
-  const digest = sha256(good);
-  const link = join(dir, 'link');
-  symlinkSync(good, link);
-  assert.throws(() => ping(Buffer.alloc(0), { binary: link, sha256: digest }), /ELOOP/);
-  const pipe = join(dir, 'binary.pipe');
-  assert.equal(spawnSync('mkfifo', [pipe]).status, 0);
-  assert.throws(() => ping(Buffer.alloc(0), { binary: pipe, sha256: digest }), /not a regular file/);
-  for (const mode of [0o775, 0o757]) {
-    fs.chmodSync(good, mode);
-    assert.throws(() => ping(Buffer.alloc(0), { binary: good, sha256: digest }), /others than its owner may write/, mode.toString(8));
+    restoreRoot();
   }
 });
 
 test('a call from inside another is refused, and the outer one still has its answer', { skip }, () => {
-  let inner: unknown;
-  const frame = { op: 0, get payload() {
-    try { ping(Buffer.from('inner')); } catch (error) { inner = error; }
-    return Buffer.from('outer');
-  } };
+  let innerCall: unknown;
+  const frame: Frame = {
+    op: 0,
+    get payload() {
+      try { ping(Buffer.from('inner')); } catch (error) { innerCall = error; }
+      return Buffer.from('outer');
+    },
+  };
   assert.equal(call([frame])[0].toString(), 'outer');
-  assert.match((inner as Error).message, /another call is in flight/);
+  assert.ok(failsWith(InfraError, 'REENTRANCY')(innerCall), `${innerCall}`);
+
+  let inner: unknown;
+  const outer: Operation<string, string> = {
+    domain: 0, op: 0, kind: 'n2', cacheable: false,
+    request: {
+      write: (to: { raw: (bytes: Uint8Array) => void }, value) => {
+        try { ping(Buffer.from('inner')); } catch (error) { inner = error; }
+        to.raw(Buffer.from(value as string));
+      },
+      read: () => '',
+    },
+    reply: { write: () => {}, read: (from: { raw: (count: number) => Uint8Array }) => Buffer.from(from.raw(5)).toString() },
+  };
+  assert.equal(callOp(outer, 'outer'), 'outer');
+  assert.ok(failsWith(InfraError, 'REENTRANCY')(inner), `${inner}`);
   assert.equal(ping(Buffer.from('later')).toString(), 'later');
+});
+
+test('after closeRattle(), cached console rules refuse when the binary is missing', { skip }, async () => {
+  const { sha256 } = locate();
+  const q = { run: { casePath: 'cases/a.yaml', status: 'running' as const, startedAt: '2026-12-16T10:00:00.000Z' }, now: Date.parse('2026-12-16T10:00:01.000Z') };
+  assert.deepEqual(askSlow([q]), [false]);
+  await closeRattle();
+  const emptyRoot = join(dir, 'cache-no-bin');
+  mkdirSync(join(emptyRoot, 'core'), { recursive: true });
+  writeFileSync(join(emptyRoot, 'core/manifest.sha256'), `${sha256}  ${basename(BINARY)}\n`);
+  const restore = useRoot(emptyRoot);
+  try {
+    assert.throws(() => askSlow([q]), failsWith(InfraError, 'BINARY_INVALID'));
+  } finally {
+    restore();
+  }
+});
+
+test('an operation that gen-wire wrote goes through its own codec, and only a pure one is remembered', { skip }, async () => {
+  const home = join(dir, 'generated');
+  mkdirSync(home);
+  writeFileSync(join(home, 'package.json'), '{"type":"module"}');
+  writeFileSync(join(home, 'schema.json'), JSON.stringify({
+    crate: 'all_wire',
+    types: [{ name: 'All', struct: [
+      { name: 'small', type: 'u8' }, { name: 'yes', type: 'bool' }, { name: 'count', type: 'u32' }, { name: 'id', type: 'u64' }, { name: 'when', type: 'i64' },
+      { name: 'huge', type: 'i128' }, { name: 'grade', type: 'score' }, { name: 'text', type: 'bytes', max_bytes: 100 }, { name: 'maybe', type: 'Option<u32>' },
+      { name: 'list', type: 'Vec<u64>', max_items: 3 },
+    ] }],
+    operations: ['n1', 'n2'].map((kind, at) => ({ name: `ask_${kind}`, domain: 9, op: at + 1, kind, request: { type: 'All' }, reply: { type: 'All' } })),
+  }));
+  execFileSync(process.execPath, [join(REPO, 'rattle/tools/gen-wire.ts'), join(home, 'schema.json')], { stdio: 'pipe' });
+  type All = Record<string, unknown>;
+  const { operations } = await import(pathToFileURL(join(home, 'ts/codec.ts')).href) as { operations: Record<'ask_n1' | 'ask_n2', Operation<All, All>> };
+  // No program has domain 9, and ping repeats any bytes, so the reply is the request as the codec wrote it.
+  const pure = { ...operations.ask_n1, domain: 0, op: 0 };
+  const step = { ...operations.ask_n2, domain: 0, op: 0 };
+  const value: All = {
+    small: 255, yes: true, count: 4294967295, id: 2n ** 64n - 1n, when: -(2n ** 63n), huge: -(2n ** 127n), grade: -0.1,
+    text: Uint8Array.from([0, 1, 2, 3, 4, 255, 254]), maybe: null, list: [1n, 2n, 3n],
+  };
+  assert.deepEqual([pure.kind, pure.cacheable, step.kind, step.cacheable], ['n1', true, 'n2', false]);
+  assert.deepEqual({ ...callOp(pure, value) }, value);
+  assert.deepEqual({ ...callOp(step, value) }, value);
+  assert.throws(() => callOp(pure, { ...value, small: 256 }), /small: out of range for u8/);
+  assert.throws(() => callOp(operations.ask_n1, value), failsWith(DomainError, 'REFUSED'), 'the operation names the domain itself');
+  assert.equal(rattleStatus().pid, undefined, 'that ended the program');
+  assert.deepEqual({ ...callOp(pure, value) }, value);
+  assert.equal(rattleStatus().pid, undefined, 'the answer was remembered');
+  callOp(step, value);
+  assert.ok(rattleStatus().pid, 'a step is always asked');
 });
 
 test('a batch over 64 MiB is refused before anything is sent', { skip }, () => {
   ping(Buffer.alloc(0));
   const { sent } = rattleStatus();
-  // The payloads alone are under it; with the 13 bytes before each they are not.
-  const payload = Buffer.alloc(LIMIT - 9);
+  // The payloads alone are under it; with the 14 bytes before each they are not.
+  const payload = Buffer.alloc(LIMIT - 10);
   assert.throws(() => call(Array.from({ length: 8 }, () => ({ op: 0, payload }))), /over 64 MiB/);
+  assert.throws(() => call([{ op: 0, payload: Buffer.alloc(1) }, { op: 0, payload: Buffer.alloc(LIMIT - 9) }]), failsWith(CodecError, 'FRAME_LIMIT'));
   assert.equal(rattleStatus().sent, sent);
 });
 
 test('closing leaves no program and no Worker, and the next call starts again', { skip }, async () => {
   ping(Buffer.alloc(0));
-  const pids = [rattleStatus().pid!, programPid()];
-  assert.ok(pids.every(isAlive));
+  const { pid, thread } = rattleStatus();
+  const pids = [pid!, programPid()];
+  assert.ok(pids.every(isAlive) && isThread(thread!));
   await closeRattle();
-  assert.deepEqual([pids.filter(isAlive), rattleStatus().threads, rattleStatus().pid], [[], 0, undefined]);
+  assert.deepEqual([pids.filter(isAlive), isThread(thread!), rattleStatus().pid], [[], false, undefined]);
   await closeRattle();
   assert.equal(ping(Buffer.from('a')).toString(), 'a');
 });
@@ -424,7 +359,7 @@ test('a process that never closes the program ends at once and leaves nothing be
   const transport = new URL('./rattle-transport.ts', import.meta.url).href;
   const code = (end: string) => `import('${transport}').then((it) => { it.ping(Buffer.alloc(0)); console.log(it.rattleStatus().pid); ${end} })`;
   for (const end of ['', 'process.exit(0)', "process.kill(process.pid, 'SIGKILL')"]) {
-    const { stdout, signal, status } = spawnSync(process.execPath, ['--import', 'tsx', '-e', code(end)], { encoding: 'utf8', timeout: 10_000, cwd: fileURLToPath(new URL('..', import.meta.url)) });
+    const { stdout, signal, status } = spawnSync(process.execPath, ['--import', 'tsx', '-e', code(end)], { encoding: 'utf8', timeout: 10_000, cwd: REPO });
     assert.deepEqual([status, signal], end.includes('SIGKILL') ? [null, 'SIGKILL'] : [0, null], end);
     const pid = Number(stdout);
     assert.ok(pid > 0, stdout);
@@ -432,115 +367,60 @@ test('a process that never closes the program ends at once and leaves nothing be
   }
 });
 
-test('a request over 8 MiB never starts the program', () => {
-  assert.throws(() => ping(Buffer.alloc(LIMIT - 8), { binary: join(dir, 'none') }), /over 8 MiB/);
-});
-
-test('a missing binary or another digest throws', () => {
-  const binary = join(dir, 'missing');
-  assert.throws(() => ping(Buffer.alloc(0), { binary }), /ENOENT/);
-  copyFileSync('/bin/true', binary);
-  for (const wanted of [undefined, '0'.repeat(64), '', 'x']) assert.throws(() => ping(Buffer.alloc(0), { binary, sha256: wanted }), /the digest in the manifest/, wanted);
-});
-
-test('the digest is read once, and again as soon as the file changes', { skip }, (t) => {
-  const binary = join(dir, 'copy');
-  copyFileSync(BINARY, binary);
-  fs.chmodSync(binary, 0o755);
-  const options = { binary, sha256: sha256(binary) };
-  let reads = 0;
-  const real = fs.openSync;
-  t.mock.method(fs, 'openSync', (...args: Parameters<typeof real>) => {
-    // A write opens it with a text flag.
-    if (args[0] === binary && typeof args[1] === 'number') reads++;
-    return real(...args);
-  });
-  syncBuiltinESMExports();
-  try {
-    for (let i = 0; i < 3; i++) ping(Buffer.alloc(0), options);
-    assert.equal(reads, 1);
-    // The same size and the same modification time: the change still shows.
-    const { size, atime, mtime } = statSync(binary);
-    // The system refuses to write to a program that runs.
-    assert.throws(() => writeFileSync(binary, ''), /ETXTBSY/);
-    closeRattle();
-    writeFileSync(binary, Buffer.alloc(size));
-    utimesSync(binary, atime, mtime);
-    assert.throws(() => ping(Buffer.alloc(0), options), /the digest in the manifest/);
-    assert.equal(reads, 2);
-  } finally {
-    t.mock.restoreAll();
-    syncBuiltinESMExports();
-  }
-});
-
-test('a binary swapped between two calls ends the old program, and runs only with the right digest', { skip }, () => {
-  const binary = join(dir, 'swapped');
-  const install = (bytes: Buffer) => {
-    writeFileSync(`${binary}.next`, bytes, { mode: 0o755 });
-    renameSync(`${binary}.next`, binary);
-    return sha256(binary);
-  };
+test('a binary replaced between two calls ends the old program, and runs only with the digest in the manifest', { skip }, () => {
+  const root = join(dir, 'replaced');
   const good = readFileSync(BINARY);
-  const first = install(good);
-  ping(Buffer.alloc(0), { binary, sha256: first });
-  const { generation, pid } = rattleStatus();
-  // The same program with a byte after its end, so with another digest.
-  const second = install(Buffer.concat([good, Buffer.alloc(1)]));
-  assert.throws(() => ping(Buffer.alloc(0), { binary, sha256: first }), /the digest in the manifest/, 'the manifest still has the old digest');
-  assert.equal(ping(Buffer.from('a'), { binary, sha256: second }).toString(), 'a');
-  assert.equal(rattleStatus().generation, generation + 1);
-  assert.equal(isAlive(pid!), false);
-  assert.throws(() => ping(Buffer.alloc(0), { binary, sha256: first }), /the digest in the manifest/);
-});
-
-test('only the manifest names the installed binary, and a link is no manifest', () => {
-  const restoreEnv = keepEnv();
-  const rattle = join(dir, 'installed');
-  const digest = 'a'.repeat(64);
-  const manifest = join(rattle, 'core/manifest.sha256');
-  const addressed = join(rattle, 'bin', digest, 'tp2_core');
-  mkdirSync(join(rattle, 'core'), { recursive: true });
-  writeFileSync(manifest, `${digest}  tp2_core\n`);
+  installAt(root, good);
+  const restoreRoot = useRoot(root);
   try {
-    delete process.env.TP2_RATTLE_BIN;
-    process.env.TP2_RATTLE_SHA = 'b'.repeat(64);
-    assert.deepEqual(locate(rattle), { binary: addressed, sha256: digest }, 'TP2_RATTLE_SHA alone changes nothing');
-    process.env.TP2_RATTLE_BIN = '/candidate';
-    assert.deepEqual(locate(rattle), { binary: '/candidate', sha256: 'b'.repeat(64) });
-    delete process.env.TP2_RATTLE_SHA;
-    assert.deepEqual(locate(rattle), { binary: '/candidate', sha256: digest });
-    delete process.env.TP2_RATTLE_BIN;
-    mkdirSync(join(rattle, 'bin'));
-    writeFileSync(join(rattle, 'bin/tp2_core'), '');
-    assert.equal(locate(rattle).binary, addressed, 'the copy without a digest in its path is never used');
-    renameSync(manifest, `${manifest}.real`);
-    symlinkSync(`${manifest}.real`, manifest);
-    assert.throws(() => locate(rattle), /ELOOP/);
-    rmSync(manifest);
-    assert.throws(() => locate(rattle), /ENOENT.*manifest/);
-    mkdirSync(manifest);
-    assert.throws(() => locate(rattle), /not a regular file/);
-    writeFileSync(`${manifest}.bad`, '../../elsewhere  tp2_core\n');
-    assert.throws(() => readManifest(`${manifest}.bad`), /the digest in the manifest/);
+    ping(Buffer.alloc(0));
+    const { generation, pid } = rattleStatus();
+    // The same program with a byte after its end, so with another digest.
+    const sha256 = installAt(root, Buffer.concat([good, Buffer.alloc(1)]));
+    assert.equal(ping(Buffer.from('a')).toString(), 'a');
+    assert.deepEqual([rattleStatus().generation, isAlive(pid!)], [generation + 1, false]);
+    const { binary } = locate();
+    assert.deepEqual(verify(), { binary, sha256 });
+    // Other bytes under the same name: the program that runs is still the one that was checked, and no new one starts.
+    chmodSync(join(root, 'bin', sha256), 0o755);
+    rmSync(binary);
+    writeFileSync(binary, 'other', { mode: 0o555 });
+    chmodSync(join(root, 'bin', sha256), 0o555);
+    assert.equal(ping(Buffer.from('b')).toString(), 'b');
+    closeRattle();
+    for (const start of [warmRattle, verify, () => ping(Buffer.alloc(0))]) assert.throws(start, failsWith(InfraError, 'DIGEST_MISMATCH'));
   } finally {
-    restoreEnv();
+    restoreRoot();
   }
 });
 
-test('a reply that is short, long or for another request throws', () => {
-  const frames: Frame[] = [{ op: 11, payload: Buffer.alloc(0) }];
-  const good = '0a000000 0000000000000000 0b 07';
-  assert.deepEqual(readReplies(hex(good), frames), [hex('07')]);
-  for (const reply of ['', '0a0000', good.slice(0, -3), '08000000 0000000000000000', 'ffffffff 0000000000000000 0b 07']) {
-    assert.throws(() => readReplies(hex(reply), frames), /invalid reply/, reply);
+test('environment variables never name another root, and without a manifest nothing is asked', () => {
+  const root = join(dir, 'named');
+  const sha256 = installAt(root, Buffer.from('candidate'));
+  const candidate = { binary: join(root, 'bin', sha256, basename(BINARY)), sha256 };
+  const isInstalled = () => locate().binary.startsWith(join(REPO, 'rattle/bin/'));
+  const prevEnv = { UNICORN_ORACLE_ROOT: process.env.UNICORN_ORACLE_ROOT, NODE_TEST_CONTEXT: process.env.NODE_TEST_CONTEXT, MSQA_OFFLINE: process.env.MSQA_OFFLINE };
+  const restoreRoot = setTestRoot(undefined);
+  try {
+    process.env.UNICORN_ORACLE_ROOT = root;
+    for (const [ctx, off] of [[undefined, undefined], ['', undefined], ['child', undefined], [undefined, '1'], ['child', '1']] as const) {
+      if (ctx === undefined) delete process.env.NODE_TEST_CONTEXT;
+      else process.env.NODE_TEST_CONTEXT = ctx;
+      if (off === undefined) delete process.env.MSQA_OFFLINE;
+      else process.env.MSQA_OFFLINE = off;
+      assert.ok(isInstalled(), `env must never switch root (NODE_TEST_CONTEXT=${String(ctx)}, MSQA_OFFLINE=${String(off)})`);
+    }
+    setTestRoot(root);
+    assert.deepEqual(locate(), candidate);
+    rmSync(join(root, 'core/manifest.sha256'));
+    for (const ask of [locate, warmRattle, () => ping(Buffer.alloc(0)), () => askSlow([])]) assert.throws(ask, failsWith(InfraError, 'MANIFEST_INVALID'));
+  } finally {
+    setTestRoot(restoreRoot);
+    for (const [name, value] of Object.entries(prevEnv)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
   }
-  assert.throws(() => readReplies(hex(`${good} 00`), frames), /bytes after/);
-  assert.throws(() => readReplies(hex(good), []), /bytes after/);
-  assert.throws(() => readReplies(hex(good), [...frames, ...frames]), /invalid reply/);
-  assert.throws(() => readReplies(hex(good.replace(' 00', ' 01')), frames), /another header/, 'another number');
-  assert.throws(() => readReplies(hex(good.replace('0b', '0c')), frames), /another header/, 'another operation');
-  assert.throws(() => readReplies(hex(good), frames, 7n), /another header/, 'the reply of an earlier call');
 });
 
 test('a number that does not fit its field is refused, never wrapped', () => {
@@ -654,11 +534,11 @@ const broken = async (run: Partial<Run>, reject: () => void = () => {}) => {
 };
 
 test('a run that broke ends even when Rattle cannot tell how long it took', { skip }, async () => {
-  const restoreEnv = keepEnv();
+  let restoreRoot = () => {};
   try {
-    await assert.rejects(broken({}, () => { Object.assign(process.env, { TP2_RATTLE_BIN: BINARY, TP2_RATTLE_SHA: 'x' }); }), /the digest in the manifest/);
+    await assert.rejects(broken({}, () => { restoreRoot = useRoot(join(dir, 'nothing-here')); }), /MANIFEST_INVALID/);
   } finally {
-    restoreEnv();
+    restoreRoot();
   }
 });
 

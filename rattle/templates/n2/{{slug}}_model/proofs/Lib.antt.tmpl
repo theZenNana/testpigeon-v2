@@ -1,0 +1,27 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.{{slug}}_model.specs as specs
+from Rattle.{{slug}}_wire.types use codec-Event, codec-Outcome, codec-State, codec-Transition
+from RattleGenerated.Prelude use None, Some, true
+from std.Path use refl, ◌≡◌
+
+-- A new record satisfies the invariant.
+pub init_valid : specs.valid specs.init ≡ true
+init_valid = refl
+
+-- Every allowed event leads from a valid state to a valid state.
+pub step_preserves : (state next : codec-State) (event : codec-Event)
+    → specs.valid state ≡ true → specs.step state event ≡ Some next → specs.valid next ≡ true
+step_preserves state next event ok moved = grind only (ok, moved)
+
+-- No event leads out of a terminal state.
+pub terminal_absorbing : (state : codec-State) (event : codec-Event)
+    → specs.terminal state.stage ≡ true → specs.step state event ≡ None
+terminal_absorbing state event ended = grind only ended
+
+-- What a request can bring about: whatever state the caller sends, a state that comes back is valid.
+pub advance_valid : (transition : codec-Transition) (next : codec-State)
+    → specs.advance transition ≡ codec-Outcome.Moved next → specs.valid next ≡ true
+advance_valid transition next moved = grind only moved
