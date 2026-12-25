@@ -1,6 +1,6 @@
 import { isInvitation } from './invitations.ts';
 import { createHash, randomUUID } from 'node:crypto';
-import { ARCHIVE, placement } from './categories.ts';
+import { isArchived, placement } from './categories.ts';
 import { html, glyph } from './html.ts';
 import { modelLabel } from './models.ts';
 import { site } from './site.ts';
@@ -20,7 +20,7 @@ const cardsOf = (view: View, entries: readonly Entry[]) => {
   const test = view.targets.includes(site.testUrl);
   const questions = entries.map((entry): CaseQuestion => ({
     path: entry.path, hash: entry.hash, playwright: entry.playwright, broken: !!entry.error, test, models: view.models,
-    invitation: isInvitation(entry.path), archived: placement(entry).zone === ARCHIVE,
+    invitation: isInvitation(entry.path), archived: isArchived(entry),
     preferred: view.caseModels?.get(entry.path) ?? view.defaultModel, runs: index.get(entry.path),
   }));
   return askCases(questions).map((answer, at): Card => ({ ...answer, state: stateOf(answer, questions[at].runs ?? []) }));
@@ -142,6 +142,7 @@ const correction = (note: Correction) => html`<div class="analysis-entry">
 export function scenarioPage(view: View, scenario: Scenario): string {
   const entry = view.cases.find(entry => entry.path === scenario.casePath);
   const category = entry ? placement(entry) : undefined;
+  const archived = !!entry && isArchived(entry);
   const query = new URLSearchParams();
   if (isEval(scenario.casePath)) query.set('kind', 'eval');
   // A browser case moved by hand to Chat would otherwise open the eval tab, which pageKind infers from that zone.
@@ -176,13 +177,13 @@ export function scenarioPage(view: View, scenario: Scenario): string {
       <p class="muted analysis-body">${category ? [category.zone, category.group].filter(Boolean).join(' · ') : 'Categorie necunoscută'}</p>
       <code class="path">${scenario.casePath}</code>
       <code class="path">Versiune curentă: ${validHash ? entry.hash : 'necunoscută'}</code></div></header>
-    ${entry && isInvitation(entry.path) && !entry.error && view.targets.length > 0 && !view.useless?.has(entry.path) && category?.zone !== ARCHIVE && html`
+    ${entry && isInvitation(entry.path) && !entry.error && view.targets.length > 0 && !view.useless?.has(entry.path) && !archived && html`
       <form method="post" action="/runs" class="direct">${hidden('csrf', view.csrf)}${hidden('requestId', randomUUID())}
         ${hidden('model', 'auto')}${hidden('target', '')}${hidden('verifyDb', 'true')}${hidden('casePath', entry.path)}
         <button type="submit" class="primary">${glyph('play')}Rulează local cu Playwright</button></form>`}
     ${staged && html`${stageBand(view, entry)}${stageActions(view, entry)}
       ${entry.playwright && html`<p class="muted">Pașii sunt automați. Modelele verifică raportul. Playwright îi repetă fără AI.</p>`}
-      ${!view.useless?.has(entry.path) && category?.zone !== ARCHIVE && view.targets.includes(site.testUrl) && runModes(view, entry)}`}
+      ${!view.useless?.has(entry.path) && !archived && view.targets.includes(site.testUrl) && runModes(view, entry)}`}
     ${!entry && html`<p class="callout warn">Cazul nu mai este în catalog. Istoricul rămâne disponibil.</p>`}
     ${entry?.error && html`<p class="callout warn analysis-body">Caz invalid: ${entry.error}</p>`}
     <div class="summary"><span class="chip"><b>${scenario.runs.length}</b> rulări, inclusiv arhive</span></div>

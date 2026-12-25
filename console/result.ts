@@ -3,6 +3,7 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import * as Schema from 'effect/Schema';
+import { askPaths } from './rattle.ts';
 import type { Run, Status } from './store.ts';
 
 const Step = Schema.Struct({
@@ -56,7 +57,8 @@ const Summary = Schema.Struct({
   })),
 });
 
-const CASE_PATH = /^cases\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.ya?ml$/;
+/** A path a Midscene summary may name, in any folder of cases/. */
+export const isCasePath = (path: string) => askPaths([path])[0].relative;
 const RUN_ID = /^[\w-]+$/;
 // Retry reasons that are plain test outcomes; any other one is a diagnostic worth showing.
 const OUTCOMES = ['passed', 'attempt-failed', 'budget-exhausted'];
@@ -133,7 +135,7 @@ export function readResult(summaryPath: string, root: string): Run {
   const documents = summary.projects.flatMap((project) => project.documents);
   const collectionErrors = summary.projects.flatMap((project) => project.collectionErrors ?? []);
   const paths = [...new Set([...cases, ...documents, ...collectionErrors].map((item) => item.sourcePath))];
-  for (const path of paths) if (!CASE_PATH.test(path)) throw new Error(`bad case path ${redact(path)}`);
+  for (const path of paths) if (!isCasePath(path)) throw new Error(`bad case path ${redact(path)}`);
   const casePath = paths[0];
   if (casePath === undefined) throw new Error('summary.json names no case file');
   if (paths.length > 1) warnings.push(`also ran ${paths.slice(1).join(', ')}`);

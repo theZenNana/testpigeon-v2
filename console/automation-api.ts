@@ -3,7 +3,7 @@ import { isInvitation } from './invitations.ts';
 import { createHmac } from 'node:crypto';
 import { site } from './site.ts';
 import * as Response from 'effect/http/HttpServerResponse';
-import { ARCHIVE, placement } from './categories.ts';
+import { isArchived, placement, primeCases } from './categories.ts';
 import type { ConsoleState } from './http.ts';
 import { executionModel, primeModels } from './models.ts';
 import { cleanEvidence } from './review-evidence.ts';
@@ -33,7 +33,9 @@ function catalog(state: State, includeArchive: boolean) {
   const caseModels = store.caseModels();
   const defaultModel = store.defaultModel();
   const autoReviewModels = store.autoReviewModels();
-  const listed = state.cases().filter(c => c.error === undefined && !isEval(c.path) && !hidden.has(c.path));
+  const known = state.cases();
+  primeCases(known.map(c => ({ ...c, placement: groups.get(c.path) ?? c.placement })));
+  const listed = known.filter(c => c.error === undefined && !isEval(c.path) && !hidden.has(c.path));
   const placed = (c: (typeof listed)[number]) => ({ ...c, placement: groups.get(c.path) ?? c.placement });
   const preferred = (path: string) => caseModels.get(path) ?? defaultModel;
   const staged = listed.filter(c => c.playwright !== undefined && !isInvitation(c.path));
@@ -43,6 +45,7 @@ function catalog(state: State, includeArchive: boolean) {
   primeStageModels(state.models, staged.map(c => ({ preferred: preferred(c.path), entry: placed(c) })));
   primeModels(listed.map(({ path }) => ({ path, own: caseModels.get(path) })), state.models, defaultModel);
   const cases = listed
+    .filter(c => includeArchive || !isArchived(placed(c)))
     .map(c => {
       const base = { path: c.path, title: c.title, hash: c.hash, ...placement(placed(c)) };
       if (isInvitation(c.path)) return { ...base, requiredModel: '', requiredReviewModels: [], playwright: true, next: 'playwright' };
@@ -60,8 +63,7 @@ function catalog(state: State, includeArchive: boolean) {
         ...(scenario.small && { smallStatus: scenario.small.status }),
         ...(scenario.playwright && { playwrightStatus: scenario.playwright.status }),
       };
-    })
-    .filter(c => includeArchive || c.zone !== ARCHIVE);
+    });
   return {
     csrf: automationToken(state), correctionCsrf: correctionToken(state), models: state.models, autoReviewModels,
     // Compatibility: stdio clients from v0.3.0 reject a catalog without it. Effective model of a native case, '' if unavailable.

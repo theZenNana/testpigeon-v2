@@ -36,7 +36,7 @@ test('one process answers many frames, in order', { skip }, () => {
 });
 
 test('the program refuses an unknown operation with exit code 2, also without records', { skip }, () => {
-  for (const op of [37, 99, 255]) {
+  for (const op of [59, 99, 255]) {
     for (const payload of [hex('00000000'), hex('01000000 01')]) assert.throws(() => call([{ op, payload }]), /exit code 2/, `${op} ${payload.length}`);
   }
   assert.deepEqual(call([{ op: 11, payload: hex('00000000') }]), [hex('00000000')], 'a known one answers no records');

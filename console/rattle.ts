@@ -151,7 +151,9 @@ function ask<I, O>({ op, write, read }: Rule<I, O>, inputs: readonly I[]): O[] {
   for (const { key } of asked) if (!memory.has(key) && older.has(key)) memory.set(key, older.get(key));
   const missing = [...new Map(asked.filter(({ key }) => !memory.has(key)).map((it) => [it.key, it])).values()];
   if (missing.length) {
-    // As many frames as the 8 MiB limit needs, in one call.
+    // Split records into <= 8 MiB frames and send frames in <= 64 MiB batches so large histories/catalogs never hit transport caps.
+    const HEADER = 13;
+    const MAX_BATCH = 8 * MAX_FRAME;
     const lots: (typeof missing)[] = [];
     let size = Infinity;
     for (const it of missing) {
@@ -160,7 +162,23 @@ function ask<I, O>({ op, write, read }: Rule<I, O>, inputs: readonly I[]): O[] {
       size += it.record.length;
     }
     const count = (lot: typeof missing) => { const head = Buffer.alloc(4); head.writeUInt32LE(lot.length); return head; };
-    const replies = call(lots.map((lot) => ({ op, payload: Buffer.concat([count(lot), ...lot.map(({ record }) => record)]) })), binary);
+    const frames = lots.map((lot) => ({ op, payload: Buffer.concat([count(lot), ...lot.map(({ record }) => record)]) }));
+    const replies: Buffer[] = [];
+    let batch: typeof frames = [];
+    let batchSize = 0;
+    const flush = () => {
+      if (!batch.length) return;
+      replies.push(...call(batch, binary));
+      batch = [];
+      batchSize = 0;
+    };
+    for (const frame of frames) {
+      const framed = HEADER + frame.payload.length;
+      if (batch.length && batchSize + framed > MAX_BATCH) flush();
+      batch.push(frame);
+      batchSize += framed;
+    }
+    flush();
     // All replies are read before any is kept.
     const answers = lots.flatMap((lot, index) => {
       const reply = new Reply(replies[index]);
@@ -284,7 +302,7 @@ export type CaseQuestion = {
   path: string;
   hash: string;
   playwright?: boolean;
-  /** Decided in TypeScript until B3 moves the archive and the invitations. */
+  /** The answers of operations 38 and 46. */
   invitation?: boolean;
   archived?: boolean;
   /** The catalog entry has an error. */
@@ -392,7 +410,7 @@ export const askStatuses = (words: readonly string[]) => ask(status, words);
 
 export type Admission = {
   path: string;
-  /** Decided in TypeScript until B3 moves the invitations. */
+  /** The answer of operation 38. */
   invitation: boolean;
   ownModel?: string;
   globalModel?: string;
@@ -718,3 +736,241 @@ const totals: Rule<TotalsQuestion, { counted: boolean; running: boolean; failed:
   read: (reply) => ({ counted: reply.flag(), running: reply.flag(), failed: reply.flag() }),
 };
 export const askTotals = (inputs: readonly TotalsQuestion[]) => ask(totals, inputs);
+
+// ---- The catalog: rattle/rules/03-catalog. The records are in tp2_catalog_wire, specs/Read.antt, and in tp2_paths_wire.
+
+export type PathFacts = {
+  /** cases/<slug>.yaml, the only cases with stages. */
+  root: boolean;
+  /** Any YAML case a Midscene summary may name. */
+  relative: boolean;
+  evaluation: boolean;
+  place: 'outside' | 'bad-root' | 'root' | 'nested';
+  /** The text is no path but the area of a case, pack/cube/action. */
+  area: boolean;
+};
+const pathRule: Rule<string, PathFacts> = {
+  op: 37,
+  write: (to, path) => to.word(path),
+  read: (reply) => ({
+    root: reply.flag(), relative: reply.flag(), evaluation: reply.flag(), place: reply.oneOf(['outside', 'bad-root', 'root', 'nested'] as const), area: reply.flag(),
+  }),
+};
+export const askPaths = (paths: readonly string[]) => ask(pathRule, paths);
+
+export type Invitation = {
+  mode: 'shared' | 'auto' | 'multiple' | 'cold' | 'refused' | 'client' | 'admin' | 'reader';
+  front: 'portal' | 'staff' | 'client';
+  group: 'invitations' | 'access' | 'clients' | 'roles';
+  /** It has a page of its own, without the rooms of the portal. */
+  standalone: boolean;
+};
+const invitation: Rule<string, Invitation | undefined> = {
+  op: 38,
+  write: (to, path) => to.word(path),
+  read: (reply) => {
+    const mode = reply.oneOf([undefined, 'shared', 'auto', 'multiple', 'cold', 'refused', 'client', 'admin', 'reader'] as const);
+    return mode && {
+      mode, front: reply.oneOf(['portal', 'staff', 'client'] as const), group: reply.oneOf(['invitations', 'access', 'clients', 'roles'] as const), standalone: reply.flag(),
+    };
+  },
+};
+/** The local scenario of each path, absent for any other case. */
+export const askInvitations = (paths: readonly string[]) => ask(invitation, paths);
+
+const SITE = ['testUrl', 'origin', 'consoleHost', 'reportHost', 'lanIp', 'protocol', 'username', 'password', 'search', 'hash', 'image'] as const;
+/** origin: that of testUrl; protocol to hash: the parts of the gateway's address, as URL splits them. */
+export type SiteQuestion = Record<(typeof SITE)[number], string>;
+const siteRule: Rule<SiteQuestion, boolean> = { op: 39, write: (to, it) => SITE.forEach((name) => to.word(it[name])), read: (reply) => reply.flag() };
+export const askSite = (input: SiteQuestion) => ask(siteRule, [input])[0];
+
+const commit: Rule<string, string | undefined> = { op: 40, write: (to, text) => to.word(text), read: (reply) => reply.maybe(reply.word) };
+/** The first characters of a commit, absent for a text that is none. */
+export const askCommit = (text: string) => ask(commit, [text])[0];
+
+export type Label = { exact: boolean; tag: string; after: string; commit: string };
+const label: Rule<string, Label | undefined> = {
+  op: 41,
+  write: (to, text) => to.word(text),
+  read: (reply) => reply.maybe(() => ({ exact: reply.flag(), tag: reply.word(), after: reply.word(), commit: reply.word() })),
+};
+/** What `git describe --long` said, absent for any other text. */
+export const askLabels = (texts: readonly string[]) => ask(label, texts);
+
+const head: Rule<{ entries: readonly number[]; second?: number }, number | undefined> = {
+  op: 42,
+  write: (to, { entries, second }) => { to.list(entries, to.i64); to.maybe(second, to.i64); },
+  read: (reply) => reply.maybe(reply.u64),
+};
+/** The place of the reflog entry in force at this second; the entries are the seconds of the reflog, newest first. */
+export const askHead = (entries: readonly number[], second: number | undefined) => ask(head, [{ entries, second }])[0];
+
+const installOptions: Rule<readonly string[], { ref?: number; prefix?: number } | undefined> = {
+  op: 43,
+  write: (to, args) => to.list(args, to.word),
+  read: (reply) => reply.maybe(() => ({ ref: reply.maybe(reply.u64), prefix: reply.maybe(reply.u64) })),
+};
+/** The places of the values in args, absent when the arguments are refused. */
+export const askInstallOptions = (args: readonly string[]) => ask(installOptions, [args])[0];
+
+const ref: Rule<string, 'missing' | 'dashed' | undefined> = {
+  op: 44, write: (to, name) => to.word(name), read: (reply) => reply.oneOf([undefined, 'missing', 'dashed'] as const),
+};
+export const askRef = (name: string) => ask(ref, [name])[0];
+
+const releaseId: Rule<{ version: unknown; commit: string }, string | undefined> = {
+  op: 45,
+  write: (to, { version, commit }) => { to.maybe(text(version), to.word); to.word(commit); },
+  read: (reply) => reply.maybe(reply.word),
+};
+/** The folder of a release, absent when package.json has no valid version. */
+export const askReleaseId = (version: unknown, commit: string) => ask(releaseId, [{ version, commit }])[0];
+
+export type Naming = readonly (readonly [tag: string, name: string])[];
+export type PackQuestion = {
+  rules: readonly { tags: readonly string[]; zone: string; group: string }[];
+  zones: readonly (readonly [zone: string, names: Naming])[];
+  names: Naming;
+};
+/** What categories.json says, written once: each case is asked with it. */
+export function packBytes({ rules, zones, names }: PackQuestion): Buffer {
+  const to = new Request();
+  const naming = (list: Naming) => to.list(list, ([tag, name]) => { to.word(tag); to.word(name); });
+  to.list(rules, (it) => { words(to)(it.tags); to.word(it.zone); to.word(it.group); });
+  to.list(zones, ([name, list]) => { to.word(name); naming(list); });
+  naming(names);
+  return to.done();
+}
+type Placed = { zone: string; group: string };
+export type PlacementQuestion = { pack: Buffer; path: string; tags: readonly string[]; moved?: Placed };
+const placementRule: Rule<PlacementQuestion, { archived: boolean; place: Placed }> = {
+  op: 46,
+  write: (to, { pack, path, tags, moved }) => {
+    to.raw(pack); to.word(path); words(to)(tags); to.maybe(moved, (it) => { to.word(it.zone); to.word(it.group); });
+  },
+  read: (reply) => ({ archived: reply.flag(), place: { zone: reply.word(), group: reply.word() } }),
+};
+export const askPlacements = (inputs: readonly PlacementQuestion[]) => ask(placementRule, inputs);
+
+/** listed: the zones of the pack, or the groups of the zone, in their order. */
+export type OrderQuestion = { left: string; right: string; listed: readonly string[] };
+const orderRule = (op: number): Rule<OrderQuestion, number> => ({
+  op,
+  write: (to, it) => { to.word(it.left); to.word(it.right); words(to)(it.listed); },
+  read: (reply) => reply.oneOf([-1, 0, 1]),
+});
+const zoneOrder = orderRule(47);
+const groupOrder = orderRule(48);
+/** As a sort wants it: below 0 when left comes first. */
+export const askZoneOrder = (input: OrderQuestion) => ask(zoneOrder, [input])[0];
+export const askGroupOrder = (input: OrderQuestion) => ask(groupOrder, [input])[0];
+
+const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const keysOf = (value: unknown) => (isMap(value) ? Object.keys(value) : []);
+/** How many it has, absent when it is no list. */
+const countOf = (value: unknown) => (Array.isArray(value) ? value.length : undefined);
+/** Every text of a YAML value, keys included. An alias gives the same object again, even inside itself, and it is read once. */
+function textsOf(value: unknown, seen = new Set<unknown>()): string[] {
+  if (typeof value === 'string') return [value];
+  if (typeof value !== 'object' || value === null || seen.has(value)) return [];
+  seen.add(value);
+  return [...keysOf(value), ...Object.values(value).flatMap((item) => textsOf(item, seen))];
+}
+export type PlanQuestion = { path: string; yaml: unknown };
+const planRule: Rule<PlanQuestion, boolean> = {
+  op: 49,
+  write: (to, { path, yaml }) => {
+    // Only a field left out has these; null is a value of its own, and no list.
+    const { beforeAll = [], cases, afterAll = [] } = isMap(yaml) ? yaml : {};
+    const first: unknown = Array.isArray(cases) ? cases[0] : undefined;
+    const { name, tags = [], steps } = isMap(first) ? first : {};
+    to.word(path); to.flag(isMap(yaml)); words(to)(keysOf(yaml)); words(to)(textsOf(yaml));
+    to.maybe(countOf(beforeAll), to.u64); to.maybe(countOf(cases), to.u64); to.maybe(countOf(afterAll), to.u64);
+    to.flag(isMap(first)); words(to)(keysOf(first)); to.maybe(text(name), to.word);
+    to.maybe(Array.isArray(tags) ? tags.filter((tag) => typeof tag !== 'string').length : undefined, to.u64); to.maybe(countOf(steps), to.u64);
+  },
+  read: (reply) => reply.flag(),
+};
+/** The YAML of a case can run as Playwright, if each of its steps can. */
+export const askPlan = (input: PlanQuestion) => ask(planRule, [input])[0];
+
+export type StepForm = 'script' | 'url' | 'fields';
+const stepRule: Rule<unknown, StepForm | undefined> = {
+  op: 50,
+  write: (to, raw) => {
+    const nodes = keysOf(raw);
+    const value = isMap(raw) ? raw[nodes[0]] : undefined;
+    to.flag(isMap(raw)); words(to)(nodes); to.flag(typeof value === 'string'); to.flag(isMap(value));
+    to.maybe(isMap(value) && '$' in value ? { given: value.$ } : undefined, ({ given }) => {
+      const { timeout } = isMap(given) ? given : {};
+      to.flag(isMap(given)); words(to)(keysOf(given)); to.maybe(Number.isInteger(timeout) ? Math.sign(timeout as number) : undefined, to.i64);
+    });
+  },
+  read: (reply) => reply.oneOf([undefined, 'script', 'url', 'fields'] as const),
+};
+/** How the input of each step is written, absent for a step that is refused. */
+export const askSteps = (steps: readonly unknown[]) => ask(stepRule, steps);
+
+const specRule: Rule<{ path: string; hash: string }, 'path' | 'hash' | undefined> = {
+  op: 51, write: (to, it) => { to.word(it.path); to.word(it.hash); }, read: (reply) => reply.oneOf([undefined, 'path', 'hash'] as const),
+};
+export const askSpec = (path: string, hash: string) => ask(specRule, [{ path, hash }])[0];
+
+const urlRule: Rule<string, boolean> = { op: 52, write: (to, url) => to.word(url), read: (reply) => reply.flag() };
+/** For each step's input: its url still has a variable in it. */
+export const askUnresolved = (inputs: readonly { url?: unknown }[]) => ask(urlRule, inputs.map(({ url }) => text(url) ?? ''));
+
+const namesRule: Rule<{ slug: string; title: string }, 'slug' | 'title' | undefined> = {
+  op: 53, write: (to, it) => { to.word(it.slug); to.word(it.title); }, read: (reply) => reply.oneOf([undefined, 'slug', 'title'] as const),
+};
+/** Which name a new case cannot have. */
+export const askNames = (slug: string, title: string) => ask(namesRule, [{ slug, title }])[0];
+
+export type RecordedQuestion = { steps: readonly { status: string }[]; yaml: unknown; status?: string };
+const recorded: Rule<RecordedQuestion, 'steps' | 'yaml' | 'stopped' | undefined> = {
+  op: 54,
+  write: (to, it) => { to.list(it.steps, ({ status }) => to.word(status)); to.maybe(text(it.yaml), to.word); to.maybe(it.status, to.word); },
+  read: (reply) => reply.oneOf([undefined, 'steps', 'yaml', 'stopped'] as const),
+};
+/** Why the YAML of a recording is not published; status: that of the run now. */
+export const askRecorded = (input: RecordedQuestion) => ask(recorded, [input])[0];
+
+/** Each field of the form with all the values it was sent with, trimmed. */
+export type MoveQuestion = Record<'paths' | 'known' | 'zones' | 'groups' | 'resets', readonly string[]>;
+const moveRule: Rule<MoveQuestion, { answer: 'place' | 'reset' | 'case' | 'twice' | 'bad-reset' | 'zone' | 'group'; evals: boolean }> = {
+  op: 55,
+  write: (to, it) => [it.paths, it.known, it.zones, it.groups, it.resets].forEach(words(to)),
+  read: (reply) => ({ answer: reply.oneOf(['place', 'reset', 'case', 'twice', 'bad-reset', 'zone', 'group'] as const), evals: reply.flag() }),
+};
+/** evals: the cases are all evaluations. */
+export const askMove = (input: MoveQuestion) => ask(moveRule, [input])[0];
+
+const sender: Rule<string | undefined, 'page' | 'adapter' | 'stranger'> = {
+  op: 56, write: (to, client) => to.maybe(client, to.word), read: (reply) => reply.oneOf(['page', 'adapter', 'stranger'] as const),
+};
+/** Who sends a correction, by the header with which a program names itself. */
+export const askSender = (client: string | undefined) => ask(sender, [client])[0];
+
+/** count: how many fields the form has. A field is absent unless it was sent once. */
+export type FormCorrection = { count: number; path?: string; hash?: string; author?: string; body?: string; entry?: { hash: string; error?: string } };
+const formCorrection: Rule<FormCorrection, 'fields' | 'case' | 'author' | 'body' | 'stale' | 'broken' | undefined> = {
+  op: 57,
+  write: (to, it) => {
+    to.u64(it.count); to.flag(it.path !== undefined); to.maybe(it.hash, to.word); to.maybe(it.author, to.word); to.maybe(it.body, to.word);
+    to.maybe(it.entry, ({ hash, error }) => { to.word(hash); to.flag(Boolean(error)); });
+  },
+  read: (reply) => reply.oneOf([undefined, 'fields', 'case', 'author', 'body', 'stale', 'broken'] as const),
+};
+export const askFormCorrection = (input: FormCorrection) => ask(formCorrection, [input])[0];
+
+/** runs: how many runs the form names; runPath: the case of the one it names. */
+export type MarkQuestion = { path?: string; known: boolean; status?: string; runs: number; run?: string; runPath?: string };
+const markRule: Rule<MarkQuestion, { mark?: 'useless' | 'active'; back: 'run' | 'useless' | 'cases' }> = {
+  op: 58,
+  write: (to, it) => {
+    to.maybe(it.path, to.word); to.flag(it.known); to.maybe(it.status, to.word); to.u64(it.runs); to.maybe(it.run, to.word); to.maybe(it.runPath, to.word);
+  },
+  read: (reply) => ({ mark: reply.oneOf([undefined, 'useless', 'active'] as const), back: reply.oneOf(['run', 'useless', 'cases'] as const) }),
+};
+/** The state a case gets, absent when the form is refused, and the page to go back to. */
+export const askMark = (input: MarkQuestion) => ask(markRule, [input])[0];

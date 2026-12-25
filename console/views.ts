@@ -10,7 +10,7 @@ import { isEval, isSlow, latestReviews, pageKind, primeReviews, primeSlow, prime
 import { REVIEW_MODELS, modelLabel, hasImages, executionModel, eligibleModels, primeModels, TRIAGE } from './models.ts';
 import { Html, html, type Part } from './html.ts';
 import { icon as lucide } from './icons.ts';
-import { ARCHIVE, BROWSER_GROUPS, CHAT, compareGroups, compareZones, placement, type CategoryCase } from './categories.ts';
+import { ARCHIVE, BROWSER_GROUPS, CHAT, compareGroups, compareZones, isArchived, placement, type CategoryCase } from './categories.ts';
 import type { Action, Step } from './steps.ts';
 import type { FlowEvidence, Frame } from './screenshots.ts';
 import { css } from './style.ts';
@@ -325,7 +325,7 @@ const reviewChoices = (on: readonly string[], live = false) => REVIEW_MODELS.map
   html`<label><input type="checkbox" name="model" value="${model}"${live && html` data-review`}${on.includes(model) && html` checked`}> ${modelLabel(model)} <small class="muted">${hasImages(model) ? 'plus capturile, dacă există' : 'doar pașii și erorile'}</small></label>`);
 // An archived case is only listed under its own zone filter, so its link carries that zone.
 const ruleHref = (view: View, path: string) => '/cases?q=' + encodeURIComponent(path)
-  + (placement(view.cases.find(c => c.path === path) ?? { path, tags: [] }).zone === ARCHIVE ? '&zone=' + encodeURIComponent(ARCHIVE) : '');
+  + (isArchived(view.cases.find(c => c.path === path) ?? { path, tags: [] }) ? '&zone=' + encodeURIComponent(ARCHIVE) : '');
 const ruleLink = (view: View, entry: Case) => {
   if (entry.error || isEval(entry.path)) return '';
   const models = view.caseReviews?.get(entry.path) ?? view.autoReviewModels ?? [];
@@ -426,8 +426,6 @@ const zoneHref = (zone: string, group: string, kind: 'browser' | 'eval', restore
   if (restore) query.set('useless', '1');
   return '/cases?' + query;
 };
-// The archived cases stay out of the lists and their counts, except in their own filter and among the useless ones.
-const archived = (entry: Case) => placement(entry).zone === ARCHIVE;
 
 const filterHref = (view: View, changes: Record<string, string>) => {
   const next = new URLSearchParams(view.url.searchParams);
@@ -943,7 +941,7 @@ const dashboard = (view: View) => {
   // Browser tests only, like the default tab every link below opens; the evaluations get one KPI of their own.
   const runs = all.filter(run => !isEval(run.casePath));
   const evals = all.filter(run => isEval(run.casePath));
-  const activeCases = view.cases.filter(entry => !view.useless?.has(entry.path) && !isEval(entry.path) && !archived(entry));
+  const activeCases = view.cases.filter(entry => !view.useless?.has(entry.path) && !isEval(entry.path) && !isArchived(entry));
   const zones = new Map<string, Case[]>();
   for (const entry of activeCases) {
     const { zone } = placement(entry);
@@ -1022,8 +1020,9 @@ const casesPage = (view: View) => {
   const groupFilter = params.get('group') ?? '';
   const zoneFilter = params.get('zone') ?? '';
   const pool = view.cases.filter(entry => !!view.useless?.has(entry.path) === restore);
-  const current = restore ? pool : pool.filter(entry => !archived(entry));
-  const stored = restore ? [] : pool.filter(entry => isEval(entry.path) === evals && archived(entry));
+  // The archived cases stay out of the lists and their counts, except in their own filter and among the useless ones.
+  const current = restore ? pool : pool.filter(entry => !isArchived(entry));
+  const stored = restore ? [] : pool.filter(entry => isEval(entry.path) === evals && isArchived(entry));
   // The tab comes first: search, zones, select-all and launch only ever see one kind.
   const catalog = zoneFilter === ARCHIVE && !restore ? stored : current.filter(entry => isEval(entry.path) === evals);
   const evalCount = current.filter(entry => isEval(entry.path)).length;
@@ -1590,7 +1589,7 @@ const categoryTree = (view: View, section: string) => {
     add(zone, group, 1);
   }
   // The browser tree points to the evaluations, which have a tab of their own, under Chat.
-  const evals = kind === 'browser' ? pool.filter(entry => isEval(entry.path) && (restore || !archived(entry))).length : 0;
+  const evals = kind === 'browser' ? pool.filter(entry => isEval(entry.path) && (restore || !isArchived(entry))).length : 0;
   const runId = /^\/runs\/([^/]+)\/?$/.exec(view.url.pathname)?.[1];
   const casePath = view.scenario?.casePath ?? view.url.searchParams.get('case')
     ?? (runId ? view.runs.find(run => run.id === decode(runId))?.casePath : undefined);
@@ -1626,7 +1625,7 @@ const sidebar = (view: View, current: string, id: string, tree: Html) => {
     photo: runs.filter(r => view.media?.get(r.id)?.screenshotCount).length,
   };
   const useless = cases.filter(entry => view.useless?.has(entry.path)).length;
-  const scenarios = cases.filter(entry => !view.useless?.has(entry.path) && !archived(entry)).length;
+  const scenarios = cases.filter(entry => !view.useless?.has(entry.path) && !isArchived(entry)).length;
   if (current === 'cases' && view.url.searchParams.get('useless') === '1') current = 'useless';
   if (current === 'runs' && view.archive) current = 'archive';
   if (view.url.searchParams.get('zone')) current = 'category';

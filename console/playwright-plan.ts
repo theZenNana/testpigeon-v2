@@ -4,6 +4,7 @@ import { z } from '@midscene/test';
 import { javascriptInputSchema } from '@midscene/test/midscene';
 import { parseDocument } from 'yaml';
 import { loadPack } from './pack.ts';
+import { askPaths, askPlan, askSpec, askSteps, type StepForm } from './rattle.ts';
 
 export interface PlaywrightStep {
   node: string;
@@ -16,9 +17,8 @@ export interface PlaywrightPlan {
   steps: PlaywrightStep[];
 }
 
-// Same pattern as RECORDING_PATH in store.ts: a root case, never a subdirectory.
-export const CASE_PATH = /^cases\/[a-z0-9][a-z0-9-]{0,99}\.yaml$/;
-const SHA256 = /^[0-9a-f]{64}$/;
+/** A root case, never one in a folder. */
+export const CASE_PATH = { test: (path: string) => askPaths([path])[0].root };
 
 // The Nodes' own schemas decide their keys; Midscene's recordToReport options also take screenshots, which this runner never records.
 const schemas = new Map<string, { safeParse(input: unknown): { success: boolean } } | undefined>([
@@ -29,36 +29,27 @@ const schemas = new Map<string, { safeParse(input: unknown): { success: boolean 
   ['recordToReport', z.strictObject({ title: z.string().min(1), options: z.strictObject({ content: z.string() }).optional() })],
 ]);
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-const only = (value: Record<string, unknown>, keys: string[]) => Object.keys(value).every((key) => keys.includes(key));
-
-// midscene.config.ts declares only these two variables; any other ${…} would reach the page unresolved.
-const variablesKnown = (value: unknown): boolean =>
-  typeof value === 'string' ? !value.replaceAll('${qaId}', '').replaceAll('${baseUrl}', '').includes('${')
-  : Array.isArray(value) ? value.every(variablesKnown)
-  : isRecord(value) ? Object.entries(value).every(([key, item]) => variablesKnown(key) && variablesKnown(item))
-  : true;
-
 // Schemas check resolved values, as Midscene does: qaId is 8 hex characters per process.
 const sample = (input: Record<string, unknown>): unknown =>
   JSON.parse(JSON.stringify(input).replaceAll('${qaId}', '0123abcd').replaceAll('${baseUrl}', 'http://127.0.0.1'));
 
-function planStep(raw: unknown, phase: PlaywrightStep['phase']): PlaywrightStep | undefined {
-  if (!isRecord(raw) || Object.keys(raw).length !== 1) return undefined;
-  const [[node, value]] = Object.entries(raw) as [[string, unknown]];
-  const schema = schemas.get(node);
-  let input: Record<string, unknown>;
-  if (node === 'javascript' && typeof value === 'string') input = { script: value };
-  else if (node === 'gotoUrl' && typeof value === 'string') input = { url: value };
-  else if (isRecord(value)) {
-    const { $, ...rest } = value;
-    // Only a step timeout, dropped: the spec's test.setTimeout bounds the whole case instead.
-    if ('$' in value && !(isRecord($) && only($, ['timeout']) && Number.isInteger($.timeout) && Number($.timeout) > 0)) return undefined;
-    input = rest;
-  } else return undefined;
-  return schema?.safeParse(sample(input)).success ? { node, input, phase } : undefined;
+const INPUT: Record<StepForm, (value: unknown) => Record<string, unknown>> = {
+  script: (script) => ({ script }),
+  url: (url) => ({ url }),
+  // The step timeout is dropped: the spec's test.setTimeout bounds the whole case instead.
+  fields: (value) => { const { $: _, ...input } = value as Record<string, unknown>; return input; },
+};
+function planStep(raw: unknown, form: StepForm | undefined, phase: PlaywrightStep['phase']): PlaywrightStep | undefined {
+  if (!form) return undefined;
+  const [[node, value]] = Object.entries(raw as Record<string, unknown>);
+  const input = INPUT[form](value);
+  return schemas.get(node)?.safeParse(sample(input)).success ? { node, input, phase } : undefined;
 }
 
+/** What askPlan accepted. */
+type PlanYaml = { beforeAll?: unknown[]; cases: [{ name: string; steps: unknown[] }]; afterAll?: unknown[] };
+
+/** The YAML is read here; rattle/rules/03-catalog/tp2_plan/src/plan.rt says whether its outline and each step can run. */
 export function playwrightPlan(path: string, source: string): PlaywrightPlan | undefined {
   if (!CASE_PATH.test(path)) return undefined;
   const document = parseDocument(source);
@@ -69,25 +60,23 @@ export function playwrightPlan(path: string, source: string): PlaywrightPlan | u
   } catch {
     return undefined;
   }
-  if (!isRecord(yaml) || !only(yaml, ['beforeAll', 'cases', 'afterAll']) || !variablesKnown(yaml)) return undefined;
-  const { beforeAll = [], cases, afterAll = [] } = yaml;
-  if (!Array.isArray(beforeAll) || !Array.isArray(afterAll) || !Array.isArray(cases) || cases.length !== 1) return undefined;
-  const [entry] = cases as unknown[];
-  if (!isRecord(entry) || !only(entry, ['name', 'tags', 'steps']) || typeof entry.name !== 'string' || !entry.name.trim()) return undefined;
-  if (entry.tags !== undefined && !(Array.isArray(entry.tags) && entry.tags.every((tag) => typeof tag === 'string'))) return undefined;
-  if (!Array.isArray(entry.steps) || entry.steps.length === 0) return undefined;
-  const steps = [
-    ...beforeAll.map((step) => planStep(step, 'beforeAll')),
-    ...entry.steps.map((step) => planStep(step, 'case')),
-    ...afterAll.map((step) => planStep(step, 'afterAll')),
+  if (!askPlan({ path, yaml })) return undefined;
+  const { beforeAll = [], cases: [entry], afterAll = [] } = yaml as PlanYaml;
+  const raw = [
+    ...beforeAll.map((step) => ({ step, phase: 'beforeAll' as const })),
+    ...entry.steps.map((step) => ({ step, phase: 'case' as const })),
+    ...afterAll.map((step) => ({ step, phase: 'afterAll' as const })),
   ];
+  const forms = askSteps(raw.map(({ step }) => step));
+  const steps = raw.map(({ step, phase }, index) => planStep(step, forms[index], phase));
   return steps.every((step): step is PlaywrightStep => step !== undefined) ? { title: entry.name, steps } : undefined;
 }
 
+const SPEC_FLAWS = { path: 'path must be a root case, cases/<slug>.yaml', hash: 'hash must be a lowercase hex SHA-256' };
 /** A Playwright Test file for one case at one SHA-256; local imports through absolute file URLs, so it runs from any directory. */
 export function playwrightSpec(path: string, hash: string, local = false): string {
-  if (!CASE_PATH.test(path)) throw new Error('playwrightSpec: path must be a root case, cases/<slug>.yaml');
-  if (!SHA256.test(hash)) throw new Error('playwrightSpec: hash must be a lowercase hex SHA-256');
+  const flaw = askSpec(path, hash);
+  if (flaw) throw new Error(`playwrightSpec: ${SPEC_FLAWS[flaw]}`);
   const [testModule, runtime] = local
     ? [import.meta.resolve('playwright/test'), new URL('./playwright-runtime.ts', import.meta.url).href]
     : ['playwright/test', './console/playwright-runtime.ts'];

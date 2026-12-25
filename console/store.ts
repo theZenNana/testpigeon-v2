@@ -3,7 +3,7 @@ import { isInvitation } from './invitations.ts';
 // A row keeps the whole Run as JSON; generated columns expose the fields the queue filters and indexes on.
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { ARCHIVE, placement, type CategoryCase, type Placement } from './categories.ts';
+import { isArchived, placement, type CategoryCase, type Placement } from './categories.ts';
 import { REVIEW_MODELS, type ReviewModel } from './models.ts';
 import {
   askAdmissions, askArchivable, askBatches, askCases, askChoices, askClaim, askFinish, askModels, askNextRun, askNote, askOpinion, askPage, askRecording,
@@ -249,7 +249,7 @@ type StagedCase = CategoryCase & { playwright?: boolean };
 /** The stage a model can confirm, by its class. */
 export const modelStage = (id: string): Stage | undefined => askModels([{ id, claude: false }])[0].stage;
 const modelQuestion = (models: readonly string[], preferred?: string, entry?: StagedCase): CaseQuestion => ({
-  path: entry?.path ?? '', hash: '', playwright: entry?.playwright, archived: !!entry && placement(entry).zone === ARCHIVE, models, preferred,
+  path: entry?.path ?? '', hash: '', playwright: entry?.playwright, archived: !!entry && isArchived(entry), models, preferred,
 });
 /** The model a stage runs with, '' when none is offered. */
 export const stageModel = (stage: Stage, models: readonly string[], preferred?: string, entry?: StagedCase): string =>

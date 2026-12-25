@@ -1,4 +1,4 @@
-// Offline. The answers of the TypeScript rules at commits 76a550a and e736e80, asked again through the functions the console uses now.
+// Offline. The answers of the TypeScript rules at commits 76a550a, e736e80 and bb5bbe6, asked again through the functions the console uses now.
 // Needs the binary that rattle/run gate installs, and bwrap, as rattle.test.ts does.
 //   pnpm exec tsx --test console/rattle-vectors.test.ts
 import assert from 'node:assert/strict';
@@ -11,12 +11,24 @@ import { DatabaseSync } from 'node:sqlite';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { rules } from '../rattle/rules/02-queue/tests/replay.ts';
+import { rules as catalogRules } from '../rattle/rules/03-catalog/tests/replay.ts';
+import { install, io as installIo, parseOptions } from '../scripts/install.ts';
+import { correctionToken } from './automation-api.ts';
+import { catalog } from './catalog.ts';
+import { compareGroups, compareZones, isEval, placement } from './categories.ts';
+import { ConsoleState, consoleRoutes } from './http.ts';
+import { invitations, isInvitation } from './invitations.ts';
 import { eligibleModels, executionModel, isFlowModel, isLiteModel, readRoutes, TRIAGE } from './models.ts';
-import { askBatches, askClaim, askLaunches, askLots, askPage, BINARY, type PageQuestion } from './rattle.ts';
+import { CASE_PATH, playwrightPlan, playwrightSpec } from './playwright-plan.ts';
+import { askBatches, askClaim, askLaunches, askLots, askPage, askZoneOrder, BINARY, type PageQuestion } from './rattle.ts';
+import { createRecording } from './record-create.ts';
+import { isCasePath } from './result.ts';
 import { reviewNext } from './reviews.ts';
+import { isArea, releases, runTags } from './run-tags.ts';
 import { childEnv } from './runner.ts';
 import { card, stageBand, stagedModel } from './scenario-page.ts';
 import { elapsed } from './scheduler.ts';
+import { parseSite } from './site.ts';
 import { acceptedDecision, agentVisualProof, readStageProof } from './stage-proof.ts';
 import {
   isSlow, latestReviews, modelStage, nextStage, openStore, pageKind, requiredAnswers, reviewState, scenarioState, stageModel, zoneMatches,
@@ -24,12 +36,14 @@ import {
 } from './store.ts';
 import type { View } from './views.ts';
 
-const FILES = ['01-calificare', '02-queue'].map((domain) => fileURLToPath(new URL(`../rattle/rules/${domain}/tests/vectors.jsonl`, import.meta.url)));
+const FILES = ['01-calificare', '02-queue', '03-catalog'].map((domain) => fileURLToPath(new URL(`../rattle/rules/${domain}/tests/vectors.jsonl`, import.meta.url)));
 const COUNTS = {
   isLiteModel: 46, isFlowModel: 47, readRoutes: 1, eligibleModels: 24, executionModel: 312, acceptedDecision: 216, readStageProof: 350, agentVisualProof: 5,
   reviews: 200, modelStage: 46, nextStage: 4, stageModel: 300, scenarioState: 500, card: 250, enqueue: 350, continueFull: 60,
   queue: 260, enqueueBatch: 346, beginRecording: 87, policies: 74, defaults: 48, analysis: 91, correction: 84, traceId: 18, finishReview: 154, requestReviews: 122,
   reviewers: 40, elapsed: 16, isSlow: 156, pageKind: 175, zoneMatches: 84, listRuns: 255, totals: 40, lots: 98,
+  path: 406, catalog: 5, invitations: 20, site: 161, release: 7, runTags: 93, options: 73, install: 39, placement: 404, zoneOrder: 100, groupOrder: 180,
+  zones: 30, groups: 40, plan: 290, spec: 64, recording: 136, form: 381,
 };
 const skip = existsSync(BINARY) || process.env.TP2_REQUIRE_BINARY === '1' ? false : 'lipsește rattle/bin/tp2_core: rulează rattle/run gate';
 const root = mkdtempSync(join(tmpdir(), 'rattle-vectors-'));
@@ -74,6 +88,10 @@ const inStore = <T>(history: Run[], work: (db: ReturnType<typeof openStore>) => 
 // Each rule's own arguments, as the old code took them
 const RULES: Record<keyof typeof COUNTS, (...input: any[]) => unknown> = {
   ...rules({ elapsed, isSlow, openStore, pageKind, reviewNext, zoneMatches }),
+  ...catalogRules({
+    catalog, compareGroups, compareZones, ConsoleState, consoleRoutes, correctionToken, createRecording, install, installIo, invitations, isArea, isCasePath, isEval,
+    isInvitation, isRootCase: CASE_PATH.test, openStore, parseOptions, parseSite, placement, playwrightPlan, playwrightSpec, releases, runTags,
+  }),
   // What each lot gives the page, as places in that lot.
   lots: (page, listed) => {
     const { parts, ...shown } = askLots({ page, listed });
@@ -256,6 +274,15 @@ test('SQL narrows the rows of a rule without changing its answer', { skip }, () 
 });
 
 // ['large'] would read 'large' if anything turned it into text.
+test('a pack that lists Chat itself keeps the old order of the zones', { skip }, () => {
+  // The demo pack leaves Chat out, so no vector gets here. This is the rule of categories.ts at bb5bbe6.
+  const listed = ['Motor', 'Chat', 'Rapoarte'];
+  const all = [...listed, 'Chat', 'Negrupate', 'Arhivă'];
+  const rank = (zone: string) => (all.includes(zone) ? all.indexOf(zone) : all.indexOf('Chat') + 0.5);
+  for (const left of [...all, 'Nouă', 'chat']) for (const right of [...all, 'Nouă', 'chat'])
+    assert.equal(askZoneOrder({ left, right, listed }), Math.sign(rank(left) - rank(right)), `${left}, ${right}`);
+});
+
 test('a field of another type is refused, never converted', { skip }, () => {
   const run: Run = { id: 'x', casePath: 'cases/a.yaml', title: 'Caz', status: 'queued', queuedAt: '2026-12-16T11:00:00.000Z', hash: 'a'.repeat(64),
     target: 't', verifyDb: true, stage: 'large', model: 'claude-opus-5-5' };

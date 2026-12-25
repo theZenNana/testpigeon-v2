@@ -18,10 +18,10 @@ import * as HttpServerRequest from 'effect/http/HttpServerRequest';
 import * as HttpServerResponse from 'effect/http/HttpServerResponse';
 import * as UrlParams from 'effect/http/UrlParams';
 import { automationResponse, automationToken, correctionToken } from './automation-api.ts';
-import { ARCHIVE, placement } from './categories.ts';
+import { isArchived, primeCases } from './categories.ts';
 import { eligibleModels, executionModel, isReviewModel, primeModels } from './models.ts';
 import { CASE_PATH, playwrightSpec } from './playwright-plan.ts';
-import { askCases, askLaunches } from './rattle.ts';
+import { askCases, askFormCorrection, askLaunches, askMark, askMove, askSender } from './rattle.ts';
 import { openScreenshot, openVideo, runArtifacts, videos } from './screenshots.ts';
 import { isEval, nextStage, openStore, primeStageModels, runsByCase, scenarioState, scenarioStates, stageModel, type Placement, type Run, type Store } from './store.ts';
 import { css } from './style.ts';
@@ -183,6 +183,7 @@ const page = Effect.fnUntraced(function* (url: URL, message?: string, status = 2
     const placement = groups.get(entry.path);
     return placement ? { ...entry, placement } : entry;
   });
+  primeCases(cases);
   const { store } = state;
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const filters = Object.fromEntries(url.searchParams);
@@ -359,7 +360,7 @@ const MODES = ['large', 'small', 'full', 'playwright'];
 
 const inactive = (entry: Case, useless: Set<string>, groups: Map<string, Placement>) =>
   useless.has(entry.path) ? `${entry.path} este marcat inutil.`
-  : placement({ ...entry, placement: groups.get(entry.path) ?? entry.placement }).zone === ARCHIVE ? `${entry.path} este în Arhivă.`
+  : isArchived({ ...entry, placement: groups.get(entry.path) ?? entry.placement }) ? `${entry.path} este în Arhivă.`
   : undefined;
 
 // The question scenarioStates asks, so a primed answer comes from memory.
@@ -712,8 +713,10 @@ const automation = Effect.gen(function* () {
   return automationResponse(yield* ConsoleState, urlOf(request));
 });
 
-// 1-64 characters after trim, none of them a control character.
-const LABEL = /^\P{Cc}{1,64}$/u;
+const MOVE_FLAWS = {
+  case: 'Caz necunoscut', twice: 'Câmp trimis de două ori', 'bad-reset': 'reset acceptă doar 1',
+  zone: 'Categoria are 1-64 caractere, fără caractere de control', group: 'Subcategoria are cel mult 64 de caractere, fără caractere de control',
+};
 
 // POST /cases/group: csrf, casePath (repeated), zone, group (optional), reset=1. Moves the cases to the zone and group,
 // or back to the catalog's place with reset; it writes only case_groups and never queues a run.
@@ -723,27 +726,20 @@ const regroup = Effect.gen(function* () {
   const refuse = (message: string) => list(request, message, 400, '/cases');
   const form = yield* readForm(request, '/cases');
   if (HttpServerResponse.isHttpServerResponse(form)) return form;
-  const { all, one } = form;
-
-  const known = new Set(state.cases().map((entry) => entry.path));
-  const paths = [...new Set(all('casePath'))];
-  if (paths.length === 0 || !paths.every((path) => known.has(path))) return yield* refuse('Caz necunoscut');
-  if (['zone', 'group', 'reset'].some((name) => all(name).length > 1)) return yield* refuse('Câmp trimis de două ori');
-  const reset = one('reset');
-  if (reset !== undefined && reset !== '1') return yield* refuse('reset acceptă doar 1');
-  if (reset) {
-    state.store.setGroups(paths, null);
-  } else {
-    const zone = one('zone')?.trim() ?? '';
-    const group = one('group')?.trim() ?? '';
-    if (!LABEL.test(zone)) return yield* refuse('Categoria are 1-64 caractere, fără caractere de control');
-    if (group !== '' && !LABEL.test(group)) return yield* refuse('Subcategoria are cel mult 64 de caractere, fără caractere de control');
-    state.store.setGroups(paths, { zone, group });
-  }
-  return HttpServerResponse.redirect(tabHref('/cases', paths.every(isEval)), { status: 303 });
+  const typed = (name: string) => form.all(name).map((value) => value.trim());
+  const paths = [...new Set(form.all('casePath'))];
+  const [zones, groups] = [typed('zone'), typed('group')];
+  const { answer, evals } = askMove({ paths, known: state.cases().map((entry) => entry.path), zones, groups, resets: form.all('reset') });
+  if (answer !== 'place' && answer !== 'reset') return yield* refuse(MOVE_FLAWS[answer]);
+  state.store.setGroups(paths, answer === 'reset' ? null : { zone: zones[0], group: groups[0] ?? '' });
+  return HttpServerResponse.redirect(tabHref('/cases', evals), { status: 303 });
 });
 
-const CORRECTION_FIELDS = ['csrf', 'casePath', 'hash', 'author', 'body'];
+const CORRECTION_FLAWS = {
+  fields: 'Corecția are un câmp lipsă, necunoscut sau trimis de două ori.', case: 'Caz necunoscut', author: 'Autorul are 1-100 caractere.',
+  body: 'Corecția are 1-1200 caractere.', stale: 'Cazul s-a schimbat de când l-ai citit. Recitește-l și scrie corecția din nou.',
+  broken: 'Cazul nu are YAML valid. Repară fișierul înainte de corecție.',
+};
 
 // POST /cases/correction: csrf, casePath, hash, author, body, each exactly once. Appends a note to the case's current
 // YAML revision: a hash other than the catalog's is a page read before the file changed (409). The console page sends its
@@ -751,23 +747,18 @@ const CORRECTION_FIELDS = ['csrf', 'casePath', 'hash', 'author', 'body'];
 const correct = Effect.gen(function* () {
   const state = yield* ConsoleState;
   const request = yield* HttpServerRequest.HttpServerRequest;
-  const client = request.headers['x-midscene-client'];
-  if (client !== undefined && client !== 'stdio') return yield* list(request, 'Corecțiile se scriu doar din pagina consolei sau din adaptorul MCP.', 403, '/cases');
-  const form = yield* readForm(request, '/cases', client === 'stdio' ? correctionToken(state) : undefined);
+  const sender = askSender(request.headers['x-midscene-client']);
+  if (sender === 'stranger') return yield* list(request, 'Corecțiile se scriu doar din pagina consolei sau din adaptorul MCP.', 403, '/cases');
+  const form = yield* readForm(request, '/cases', sender === 'adapter' ? correctionToken(state) : undefined);
   if (HttpServerResponse.isHttpServerResponse(form)) return form;
-  const [path = '', hash = '', author = '', body = ''] = CORRECTION_FIELDS.slice(1).map((name) => form.one(name));
+  const [path, hash] = [form.one('casePath'), form.one('hash')];
+  const [author, body] = [form.one('author')?.trim(), form.one('body')?.trim()];
   const entry = state.cases().find((candidate) => candidate.path === path);
-  const back = tabHref('/cases?case=' + encodeURIComponent(path), isEval(path));
-  const refuse = (message: string, status = 400) => list(request, message, status, entry ? back : '/cases');
-  if (form.names.length !== CORRECTION_FIELDS.length || CORRECTION_FIELDS.some((name) => form.one(name) === undefined)) {
-    return yield* refuse('Corecția are un câmp lipsă, necunoscut sau trimis de două ori.');
-  }
-  if (!entry) return yield* refuse('Caz necunoscut');
-  if (!author.trim() || author.trim().length > 100) return yield* refuse('Autorul are 1-100 caractere.');
-  if (!body.trim() || body.trim().length > 1200) return yield* refuse('Corecția are 1-1200 caractere.');
-  if (hash !== entry.hash || !/^[0-9a-f]{64}$/.test(hash)) return yield* refuse('Cazul s-a schimbat de când l-ai citit. Recitește-l și scrie corecția din nou.', 409);
-  if (entry.error) return yield* refuse('Cazul nu are YAML valid. Repară fișierul înainte de corecție.');
-  state.store.addCorrection(path, hash, author.trim(), body.trim());
+  const back = tabHref('/cases?case=' + encodeURIComponent(path ?? ''), isEval(path ?? ''));
+  const flaw = askFormCorrection({ count: form.names.length, path, hash, author, body, entry });
+  if (flaw) return yield* list(request, CORRECTION_FLAWS[flaw], flaw === 'stale' ? 409 : 400, entry ? back : '/cases');
+  // Rattle has refused a form without one of them.
+  state.store.addCorrection(path!, hash!, author!, body!);
   return HttpServerResponse.redirect(back, { status: 303 });
 });
 
@@ -779,13 +770,14 @@ const triage = Effect.gen(function* () {
   const path = form.one('casePath');
   const status = form.one('status');
   const id = form.one('runId');
-  if (!path || !state.cases().some(entry => entry.path === path) ||
-      (status !== 'useless' && status !== 'active') ||
-      (form.all('runId').length && (!id || state.store.get(id)?.casePath !== path))) {
-    return yield* list(request, 'Caz sau stare invalidă', 400, '/cases');
-  }
-  state.store.setUseless(path, status === 'useless');
-  const back = id ? `/runs/${encodeURIComponent(id)}` : tabHref(status === 'active' ? '/cases?useless=1' : '/cases', isEval(path));
+  const { mark, back: page } = askMark({
+    path, known: state.cases().some(entry => entry.path === path), status, runs: form.all('runId').length, run: id,
+    runPath: id === undefined ? undefined : state.store.get(id)?.casePath,
+  });
+  if (!mark) return yield* list(request, 'Caz sau stare invalidă', 400, '/cases');
+  // A mark needs a path, and the page of a run its id.
+  state.store.setUseless(path!, mark === 'useless');
+  const back = page === 'run' ? `/runs/${encodeURIComponent(id!)}` : tabHref(page === 'useless' ? '/cases?useless=1' : '/cases', isEval(path!));
   return HttpServerResponse.redirect(back, { status: 303 });
 });
 

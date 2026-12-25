@@ -3,15 +3,16 @@
 // restarts nothing: a console uses the copy only when its working directory is <prefix>/current and it is restarted.
 //   pnpm install:stable [--ref <tag|branch|commit>] [--prefix <dir>]
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { askInstallOptions, askRef, askReleaseId } from '../console/rattle.ts';
 
 const USAGE = 'Folosire: pnpm install:stable [--ref <tag|ramură|commit>] [--prefix <director>]';
 // Written last: a release without it stopped halfway and is installed again.
 const MARKER = '.installed.json';
-const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/;
 
 // Replaced by the offline test, which has no registry. --ignore-scripts: postinstall runs the checks of a development checkout.
 export const io = {
@@ -23,14 +24,12 @@ export const io = {
 export type Options = { root: string; prefix: string; ref?: string };
 
 export function parseOptions(args: string[], root: string): Options {
-  const options: Options = { root, prefix: join(homedir(), '.local/opt/testpigeon2') };
-  for (let index = 0; index < args.length; index += 2) {
-    const [name, value] = [args[index], args[index + 1]];
-    if (!['--ref', '--prefix'].includes(name) || !value) throw new Error(USAGE);
-    if (name === '--ref') options.ref = value;
-    else options.prefix = resolve(value);
-  }
-  return options;
+  const found = askInstallOptions(args);
+  if (!found) throw new Error(USAGE);
+  return {
+    root, prefix: found.prefix === undefined ? join(homedir(), '.local/opt/testpigeon2') : resolve(args[found.prefix]),
+    ...(found.ref !== undefined && { ref: args[found.ref] }),
+  };
 }
 
 // Points `link` at `target` in one rename, so a reader never finds it missing. Refuses to replace anything but a link.
@@ -46,14 +45,12 @@ function point(link: string, target: string) {
 export function install({ root, prefix, ref }: Options) {
   const git = (...args: string[]) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   const wanted = ref ?? git('tag', '--list', 'v*', '--sort=-v:refname').split('\n')[0];
-  if (!wanted) throw new Error('Niciun tag de versiune v*: alege cu --ref ce instalezi');
-  // A name that starts with - would be read as a git option.
-  if (wanted.startsWith('-')) throw new Error(USAGE);
+  const flaw = askRef(wanted);
+  if (flaw) throw new Error(flaw === 'missing' ? 'Niciun tag de versiune v*: alege cu --ref ce instalezi' : USAGE);
   const commit = git('rev-parse', '--verify', '--quiet', '--end-of-options', `${wanted}^{commit}`).trim();
   const { version } = JSON.parse(git('show', `${commit}:package.json`)) as { version?: unknown };
-  // The version becomes a directory name.
-  if (typeof version !== 'string' || !VERSION.test(version)) throw new Error(`package.json din ${wanted} nu are o versiune validă`);
-  const id = `${version}-${commit.slice(0, 10)}`;
+  const id = askReleaseId(version, commit);
+  if (id === undefined) throw new Error(`package.json din ${wanted} nu are o versiune validă`);
   const release = join(prefix, 'releases', id);
   const fresh = !existsSync(join(release, MARKER));
   if (fresh) {
@@ -61,6 +58,20 @@ export function install({ root, prefix, ref }: Options) {
     mkdirSync(release, { recursive: true });
     // Tracked files only: no .git, no .env, no run directories, nothing uncommitted.
     execFileSync('tar', ['-x', '-C', release], { input: execFileSync('git', ['-C', root, 'archive', '--format=tar', commit], { maxBuffer: 256 * 1024 * 1024 }) });
+    // Copy the verified content-addressed Rattle binary matching this release's manifest, so the installed copy starts cleanly.
+    const manifestPath = join(release, 'rattle/core/manifest.sha256');
+    if (existsSync(manifestPath)) {
+      const [sha, name] = readFileSync(manifestPath, 'utf8').trim().split(/\s+/);
+      if (!/^[0-9a-f]{64}$/.test(sha ?? '') || !/^[a-z0-9_.-]+$/i.test(name ?? '')) throw new Error('Invalid Rattle manifest in release');
+      const srcBin = join(root, 'rattle/bin', sha, name);
+      if (!existsSync(srcBin)) throw new Error(`Missing verified binary for ${sha.slice(0, 12)}: run rattle/run gate first`);
+      if (createHash('sha256').update(readFileSync(srcBin)).digest('hex') !== sha) throw new Error(`Binary digest mismatch for ${sha.slice(0, 12)}`);
+      const dstDir = join(release, 'rattle/bin', sha);
+      mkdirSync(dstDir, { recursive: true, mode: 0o755 });
+      copyFileSync(srcBin, join(dstDir, name));
+      chmodSync(join(dstDir, name), 0o555);
+      chmodSync(dstDir, 0o555);
+    }
     io.pnpm(release);
     writeFileSync(join(release, MARKER), JSON.stringify({ ref: wanted, commit, version, installedAt: new Date().toISOString() }, null, 2) + '\n');
   }

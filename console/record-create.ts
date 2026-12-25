@@ -3,10 +3,13 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { linkSync, lstatSync, mkdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { askNames, askRecorded } from './rattle.ts';
 import { redact, redactFull } from './result.ts';
 import { site } from './site.ts';
 import type { Run, Store } from './store.ts';
 
+const NAMES = { slug: 'slug: lowercase letters, digits and -, at most 100 characters', title: 'title: one line of 1-120 characters, without ${' };
+const ENDS = { steps: 'not every step passed', yaml: 'the recording returned no YAML', stopped: 'the run is no longer running' };
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 // midscene.config.ts would load .env over the target, and a symlinked cases/ would publish outside the project.
@@ -19,9 +22,8 @@ function checkRoot(root: string, casePath: string): void {
 /** perform fills run.steps, commit and the rest, and returns the YAML only when the recording succeeded. */
 export async function createRecording(store: Store, root: string, dir: string, slug: string, title: string,
   perform: (run: Run, runDir: string) => Promise<string>): Promise<Run> {
-  if (!/^[a-z0-9][a-z0-9-]{0,99}$/.test(slug)) throw new Error('slug: lowercase letters, digits and -, at most 100 characters');
-  // ${...} would be a Midscene variable in the YAML.
-  if (!title.trim() || title.length > 120 || /\p{Cc}|\$\{/u.test(title)) throw new Error('title: one line of 1-120 characters, without ${');
+  const wrong = askNames(slug, title);
+  if (wrong) throw new Error(NAMES[wrong]);
   // Both reach the history, the case file name and the YAML; the messages never quote what would be masked.
   if (redactFull(slug) !== slug) throw new Error('slug: holds a secret shape or a home path');
   if (redactFull(title) !== title) throw new Error('title: holds a secret shape or a home path');
@@ -46,9 +48,8 @@ export async function createRecording(store: Store, root: string, dir: string, s
     mkdirSync(join(dir, 'runs'), { recursive: true, mode: 0o700 });
     mkdirSync(runDir, { mode: 0o700 });
     const yaml = await perform(run, runDir);
-    if (!run.steps?.length || run.steps.some((step) => step.status !== 'passed')) throw new Error('not every step passed');
-    if (typeof yaml !== 'string' || !yaml.trim()) throw new Error('the recording returned no YAML');
-    if (store.get(id)?.status !== 'running') throw new Error('the run is no longer running');
+    const flaw = askRecorded({ steps: run.steps ?? [], yaml, status: store.get(id)?.status });
+    if (flaw) throw new Error(ENDS[flaw]);
     checkRoot(root, casePath);
     // Written whole under a git-ignored name, then hard-linked: the case appears complete or not at all, never over a file.
     const temp = join(root, 'cases', `.${slug}.${id}.bak-tmp`);

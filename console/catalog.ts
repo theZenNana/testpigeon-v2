@@ -7,7 +7,8 @@ import { join, relative, sep } from 'node:path';
 import { collectWorkflowDocument } from '@midscene/test';
 import { discoverTestFiles } from '@midscene/test/config';
 import { loadPack, PACK } from './pack.ts';
-import { CASE_PATH, playwrightPlan } from './playwright-plan.ts';
+import { playwrightPlan } from './playwright-plan.ts';
+import { askPaths, askUnresolved } from './rattle.ts';
 import { redact } from './result.ts';
 
 const { default: project } = await loadPack();
@@ -32,29 +33,31 @@ export function catalog(root = PACK): CatalogEntry[] {
 
   return invitations().concat(discoverTestFiles(root, execution.files).flatMap((file) => {
     const path = relative(root, file).split(sep).join('/');
-    if (!path.startsWith('cases/')) return [];
+    const [{ place }] = askPaths([path]);
+    if (place === 'outside') return [];
     const entry: CatalogEntry = { path, title: path, tags: [], hash: '' };
-    const atRoot = !path.slice('cases/'.length).includes('/');
     // Without playwright the case stays unstaged; the error keeps POST /runs from sending it at all.
-    if (atRoot && !CASE_PATH.test(path)) return [{ ...entry, error: 'pentru calificare, cazul trebuie să fie cases/<slug>.yaml, cu slug din litere mici, cifre și cratime' }];
-    if (atRoot) entry.playwright = false;
+    if (place === 'bad-root') return [{ ...entry, error: 'pentru calificare, cazul trebuie să fie cases/<slug>.yaml, cu slug din litere mici, cifre și cratime' }];
+    if (place === 'root') entry.playwright = false;
     try {
       if (lstatSync(file).isSymbolicLink() || realpathSync(file) !== join(realRoot, path)) throw new Error('symlink refused');
       // shortcut: collectWorkflowDocument reads the file again, so an edit between the two reads mismatches the hash; fine for files edited by hand.
       const bytes = readFileSync(file);
       entry.hash = createHash('sha256').update(bytes).digest('hex');
-      if (atRoot) entry.playwright = playwrightPlan(path, bytes.toString('utf8')) !== undefined;
+      if (place === 'root') entry.playwright = playwrightPlan(path, bytes.toString('utf8')) !== undefined;
       const document = collectWorkflowDocument(
         { projectId: execution.name, projectName: execution.name, sourcePath: path, absolutePath: file },
         { resolveNode: (name) => nodes.get(name), variables: execution.variables, env: process.env },
       );
       // The same checks as scripts/validate-cases.ts.
-      for (const step of [...Object.values(document.lifecycle).flat(), ...document.cases.flatMap((collected) => collected.definition.steps)]) {
+      const steps = [...Object.values(document.lifecycle).flat(), ...document.cases.flatMap((collected) => collected.definition.steps)];
+      const unresolved = askUnresolved(steps.map((step) => step.input));
+      for (const [index, step] of steps.entries()) {
         const node = nodes.get(step.node);
         if (!node) throw new Error(`unknown Node ${step.node}`);
         const parsed = node.inputSchema?.safeParse(step.input);
         if (parsed?.success === false) throw new Error(`${step.node} input: ${parsed.error.message}`);
-        if (typeof step.input.url === 'string' && step.input.url.includes('${')) throw new Error(`unresolved variable in ${step.input.url}`);
+        if (unresolved[index]) throw new Error(`unresolved variable in ${step.input.url}`);
       }
       const names = document.cases.map((collected) => collected.definition.name).join('; ');
       return [{ ...entry, title: redact(names || path), tags: [...new Set(document.cases.flatMap((collected) => collected.definition.tags ?? []))] }];
