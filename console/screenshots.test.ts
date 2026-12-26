@@ -2,12 +2,13 @@
 // symlinks the console refuses. The recording test uses Chromium on a blank page only.
 //   pnpm exec tsx --test console/screenshots.test.ts
 import assert from 'node:assert/strict';
-import { closeSync, existsSync, statSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { closeSync, existsSync, readdirSync, statSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
-import { openScreenshot, runArtifacts, screenshots, sortFilms, openVideo, videos, screenshotMeta, screenshotCount } from './screenshots.ts';
+import { openScreenshot, openVideo, openVideoMp4, prepareVideoMp4, runArtifacts, screenshotCount, screenshotMeta, screenshots, sortFilms, videos } from './screenshots.ts';
 import type { Run } from './store.ts';
 
 const A = `${'a'.repeat(64)}.jpeg`;
@@ -433,4 +434,77 @@ test('Playwright publishes WebM only on close, never for API keys or without a r
       assert.deepEqual(items, []);
     }
   }
+});
+
+test('prepareVideoMp4 transcodes WebM to WhatsApp-compatible H.264 MP4, caches it, deduplicates, and enforces guards', async (t) => {
+  const { roots } = setup(t);
+  const dir = join(roots[0], CONSOLE, 'video');
+  const done = run(CONSOLE);
+  const webmName = film;
+  const mp4Name = film.replace(/\.webm$/, '.mp4');
+  mkdirSync(dir, { recursive: true });
+  execFileSync('ffmpeg', [
+    '-y', '-hide_banner', '-loglevel', 'error', '-nostdin',
+    '-f', 'lavfi', '-i', 'color=c=blue:s=321x241:d=0.1',
+    '-c:v', 'libvpx', '-an', join(dir, webmName),
+  ], { stdio: 'pipe' });
+
+  // Missing .complete marker refuses MP4 preparation.
+  assert.equal(await prepareVideoMp4(roots, done, mp4Name), 'missing');
+  assert.equal(openVideoMp4(roots, done, mp4Name), undefined);
+
+  writeFileSync(join(dir, '.complete'), '');
+
+  // Non-terminal run, sensitive case, traversal, and missing source WebM are refused.
+  assert.equal(await prepareVideoMp4(roots, { ...done, status: 'running' }, mp4Name), 'missing');
+  assert.equal(await prepareVideoMp4(roots, { ...done, casePath: 'cases/31-settings-api-keys-create-revoke.yaml' }, mp4Name), 'missing');
+  assert.equal(await prepareVideoMp4(roots, done, '../' + mp4Name), 'missing');
+  assert.equal(await prepareVideoMp4(roots, done, bare.replace(/\.webm$/, '.mp4')), 'missing');
+
+  // Missing ffmpeg binary reports unavailable without leaving temp files.
+  assert.equal(await prepareVideoMp4(roots, done, mp4Name, { ffmpeg: '/nonexistent/ffmpeg-missing' }), 'unavailable');
+  assert.equal(existsSync(join(dir, mp4Name)), false);
+
+  // Concurrent requests share one transcode and cache the MP4 on disk.
+  const results = await Promise.all([
+    prepareVideoMp4(roots, done, mp4Name),
+    prepareVideoMp4(roots, done, mp4Name),
+  ]);
+  assert.deepEqual(results, ['ok', 'ok']);
+  const opened = openVideoMp4(roots, done, mp4Name);
+  assert.ok(opened);
+  assert.equal(opened.contentType, 'video/mp4');
+  assert.ok(opened.size > 0);
+  const header = readFileSync(opened.fd).subarray(4, 8).toString('ascii');
+  closeSync(opened.fd);
+  assert.equal(header, 'ftyp');
+
+  // Resulting stream is H.264 Main yuv420p with even dimensions for WhatsApp/mobile playback.
+  const probe = JSON.parse(execFileSync('ffprobe', [
+    '-v', 'error',
+    '-show_entries', 'stream=codec_name,profile,pix_fmt,width,height',
+    '-of', 'json',
+    join(dir, mp4Name),
+  ], { encoding: 'utf8' })) as { streams: Array<{ codec_name: string; profile: string; pix_fmt: string; width: number; height: number }> };
+  assert.equal(probe.streams.length, 1);
+  assert.deepEqual(probe.streams[0], { codec_name: 'h264', profile: 'Main', pix_fmt: 'yuv420p', width: 320, height: 240 });
+
+  // Cached MP4 is served directly (even if ffmpeg is absent) and never pollutes videos().
+  assert.equal(await prepareVideoMp4(roots, done, mp4Name, { ffmpeg: '/nonexistent/ffmpeg-missing' }), 'ok');
+  assert.deepEqual(videos(roots, done).map((item) => item.file), [webmName]);
+
+  // Corrupt WebM fails cleanly and leaves no temporary files behind.
+  writeFileSync(join(dir, bare), 'not-a-webm');
+  const bareMp4 = bare.replace(/\.webm$/, '.mp4');
+  assert.equal(await prepareVideoMp4(roots, done, bareMp4), 'failed');
+  assert.equal(openVideoMp4(roots, done, bareMp4), undefined);
+  assert.deepEqual(readdirSync(dir).filter((name) => name.includes('.tmp.')), []);
+
+  // Symlinked MP4 destination is refused and not overwritten.
+  const linkedWebm = 'c'.repeat(32) + '.webm';
+  const linkedMp4 = 'c'.repeat(32) + '.mp4';
+  writeFileSync(join(dir, linkedWebm), readFileSync(join(dir, webmName)));
+  symlinkSync(join(dir, mp4Name), join(dir, linkedMp4));
+  assert.equal(await prepareVideoMp4(roots, done, linkedMp4), 'missing');
+  assert.equal(openVideoMp4(roots, done, linkedMp4), undefined);
 });

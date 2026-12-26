@@ -586,10 +586,11 @@ const videoPanel = (run: Run, films: NonNullable<View['videos']>, poster?: strin
   if (!films.length) return html``;
   const src = (file: string) => `${runHref(run.id)}/videos/${encodeURIComponent(file)}`;
   const first = src(films[0].file);
+  const firstMp4 = first.replace(/\.webm$/, '.mp4');
   // videos() puts the main session first.
   const label = (i: number) => `Video ${i + 1} · ${i === 0 ? 'Sesiune principală' : `Sesiune secundară${films.length > 2 ? ` ${i}` : ''}`}`;
   return html`<article class="panel" id="video">
-    <div class="panel-head"><h2>${glyph('video')}Video</h2><a data-video-download download href="${first}">Descarcă .webm</a></div>
+    <div class="panel-head"><h2>${glyph('video')}Video</h2><span class="controls"><a data-video-download-mp4 download href="${firstMp4}" title="Format MP4 (H.264), compatibil WhatsApp">Descarcă .mp4</a><a data-video-download download href="${first}">Descarcă .webm</a></span></div>
     <video controls preload="metadata" playsinline src="${first}"${poster && html` poster="${shotHref(run, poster)}" data-poster="${shotHref(run, poster)}"`}></video>
     ${films.length > 1 && html`<select aria-label="Alege filmul" data-video-select>${films.map(({ file, size }, i) => html`<option value="${src(file)}">${label(i)} · ${(size / 1048576).toFixed(1)} MB</option>`)}</select>`}
   </article>`;
@@ -1521,6 +1522,8 @@ document.addEventListener('change', ({ target }) => {
     if (target.selectedIndex === 0 && video.dataset.poster) video.poster = video.dataset.poster;
     else video.removeAttribute('poster');
     document.querySelector('[data-video-download]').href = target.value;
+    const mp4 = document.querySelector('[data-video-download-mp4]');
+    if (mp4) mp4.href = target.value.replace(/\\.webm$/, '.mp4');
   }
 });
 const busy = () => document.hidden || document.querySelector('dialog[open]')

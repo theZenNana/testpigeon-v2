@@ -29,7 +29,7 @@ import {
   askFormBody, askFormHead, askGuard, askPage, askRange, bodyLimit, isReport, isValidLink, linkExpiry, pageKind, refusalStatus, specName,
   takesAdapterToken, type Flaw,
 } from './rattle-http.ts';
-import { openScreenshot, openVideo, runArtifacts, videos } from './screenshots.ts';
+import { openScreenshot, openVideo, openVideoMp4, prepareVideoMp4, runArtifacts, videos } from './screenshots.ts';
 import { isEval, openStore, runsByCase, type Run, type Store } from './store.ts';
 import { css } from './style.ts';
 import { areas, releases } from './run-tags.ts';
@@ -302,7 +302,15 @@ const serveVideo = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const { id = '', file = '' } = yield* HttpRouter.params;
   const run = state.store.get(id);
-  const video = run && openVideo(state.roots, run, file);
+  let video: { fd: number; contentType: 'video/webm' | 'video/mp4'; size: number } | undefined;
+  if (run && file.endsWith('.mp4')) {
+    const ready = yield* Effect.promise(() => prepareVideoMp4(state.roots, run, file));
+    if (ready === 'unavailable') return HttpServerResponse.text('Conversia MP4 nu este disponibilă (lipsește ffmpeg)', { status: 503 });
+    if (ready === 'failed') return HttpServerResponse.text('Nu am putut converti filmul în MP4', { status: 500 });
+    if (ready === 'ok') video = openVideoMp4(state.roots, run, file);
+  } else if (run) {
+    video = openVideo(state.roots, run, file);
+  }
   if (!video) return HttpServerResponse.text('Film inexistent', { status: 404 });
   const { fd, size, contentType } = video;
   const headers: Record<string, string> = { 'accept-ranges': 'bytes' };

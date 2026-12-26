@@ -51,7 +51,7 @@ export function guide(runs: Run[], film?: { run: Run; player: Html }) {
     <section id="filme"><div class="panel-head"><h2>Filmul unei rulări</h2><a href="/runs?video=1">Toate filmările</a></div>
       ${film ? html`<p><a href="/runs/${encodeURIComponent(film.run.id)}#video">${film.run.title}</a></p>${film.player}`
         : html`<div class="panel">${glyph('video')} Nu există încă un film disponibil. Evaluările fără browser și unele scenarii cu date sensibile nu se filmează.</div>`}
-      <p>În <a href="/runs?video=1">Rulări cu video</a>, deschide un rezultat și mergi la Video. Dacă există mai multe filme, alege sesiunea din listă. „Descarcă .webm” salvează filmul selectat.</p>
+      <p>În <a href="/runs?video=1">Rulări cu video</a>, deschide un rezultat și mergi la Video. Dacă există mai multe filme, alege sesiunea din listă. „Descarcă .mp4” salvează filmul selectat într-un format compatibil cu WhatsApp, iar „Descarcă .webm” păstrează înregistrarea originală.</p>
       <p>În <a href="/runs?photo=1">Rulări cu foto</a> poți verifica un cadru la un anumit pas. Verifică imaginile și datele din ele înainte să le distribui.</p>
     </section>
   </div>`;

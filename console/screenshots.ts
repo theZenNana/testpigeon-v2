@@ -1,8 +1,11 @@
 // Screenshots a Midscene run left in <test-results>/<midsceneId>/records/screenshots: under project/midscene_run for a
 // manual run (`pnpm test`, id === midsceneId), under runs/<id> for a console run. No report needed. A screenshot is a
 // <sha256>.<image ext> regular file and nothing below the root is a symlink, the same checks as openReport in http.ts.
-import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { chmodSync, closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
+import { promisify } from 'node:util';
 import { askBudget, askFileNames, askFrames, askRecordPath, askScreenshots, isTime } from './rattle-timeline.ts';
 import { timeline, type Shot, type Step } from './steps.ts';
 import type { Run } from './store.ts';
@@ -261,4 +264,103 @@ export function openVideo(roots: string[], run: Run, file: string): { fd: number
   const dir = videoDir(roots, run);
   const item = dir && videoFile(dir, file);
   if (item) return { fd: item.fd, contentType: 'video/webm', size: item.size };
+}
+
+const execFileAsync = promisify(execFile);
+const VIDEO_MP4 = /^(?:page@)?[0-9a-f]{32}\.mp4$/;
+const MP4_TIMEOUT_MS = 120_000;
+const mp4InFlight = new Map<string, Promise<Mp4Ready>>();
+
+export type Mp4Ready = 'ok' | 'missing' | 'unavailable' | 'failed';
+
+function mp4Source(roots: string[], run: Run, file: string): { dir: string; webmPath: string; destPath: string } | undefined {
+  if (!VIDEO_MP4.test(file)) return;
+  const dir = videoDir(roots, run);
+  if (!dir) return;
+  const webmName = file.slice(0, -4) + '.webm';
+  const source = videoFile(dir, webmName);
+  if (!source) return;
+  closeSync(source.fd);
+  return { dir, webmPath: join(dir, webmName), destPath: join(dir, file) };
+}
+
+function existingMp4(destPath: string): 'ok' | 'absent' | 'refused' | 'failed' {
+  try {
+    const stat = lstatSync(destPath);
+    if (!stat.isFile()) return 'refused';
+    return stat.size > 0 ? 'ok' : 'absent';
+  } catch (error) {
+    return (error as NodeJS.ErrnoException)?.code === 'ENOENT' ? 'absent' : 'failed';
+  }
+}
+
+async function transcodeToMp4(
+  webmPath: string,
+  dir: string,
+  file: string,
+  destPath: string,
+  options?: { ffmpeg?: string; timeoutMs?: number },
+): Promise<Mp4Ready> {
+  const tmpPath = join(dir, `.${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp.mp4`);
+  try {
+    // H.264 Main / yuv420p / CFR / faststart for broad mobile and messenger (e.g. WhatsApp) playback.
+    await execFileAsync(options?.ffmpeg ?? 'ffmpeg', [
+      '-y', '-hide_banner', '-loglevel', 'error', '-nostdin',
+      '-i', webmPath,
+      '-map', '0:v:0', '-an', '-sn', '-dn',
+      '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2',
+      '-c:v', 'libx264', '-profile:v', 'main', '-level:v', '4.0',
+      '-pix_fmt', 'yuv420p', '-preset', 'fast', '-crf', '23',
+      '-r', '25', '-movflags', '+faststart', '-f', 'mp4',
+      tmpPath,
+    ], { timeout: options?.timeoutMs ?? MP4_TIMEOUT_MS, maxBuffer: 1024 * 1024 });
+    const stat = lstatSync(tmpPath);
+    if (!stat.isFile() || stat.size <= 0) return 'failed';
+    chmodSync(tmpPath, 0o600);
+    if (existingMp4(destPath) === 'refused') return 'missing';
+    renameSync(tmpPath, destPath);
+    return 'ok';
+  } catch (error) {
+    return (error as NodeJS.ErrnoException)?.code === 'ENOENT' ? 'unavailable' : 'failed';
+  } finally {
+    try {
+      rmSync(tmpPath, { force: true });
+    } catch {
+      // Best-effort cleanup of the temporary transcode file.
+    }
+  }
+}
+
+export async function prepareVideoMp4(
+  roots: string[],
+  run: Run,
+  file: string,
+  options?: { ffmpeg?: string; timeoutMs?: number },
+): Promise<Mp4Ready> {
+  const source = mp4Source(roots, run, file);
+  if (!source) return 'missing';
+  const current = existingMp4(source.destPath);
+  if (current === 'ok') return 'ok';
+  if (current === 'refused') return 'missing';
+  if (current === 'failed') return 'failed';
+  const running = mp4InFlight.get(source.destPath);
+  if (running) return running;
+  const work = transcodeToMp4(source.webmPath, source.dir, file, source.destPath, options)
+    .finally(() => { mp4InFlight.delete(source.destPath); });
+  mp4InFlight.set(source.destPath, work);
+  return work;
+}
+
+export function openVideoMp4(roots: string[], run: Run, file: string): { fd: number; contentType: 'video/mp4'; size: number } | undefined {
+  const source = mp4Source(roots, run, file);
+  if (!source) return;
+  const fd = openFile(source.destPath);
+  if (fd === undefined) return;
+  try {
+    const { size } = fstatSync(fd);
+    if (size > 0) return { fd, contentType: 'video/mp4', size };
+  } catch {
+    // A disappeared or unreadable file is unavailable.
+  }
+  closeSync(fd);
 }
