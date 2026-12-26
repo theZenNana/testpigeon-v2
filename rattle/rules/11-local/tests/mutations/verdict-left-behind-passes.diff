@@ -1,0 +1,13 @@
+# expect: verdict-local_case_verdict.*has goals
+# A run that left something behind is an error. The mutation overlooks it.
+--- a/rules/11-local/local_model/src/verdict.rt
++++ b/rules/11-local/local_model/src/verdict.rt
+@@ -11,7 +11,7 @@
+     if run.is_aborted {
+         return CaseVerdict::Interrupted;
+     }
+-    if run.is_timed_out || !run.is_clean {
++    if run.is_timed_out {
+         return CaseVerdict::Error;
+     }
+     if run.has_error || run.step_count == 0 || run.any_step_failed {

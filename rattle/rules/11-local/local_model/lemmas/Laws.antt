@@ -1,0 +1,47 @@
+-- What the rules of local cases guarantee, beyond each function on its own.
+
+from Rattle.local_model.specs.Cases use timeout_of
+from Rattle.local_model.specs.Paths use is_local_case_path
+from Rattle.local_model.specs.Tags use names_zone, trimmed, with_zone, zone_flaw
+from Rattle.local_model.specs.Verdict use local_case_verdict
+from Rattle.local_model.specs.Words use ARCHIVE, CHAT, NONE
+from Rattle.local_wire.types use codec-CaseVerdict, codec-Rejection, codec-RunFacts
+from Rattle.tp2_model.specs.Names use same_itself
+from RattleGenerated.Prelude use List, None, Some, [], false, length, true, ℕ, ◌<◌, ◌≡◌, ◌∷◌
+from std.Path use refl
+
+-- Both ends of the range are accepted, and the next millisecond outside is not.
+pub timeout_bounds :
+    (timeout_of (Some 999) ≡ None) × (timeout_of (Some 1000) ≡ Some 1000) × (timeout_of (Some 300000) ≡ Some 300000)
+    × (timeout_of (Some 300001) ≡ None)
+timeout_bounds = (refl , refl , refl , refl)
+
+-- Every accepted case is in a zone.
+pub accepted_has_zone : (tags : List (List ℕ)) → names_zone (with_zone tags) ≡ true
+accepted_has_zone tags = grind
+
+-- Spaces and tabs do not hide a zone: the value of `zona:<tab>Chat<space>` is `Chat`.
+pub padding_hides_nothing : trimmed [ 9, 67, 104, 97, 116, 32 ] ≡ CHAT
+padding_hides_nothing = refl
+
+pub archive_is_refused : zone_flaw false ARCHIVE ≡ Some codec-Rejection.ReservedZone
+archive_is_refused = grind (same_itself ARCHIVE)
+
+pub chat_is_refused : zone_flaw false CHAT ≡ Some codec-Rejection.ReservedZone
+chat_is_refused = grind (same_itself CHAT)
+
+pub ungrouped_is_refused : zone_flaw false NONE ≡ Some codec-Rejection.ReservedZone
+ungrouped_is_refused = grind (same_itself NONE)
+
+-- Whatever it names, a second zone is a duplicate.
+pub second_zone_is_duplicate : (zone : List ℕ) → 0 < length zone → zone_flaw true zone ≡ Some codec-Rejection.DuplicateZone
+second_zone_is_duplicate zone named = grind
+
+-- `cases/local/../a.ts` is no local case.
+pub parent_is_no_local_case :
+    is_local_case_path [ 99, 97, 115, 101, 115, 47, 108, 111, 99, 97, 108, 47, 46, 46, 47, 97, 46, 116, 115 ] ≡ false
+parent_is_no_local_case = refl
+
+-- A run without steps never passes, whatever else happened.
+pub no_steps_never_pass : (run : codec-RunFacts) → local_case_verdict run ≡ codec-CaseVerdict.Passed → 0 < run.step_count
+no_steps_never_pass run passed = grind

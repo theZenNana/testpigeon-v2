@@ -1,0 +1,39 @@
+//! Whether a pack may declare a local case, and what the case runs with.
+
+use crate::tags::{tags_flaw, with_zone};
+use local_wire::{CaseCheck, LocalCase, Rejection, ResolvedCase};
+use tp2_paths::identifiers::is_slug;
+
+/// What a case that names no limit gets, in milliseconds.
+const DEFAULT_TIMEOUT: u32 = 120000;
+/// The shortest limit a case may name, in milliseconds.
+const MIN_TIMEOUT: u32 = 1000;
+/// The longest limit a case may name, in milliseconds.
+const MAX_TIMEOUT: u32 = 300000;
+
+/// The limit of the case, or nothing when it names one out of range.
+fn timeout_of(asked: Option<u32>) -> Option<u32>
+    ensures { result ≡ specs.timeout_of asked }
+{
+    match asked {
+        Some(ms) => if ms >= MIN_TIMEOUT && ms <= MAX_TIMEOUT { Some(ms) } else { None },
+        None => Some(DEFAULT_TIMEOUT),
+    }
+}
+
+/// Applies to every case a pack declares, before it is listed. The name is checked first, then the time limit, then the tags in
+/// their order, and the first flaw is the answer. An accepted case comes back with its time limit and with a zone.
+pub fn validate_local_case(it: &LocalCase) -> CaseCheck
+    ensures { result ≡ specs.validate_local_case it.now }
+{
+    if !is_slug(&it.slug) {
+        return CaseCheck::Rejected(Rejection::BadSlug);
+    }
+    let Some(timeout_ms) = timeout_of(it.timeout_ms) else {
+        return CaseCheck::Rejected(Rejection::BadTimeout);
+    };
+    match tags_flaw(&it.tags) {
+        Some(flaw) => CaseCheck::Rejected(flaw),
+        None => CaseCheck::Accepted(ResolvedCase { timeout_ms, tags: with_zone(&it.tags) }),
+    }
+}

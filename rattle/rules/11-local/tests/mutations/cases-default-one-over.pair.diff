@@ -1,0 +1,25 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: validate_local_case
+# A case without a limit gets 120 seconds. The pair adds a millisecond, in the specification and in the code.
+--- a/rules/11-local/local_model/specs/Cases.antt
++++ b/rules/11-local/local_model/specs/Cases.antt
+@@ -7,7 +7,7 @@
+ 
+ -- 120 seconds without a limit of its own. Otherwise 1 to 300 seconds, both ends included.
+ abbrev pub timeout_of : (asked : Option ℕ) → Option ℕ
+-timeout_of None = Some 120000
++timeout_of None = Some 120001
+ timeout_of (Some ms) = cond (leb 1000 ms && leb ms 300000) (Some ms) None
+ 
+ abbrev pub tagged_case : (timeout_ms : ℕ) → (tags : List (List ℕ)) → Option codec-Rejection → codec-CaseCheck
+--- a/rules/11-local/local_model/src/cases.rt
++++ b/rules/11-local/local_model/src/cases.rt
+@@ -5,7 +5,7 @@
+ use tp2_paths::identifiers::is_slug;
+ 
+ /// What a case that names no limit gets, in milliseconds.
+-const DEFAULT_TIMEOUT: u32 = 120000;
++const DEFAULT_TIMEOUT: u32 = 120001;
+ /// The shortest limit a case may name, in milliseconds.
+ const MIN_TIMEOUT: u32 = 1000;
+ /// The longest limit a case may name, in milliseconds.

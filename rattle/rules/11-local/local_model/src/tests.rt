@@ -1,0 +1,17 @@
+//! One run on the machine code. The proofs cover the rules, and the vectors of the domain cover the binary.
+
+use crate::{is_local_case_path, local_case_verdict, validate_local_case};
+use local_wire::{CaseCheck, CaseVerdict, LocalCase, Rejection, RunFacts};
+
+#[test]
+#[partial]
+fn one_answer_of_each_kind() {
+    let bare = validate_local_case(&LocalCase { slug: b"smoke".to_vec(), timeout_ms: None, tags: Vec::new() });
+    let CaseCheck::Accepted(it) = bare else { panic!() };
+    assert!(it.timeout_ms == 120000 && it.tags.len() == 1 && it.tags[0].as_slice() == b"zona:Local");
+    let short = validate_local_case(&LocalCase { slug: b"smoke".to_vec(), timeout_ms: Some(999), tags: Vec::new() });
+    assert!(matches!(short, CaseCheck::Rejected(Rejection::BadTimeout)));
+    assert!(is_local_case_path(b"cases/local/a-1.ts") && !is_local_case_path(b"cases/local/a/b.ts"));
+    let run = RunFacts { is_aborted: false, is_timed_out: false, is_clean: true, has_error: false, step_count: 1, any_step_failed: false };
+    assert!(matches!(local_case_verdict(&run), CaseVerdict::Passed));
+}

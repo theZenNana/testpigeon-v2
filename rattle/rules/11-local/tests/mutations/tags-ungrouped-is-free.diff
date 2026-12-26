@@ -1,0 +1,13 @@
+# expect: tags-is_reserved.*has goals
+# `Negrupate` is a zone of the catalog. The mutation gives it to a pack.
+--- a/rules/11-local/local_model/src/tags.rt
++++ b/rules/11-local/local_model/src/tags.rt
+@@ -53,7 +53,7 @@
+ fn is_reserved(zone: &[u8]) -> bool
+     ensures { result ≡ specs.is_reserved zone.now }
+ {
+-    same(zone, &ARCHIVE) || same(zone, &CHAT) || same(zone, &NONE)
++    same(zone, &ARCHIVE) || same(zone, &CHAT)
+ }
+ 
+ /// Why the value after `zona:` is refused: it is empty, or another tag before it named a zone, or the zone is reserved.

@@ -1,0 +1,134 @@
+//! The tags of a local case: the shape of each, and the one zone they may name.
+
+use crate::{ARCHIVE, CHAT, DEFAULT_ZONE, GROUP, NONE, ZONE};
+use local_wire::Rejection;
+use tp2_model::names::same;
+use tp2_paths::text::{after, copy};
+
+/// The most bytes of a tag.
+const MAX_TAG: usize = 64;
+
+/// Nothing but ASCII whitespace: tab, line feed, vertical tab, form feed, carriage return and space. An empty text too.
+fn is_blank(text: &[u8]) -> bool
+    ensures { result ≡ specs.is_blank text.now }
+{
+    for byte in text {
+        if !((*byte >= 9 && *byte <= 13) || *byte == 32) {
+            return false;
+        }
+    }
+    true
+}
+
+/// A space or a tab, the only bytes trimmed around the value of a tag.
+fn is_padding(byte: u8) -> bool
+    ensures { result ≡ specs.is_padding byte }
+{
+    byte == 32 || byte == 9
+}
+
+/// The value without the spaces and tabs around it.
+fn trimmed(text: &[u8]) -> &[u8]
+    ensures { result.now ≡ specs.trimmed text.now }
+{
+    let mut rest = text;
+    while let [byte, next @ ..] = rest {
+        if !is_padding(*byte) {
+            break;
+        }
+        rest = next;
+    }
+    let mut at: usize = 0;
+    let mut end: usize = 0;
+    for byte in rest {
+        at += 1;
+        if !is_padding(*byte) {
+            end = at;
+        }
+    }
+    &rest[..end]
+}
+
+/// The zones that the catalog fills itself.
+fn is_reserved(zone: &[u8]) -> bool
+    ensures { result ≡ specs.is_reserved zone.now }
+{
+    same(zone, &ARCHIVE) || same(zone, &CHAT) || same(zone, &NONE)
+}
+
+/// Why the value after `zona:` is refused: it is empty, or another tag before it named a zone, or the zone is reserved.
+fn zone_flaw(has_zone: bool, zone: &[u8]) -> Option<Rejection>
+    ensures { result ≡ specs.zone_flaw has_zone zone.now }
+{
+    if zone.len() == 0 {
+        Some(Rejection::BadTag)
+    } else if has_zone {
+        Some(Rejection::DuplicateZone)
+    } else if is_reserved(zone) {
+        Some(Rejection::ReservedZone)
+    } else {
+        None
+    }
+}
+
+fn is_zone(tag: &[u8]) -> bool
+    ensures { result ≡ specs.is_zone tag.now }
+{
+    after(&ZONE, tag).is_some()
+}
+
+/// Why one tag is refused. `has_zone`: a tag before it named a zone.
+fn tag_flaw(has_zone: bool, tag: &[u8]) -> Option<Rejection>
+    ensures { result ≡ specs.tag_flaw has_zone tag.now }
+{
+    if tag.len() > MAX_TAG || is_blank(tag) {
+        return Some(Rejection::BadTag);
+    }
+    if let Some(zone) = after(&ZONE, tag) {
+        return zone_flaw(has_zone, trimmed(zone));
+    }
+    match after(&GROUP, tag) {
+        Some(group) => if trimmed(group).len() == 0 { Some(Rejection::BadTag) } else { None },
+        None => None,
+    }
+}
+
+/// Applies to the tags in their order: the first one refused gives the reason.
+pub fn tags_flaw(tags: &[Vec<u8>]) -> Option<Rejection>
+    ensures { result ≡ specs.tags_flaw false tags.now }
+{
+    let mut has_zone = false;
+    for tag in tags {
+        if let Some(flaw) = tag_flaw(has_zone, tag) {
+            return Some(flaw);
+        }
+        has_zone = has_zone || is_zone(tag);
+    }
+    None
+}
+
+/// At least one tag names a zone.
+fn names_zone(tags: &[Vec<u8>]) -> bool
+    ensures { result ≡ specs.names_zone tags.now }
+{
+    for tag in tags {
+        if is_zone(tag) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Applies to accepted tags. They stay as they are, in their order, and `zona:Local` comes first when none of them names a zone.
+pub fn with_zone(tags: &[Vec<u8>]) -> Vec<Vec<u8>>
+    ensures { result ≡ specs.with_zone tags.now }
+{
+    let mut out = Vec::new();
+    if !names_zone(tags) {
+        out.push(copy(&DEFAULT_ZONE));
+    }
+    for tag in tags {
+        out.push(copy(tag));
+    }
+    out
+}

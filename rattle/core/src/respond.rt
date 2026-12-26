@@ -36,6 +36,7 @@ fn rules(domain: u8, op: u8, payload: &[u8]) -> Option<Vec<u8>>
         8 => supervise_dispatch::dispatch(op, payload),
         9 => timeline_dispatch::dispatch(op, payload),
         10 => record_dispatch::dispatch(op, payload),
+        11 => local_dispatch::dispatch(op, payload),
         _ => None,
     }
 }

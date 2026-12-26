@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.local_model.specs.Lemmas.Laws use
+    accepted_has_zone, archive_is_refused, chat_is_refused, no_steps_never_pass, padding_hides_nothing, parent_is_no_local_case,
+    second_zone_is_duplicate, timeout_bounds, ungrouped_is_refused
+from Rattle.tp2_model.specs.Names use same_is_eq
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, same_is_eq)

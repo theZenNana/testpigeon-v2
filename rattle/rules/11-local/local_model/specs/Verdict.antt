@@ -1,0 +1,10 @@
+-- How a run of a local case ended.
+
+from Rattle.local_wire.types use codec-CaseVerdict, codec-RunFacts
+from RattleGenerated.Prelude use cond, eqb, not, ◌||◌
+
+abbrev pub local_case_verdict : codec-RunFacts → codec-CaseVerdict
+local_case_verdict run =
+    cond run.is_aborted codec-CaseVerdict.Interrupted (
+    cond (run.is_timed_out || not run.is_clean) codec-CaseVerdict.Error (
+    cond (run.has_error || eqb run.step_count 0 || run.any_step_failed) codec-CaseVerdict.Failed codec-CaseVerdict.Passed))

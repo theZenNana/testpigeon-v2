@@ -1,0 +1,35 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use false, length, ◌++◌, ◌+◌, ◌≡◌, ◌≤◌
+from Rattle.local_model.crate.given use
+    tags-is_blank-given, tags-names_zone-given, tags-tags_flaw-given, tags-trimmed-given, tags-with_zone-given
+use Rattle.local_model.specs as specs
+
+-- What is left to read gives the same answer as the whole.
+abbrev pub tags-is_blank {𝓁} : tags-is_blank-given {𝓁, _}
+tags-is_blank = record { loop-byte = λ now. specs.is_blank now.byte-iterator ≡ specs.is_blank now.args.text.now; }
+
+abbrev pub tags-trimmed {𝓁} : tags-trimmed-given {𝓁, _}
+tags-trimmed = record {
+  loop-rest = λ now. specs.trim_start now.rest.now ≡ specs.trim_start now.args.text.now;
+  loop-rest-measure = λ now. length now.rest;
+  loop-byte = λ now.
+      (specs.end_from now.at now.end now.byte-iterator ≡ specs.end_from 0 0 now.rest.now)
+      × (now.at + length now.byte-iterator ≡ length now.rest.now)
+      × (now.end ≤ now.at);
+}
+
+abbrev pub tags-tags_flaw {𝓁} : tags-tags_flaw-given {𝓁, _}
+tags-tags_flaw = record {
+  loop-tag = λ now. specs.tags_flaw now.has_zone now.tag-iterator ≡ specs.tags_flaw false now.args.tags.now;
+}
+
+abbrev pub tags-names_zone {𝓁} : tags-names_zone-given {𝓁, _}
+tags-names_zone = record {
+  loop-tag = λ now. specs.names_zone now.tag-iterator ≡ specs.names_zone now.args.tags.now;
+}
+
+-- What is written and what is left make the whole answer.
+abbrev pub tags-with_zone {𝓁} : tags-with_zone-given {𝓁, _}
+tags-with_zone = record { loop-tag = λ now. now.out ++ now.tag-iterator ≡ specs.with_zone now.args.tags.now; }

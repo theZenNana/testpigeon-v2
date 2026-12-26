@@ -19,7 +19,7 @@ A new version of the kit comes only through `rattle/run kit-sync --kit <kit> --t
 
 1. `rattle/run scaffold domain --root <this directory> --id 05 --name <slug> --kind <n1|n2>` writes `rules/05-<slug>/`. Kind `n1` is a pure decision, `n2` a step of a state machine.
 2. Describe the types and operations in its `schema.json`, then run `rattle/run gen-wire --out rules/05-<slug>/<slug>_wire rules/05-<slug>/schema.json`. It writes the codec, its proofs and `ts/codec.ts`.
-3. Write the rules in `<slug>_model`, the only crate written by hand. `scaffold` puts `"model"` in `schema.json`, so `<slug>_dispatch` is generated too: after a change to the schema run `rattle/run gen-dispatch --root <this directory> --domain 05-<slug>`. Domains `05` to `10` split their rules across several crates, have no `"model"`, and keep a `<slug>_dispatch` written by hand.
+3. Write the rules in `<slug>_model`, the only crate written by hand. `scaffold` puts `"model"` in `schema.json`, so `<slug>_dispatch` is generated too: after a change to the schema run `rattle/run gen-dispatch --root <this directory> --domain 05-<slug>`. `11-local` is made this way. Domains `05` to `10` split their rules across several crates, have no `"model"`, and keep a `<slug>_dispatch` written by hand.
 4. Add the domain by hand to `core/src/respond.rt`, `core/specs/Lib.antt` and `core/BUILD.bazel`, next to the others. `rattle/run gen-dispatch` writes these three files only once `legacyDomains` is empty, and until then refuses to overwrite them.
 5. In the console, `callOp(operations.<name>, input)` from `console/rattle-transport.ts` asks an operation of the generated `ts/codec.ts`.
 
@@ -54,6 +54,7 @@ A new version of the kit comes only through `rattle/run kit-sync --kit <kit> --t
 | `rules/08-supervise/` | domain 8, ops 1-22 (`supervise_model`, `supervise_stage`, `supervise_reply`, `supervise_dispatch`, generated `supervise_wire`): model routing, strict child/agent env, process sweeping, timeouts, stage refusal, Haiku/Opus/Gemini triage protocols |
 | `rules/09-timeline/` | domain 9, ops 1-11 (`timeline_media`, `timeline_model`, `timeline_dispatch`, generated `timeline_wire`): artifact names/budgets, screenshot/frame ordering, step outcomes & seating, task placement, execution record validation |
 | `rules/10-record/` | domain 10, ops 1-28 (`record_model`, `record_watch`, `record_project`, `record_dispatch`, generated `record_wire`): live recording session/finish rules, CLI options, validation polling, film completion, slow-page loading watch, UI catalog/step titles/actions |
+| `rules/11-local/` | domain 11, ops 1-3 (`local_model`, generated `local_dispatch` and `local_wire`): cases that a pack declares in `cases/local/`, their name, time limit, tags and path, and how a run of one ends |
 | `rules/NN-*/tests/` | reference vectors and mutations |
 | `tests/oracle-runner` | which tests judge a binary, for `rattle/run oracle` and the pair mutations |
 | `core/manifest.sha256` | digest of the binary the console accepts |
@@ -152,7 +153,7 @@ The fields of each request are in the encoder with the same op code in `console/
 
 ## Remaining boundaries in TypeScript
 
-All 10 business-logic domains (B1-B10, 200 operations across 49 crates) are proved in Rattle (`proved = True`, zero axioms, zero unconfined code). What stays in TypeScript is I/O, storage, orchestration, and presentation:
+All 11 business-logic domains (203 operations across 52 crates) are proved in Rattle (`proved = True`, zero axioms, zero unconfined code). What stays in TypeScript is I/O, storage, orchestration, and presentation:
 
 - **I/O & infrastructure:** SQLite storage and `BEGIN IMMEDIATE` locks (`console/store.ts`), HTTP/LAN servers and HTML/CSS templates (`console/http.ts`, `console/views.ts`, `console/access.ts`, `console/lan.ts`), Playwright & Midscene SDK execution, Docker/process spawning, file reads, and YAML/JSON parsing.
 - **Carry-through flags & display helpers:** SQL narrows rows before passing them to Rattle (verified by differential vectors); YAML parsing and node schema validation run before/after operations 49-50; Romanian case-insensitive search (`fold()`) runs in SQL/TS before operation 73; invitation titles and file tables are static lookup tables indexed by operation 38.
@@ -188,6 +189,7 @@ The four legacy domains share one numbering, so the operation alone says the dom
 | 8, `08-supervise` | 1-22 (`gen-wire`) |
 | 9, `09-timeline` | 1-11 (`gen-wire`) |
 | 10, `10-record` | 1-28 (`gen-wire`) |
+| 11, `11-local` | 1-3 (`gen-wire`) |
 
 The program answers frames until input closes. It exits with 0 on a clean end, 1 on an interrupted read or write, and 2 on a refused request: over 8 MiB, an unknown domain, an operation that its domain does not have, a malformed record, trailing bytes. `core/specs/Lib.antt` states exactly what was read and written in each case, and the proof holds on the machine code.
 
@@ -201,7 +203,7 @@ A history over 4 MiB of request does not go in one frame. `askPage` cuts it into
 
 ## Reference vectors and mutations
 
-Every domain has reference vectors under `rules/NN-*/tests/vectors.jsonl` captured from the replaced TypeScript rules before deletion (14,072 vectors across all 10 domains) and proof/pair mutations under `rules/NN-*/tests/mutations/` (230 mutations total). `console/rattle-vectors.test.ts` compares the compiled binary against every vector.
+Every domain has reference vectors under `rules/NN-*/tests/vectors.jsonl` (14,452 vectors across all 11 domains) and proof/pair mutations under `rules/NN-*/tests/mutations/` (245 mutations total). Those of domains `01` to `10` were captured from the TypeScript rules they replaced, before their deletion. `11-local` replaced none, so its answers come from the second reading of the requirement in `rules/11-local/tests/generate.ts`. `console/rattle-vectors.test.ts` compares the compiled binary against every vector.
 
 There are two kinds of mutation. A `*.diff` breaks a file in `src/` and must fail at proof time, with the name given in `# expect:`. A `*.pair.diff` breaks the code and the specification the same way, so the proof passes and only the vectors can stop it, with the name given in `# expect-oracle:`. Every rule file has at least one simple mutation.
 

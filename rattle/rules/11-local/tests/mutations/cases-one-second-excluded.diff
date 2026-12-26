@@ -1,0 +1,13 @@
+# expect: cases-timeout_of.*has goals
+# One second is the shortest limit, and it is accepted. The mutation refuses it.
+--- a/rules/11-local/local_model/src/cases.rt
++++ b/rules/11-local/local_model/src/cases.rt
+@@ -16,7 +16,7 @@
+     ensures { result ≡ specs.timeout_of asked }
+ {
+     match asked {
+-        Some(ms) => if ms >= MIN_TIMEOUT && ms <= MAX_TIMEOUT { Some(ms) } else { None },
++        Some(ms) => if ms > MIN_TIMEOUT && ms <= MAX_TIMEOUT { Some(ms) } else { None },
+         None => Some(DEFAULT_TIMEOUT),
+     }
+ }

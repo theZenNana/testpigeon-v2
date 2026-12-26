@@ -1,0 +1,73 @@
+-- The tags of a local case: the shape of each, and the one zone they may name.
+
+from Rattle.local_model.specs.Words use ARCHIVE, CHAT, DEFAULT_ZONE, GROUP, NONE, ZONE
+from Rattle.local_wire.types use codec-Rejection
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_paths.specs use after
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, take, true, ℕ, ◌&&◌, ◌+◌, ◌∷◌, ◌||◌
+
+-- 9 to 13 are the tab, the line feed, the vertical tab, the form feed and the carriage return. 32 is the space.
+abbrev pub is_blank : List ℕ → Bool
+is_blank [] = true
+is_blank (byte ∷ rest) = ((leb 9 byte && leb byte 13) || eqb byte 32) && is_blank rest
+
+abbrev pub is_padding : (byte : ℕ) → Bool
+is_padding byte = eqb byte 32 || eqb byte 9
+
+abbrev pub trim_start : List ℕ → List ℕ
+trim_start [] = []
+trim_start (byte ∷ rest) = cond (is_padding byte) (trim_start rest) (byte ∷ rest)
+
+-- How many bytes stand up to the last one that is no padding. `at` were read before these, and `end` is the count so far.
+abbrev pub end_from : (at end : ℕ) → List ℕ → ℕ
+end_from _ end [] = end
+end_from at end (byte ∷ rest) = end_from (at + 1) (cond (is_padding byte) end (at + 1)) rest
+
+abbrev pub trimmed : List ℕ → List ℕ
+trimmed text = take (end_from 0 0 (trim_start text)) (trim_start text)
+
+abbrev pub is_reserved : (zone : List ℕ) → Bool
+is_reserved zone = same zone ARCHIVE || same zone CHAT || same zone NONE
+
+abbrev pub zone_flaw : (has_zone : Bool) → (zone : List ℕ) → Option codec-Rejection
+zone_flaw has_zone zone =
+    cond (eqb (length zone) 0) (Some codec-Rejection.BadTag) (
+    cond has_zone (Some codec-Rejection.DuplicateZone) (
+    cond (is_reserved zone) (Some codec-Rejection.ReservedZone) None))
+
+abbrev pub is_some : {A : Type 0} → Option A → Bool
+is_some None = false
+is_some (Some _) = true
+
+abbrev pub is_zone : (tag : List ℕ) → Bool
+is_zone tag = is_some (after ZONE tag)
+
+abbrev pub group_flaw : Option (List ℕ) → Option codec-Rejection
+group_flaw None = None
+group_flaw (Some group) = cond (eqb (length (trimmed group)) 0) (Some codec-Rejection.BadTag) None
+
+abbrev pub named_flaw : (has_zone : Bool) → (tag : List ℕ) → (zone : Option (List ℕ)) → Option codec-Rejection
+named_flaw _ tag None = group_flaw (after GROUP tag)
+named_flaw has_zone _ (Some zone) = zone_flaw has_zone (trimmed zone)
+
+-- `has_zone`: a tag before this one named a zone.
+abbrev pub tag_flaw : (has_zone : Bool) → (tag : List ℕ) → Option codec-Rejection
+tag_flaw has_zone tag =
+    cond (ltb 64 (length tag) || is_blank tag) (Some codec-Rejection.BadTag) (named_flaw has_zone tag (after ZONE tag))
+
+abbrev pub or_else : {A : Type 0} → Option A → Option A → Option A
+or_else None next = next
+or_else (Some it) _ = Some it
+
+-- The first tag refused gives the reason.
+abbrev pub tags_flaw : (has_zone : Bool) → List (List ℕ) → Option codec-Rejection
+tags_flaw _ [] = None
+tags_flaw has_zone (tag ∷ rest) = or_else (tag_flaw has_zone tag) (tags_flaw (has_zone || is_zone tag) rest)
+
+abbrev pub names_zone : List (List ℕ) → Bool
+names_zone [] = false
+names_zone (tag ∷ rest) = is_zone tag || names_zone rest
+
+abbrev pub with_zone : List (List ℕ) → List (List ℕ)
+with_zone tags = cond (names_zone tags) tags (DEFAULT_ZONE ∷ tags)

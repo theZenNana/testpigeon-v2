@@ -1,8 +1,9 @@
-# sources 88ad0e9bfd7847efaac2b28f19649613f204de89851294a41f2e67ad0f812cc2 binary bff76f3056cef1fd360c4f50001b6f777237e4e6658928da669d5ef39d4ae818
+# sources 0dce5d0215c239c12e47faab429ae66d83792d7ce0417b4412f56b7f14293c80 binary 5e8abd35996bcd9d314e987e558e8d2a94dcc38357151a95b5f2a31ea5146289
 # path	sha256	killer	pattern
 core/tests/mutations/bad-exit-code.diff	0b4440e1e9d05dc52b0d561ebcf67c57bf10d33e61fb647a9261106f717fefa3	proof	expected type.*◌≡◌.*0 2
 core/tests/mutations/core-domain.diff	256937b2a4720d19845b9a4410eb96d97c6371307f54d8a65021143bc6c00ece	proof	`respond-respond` has goals
 core/tests/mutations/drop-never-panics.diff	ddeb6b5fb93567a010301e3bddf5e5ee8d05b7753bcffe5d43a893fd023b701c	proof	its_claim = refl|may_panic = false
+core/tests/mutations/local-domain-missing.diff	d2679db0dea126c224af5a78de6365376c3e1a23f71c9c490833cc8e8b83dee2	proof	`respond-rules` has goals
 core/tests/mutations/ping-unknown-op.diff	945fb4e28f6f815b0caf79487f478ca5fc5ab39663d15411a83014e5184176e7	proof	`respond-ping` has goals
 core/tests/mutations/rules-unknown-op.diff	91a0c37c71eb22243f50d654244ebd1fd866c1d0d1ade3abf13955f48478b3d4	proof	`respond-rules` has goals
 rules/00-wire/tests/mutations/bool-tag.diff	94d59e1bd0b3316c6afae7811b123bf8955f452a2595aa25cb2317d8ad0faa58	proof	`get_bool` has goals
@@ -230,3 +231,17 @@ rules/10-record/tests/mutations/steps-reload-is-no-change.diff	5451ec3ed7f0ff64c
 rules/10-record/tests/mutations/steps-title-one-longer.pair.diff	d0a5aeecd42cbba1b272f75fec2b8c094ea518559e157ea4836c1646df637eb9	oracle	AssertionError.*: title_cut
 rules/10-record/tests/mutations/validation-ignores-failure.diff	5f7249ba64a418c4bd05ad6e9e8dd359943297128670db1923a694bd90340961	proof	validation-has_failed.*has goals
 rules/10-record/tests/mutations/validation-one-second-over.pair.diff	80559b263950b621b6621a0db4a8a9b0cc1950ed4a665ce848d5d8f0ff62a1a3	oracle	AssertionError.*: validate_step
+rules/11-local/tests/mutations/cases-default-of-five-minutes.diff	a1dcaac145fd083297c17817a78abf389792d78fbe7d1db49e8b21263688fa9b	proof	cases-timeout_of.*has goals
+rules/11-local/tests/mutations/cases-default-one-over.pair.diff	0bcbc8f5c9c1e6119a5ad299aa4fc8998b9d3986f0798f3b396cbb1e7ca7fd55	oracle	AssertionError.*: validate_local_case
+rules/11-local/tests/mutations/cases-one-second-excluded.diff	9efed5fcd209e1ea637be9883cf24ee32ecac9df557e68c23af08807939fad7c	proof	cases-timeout_of.*has goals
+rules/11-local/tests/mutations/cases-slug-unchecked.diff	5a265f47372832603e1e9b250147e382dab2766ee90a5cf2cf98901eca34ebdb	proof	cases-validate_local_case.*has goals
+rules/11-local/tests/mutations/paths-any-extension.diff	96e9c1eebb6b59b76e5100024591af63df91f213ef06ca89273fa92464a44d0c	proof	paths-is_local_case_path.*has goals
+rules/11-local/tests/mutations/tags-carriage-return-is-text.diff	497628584f699523d9bf2c722603358b2e7120e7e7f9d96ef66840a7d41a093e	proof	tags-is_blank.*has goals
+rules/11-local/tests/mutations/tags-no-default-zone.diff	6467936b0ad1c464626a344d09b423d81f9a242d66fe9cf826fac6ddbf396780	proof	tags-with_zone.*has goals
+rules/11-local/tests/mutations/tags-of-65-bytes.diff	8fbba055049ca99a64b8b522c5c4452393f7b754f70daf7bed7f1faf1d2928ee	proof	tags-tag_flaw.*has goals
+rules/11-local/tests/mutations/tags-second-zone.diff	22006d1b4066154551f27c673a708ab77a2dbcd3a098c20040f173dc2462ad79	proof	tags-zone_flaw.*has goals
+rules/11-local/tests/mutations/tags-tab-stays.diff	70717ee5d6f04b665c3f2eef20f04456d801d3b8527bf7f7b3c19d3aa185dab1	proof	tags-is_padding.*has goals
+rules/11-local/tests/mutations/tags-ungrouped-is-free.diff	2864d542f9166368e5b2d5f04a0a32755a8d5a29b31bc4e52e0fc6f37f75a3b3	proof	tags-is_reserved.*has goals
+rules/11-local/tests/mutations/verdict-left-behind-passes.diff	a53fecc3386d32f1729ddf6a71e43d59bf33d0f271dea26fe0a8ceb027557587	proof	verdict-local_case_verdict.*has goals
+rules/11-local/tests/mutations/verdict-no-steps-passes.diff	f3f83b98e3ff0ef779b14a49636d1ae67b72f35898d3c90287f875322469af9b	proof	verdict-local_case_verdict.*has goals
+rules/11-local/tests/mutations/verdict-out-of-time-first.pair.diff	4f2b3c153fa7f481beeaeac0eca410f96fb08465cf3dd75037f06b7f5e2f6a7c	oracle	AssertionError.*: local_case_verdict

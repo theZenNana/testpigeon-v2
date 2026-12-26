@@ -1,0 +1,13 @@
+# expect: tags-is_padding.*has goals
+# Tabs are trimmed like spaces. The mutation keeps them, so a tab before `Chat` would hide it.
+--- a/rules/11-local/local_model/src/tags.rt
++++ b/rules/11-local/local_model/src/tags.rt
+@@ -24,7 +24,7 @@
+ fn is_padding(byte: u8) -> bool
+     ensures { result ≡ specs.is_padding byte }
+ {
+-    byte == 32 || byte == 9
++    byte == 32
+ }
+ 
+ /// The value without the spaces and tabs around it.
