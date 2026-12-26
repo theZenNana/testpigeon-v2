@@ -1,0 +1,13 @@
+# expect: cases-validate_local_case.*has goals
+# A name that is no slug is refused. The mutation refuses only an empty one.
+--- a/rules/11-local/local_model/src/cases.rt
++++ b/rules/11-local/local_model/src/cases.rt
+@@ -26,7 +26,7 @@
+ pub fn validate_local_case(it: &LocalCase) -> CaseCheck
+     ensures { result ≡ specs.validate_local_case it.now }
+ {
+-    if !is_slug(&it.slug) {
++    if it.slug.len() == 0 {
+         return CaseCheck::Rejected(Rejection::BadSlug);
+     }
+     let Some(timeout_ms) = timeout_of(it.timeout_ms) else {

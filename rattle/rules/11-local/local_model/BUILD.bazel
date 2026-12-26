@@ -1,0 +1,20 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "local_model",
+    proved = True,
+    visibility = ["//visibility:public"],
+    deps = [
+        "//rules/01-calificare/tp2_model",
+        "//rules/03-catalog/tp2_paths",
+        "//rules/11-local/local_wire",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "local_model_test",
+    size = "small",
+    crate = ":local_model",
+    proved = True,
+)

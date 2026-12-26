@@ -1,0 +1,13 @@
+# expect: tags-zone_flaw.*has goals
+# At most one tag names a zone. The mutation takes any number.
+--- a/rules/11-local/local_model/src/tags.rt
++++ b/rules/11-local/local_model/src/tags.rt
+@@ -62,8 +62,6 @@
+ {
+     if zone.len() == 0 {
+         Some(Rejection::BadTag)
+-    } else if has_zone {
+-        Some(Rejection::DuplicateZone)
+     } else if is_reserved(zone) {
+         Some(Rejection::ReservedZone)
+     } else {

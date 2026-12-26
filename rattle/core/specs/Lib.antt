@@ -3,6 +3,7 @@ from Rattle.core.specs.Numbers.Bits use of_little_endian
 pub from Rattle.std.specs.System.Io use Exchange, Own, Transfers, all_calls
 from Rattle.std.specs.System.Io use count_of, is_transfer
 use Rattle.http_dispatch.specs as http_dispatch
+use Rattle.local_dispatch.specs as local_dispatch
 use Rattle.record_dispatch.specs as record_dispatch
 use Rattle.redact_dispatch.specs as redact_dispatch
 use Rattle.result_dispatch.specs as result_dispatch
@@ -40,7 +41,8 @@ rules domain op payload =
     cond (eqb domain 8) (supervise_dispatch.dispatch op payload) (
     cond (eqb domain 9) (timeline_dispatch.dispatch op payload) (
     cond (eqb domain 10) (record_dispatch.dispatch op payload) (
-    None))))))))))
+    cond (eqb domain 11) (local_dispatch.dispatch op payload) (
+    None)))))))))))
 
 abbrev pub routed : (domain op : ℕ) → List ℕ → Option (List ℕ)
 routed domain op payload =

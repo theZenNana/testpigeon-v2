@@ -1,0 +1,21 @@
+//! How a run of a local case ended.
+
+use local_wire::{CaseVerdict, RunFacts};
+
+/// Applies once the run is over, whatever stopped it. A run that someone stopped is interrupted, even past its time. One that
+/// ran out of time or left something behind is an error, whatever its steps say. Then it passes only without an error, with at
+/// least one step and with no failed one.
+pub fn local_case_verdict(run: &RunFacts) -> CaseVerdict
+    ensures { result ≡ specs.local_case_verdict run.now }
+{
+    if run.is_aborted {
+        return CaseVerdict::Interrupted;
+    }
+    if run.is_timed_out || !run.is_clean {
+        return CaseVerdict::Error;
+    }
+    if run.has_error || run.step_count == 0 || run.any_step_failed {
+        return CaseVerdict::Failed;
+    }
+    CaseVerdict::Passed
+}

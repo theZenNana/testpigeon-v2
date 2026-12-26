@@ -1,0 +1,13 @@
+# expect: tags-tag_flaw.*has goals
+# A tag has at most 64 bytes. The mutation lets one more in.
+--- a/rules/11-local/local_model/src/tags.rt
++++ b/rules/11-local/local_model/src/tags.rt
+@@ -6,7 +6,7 @@
+ use tp2_paths::text::{after, copy};
+ 
+ /// The most bytes of a tag.
+-const MAX_TAG: usize = 64;
++const MAX_TAG: usize = 65;
+ 
+ /// Nothing but ASCII whitespace: tab, line feed, vertical tab, form feed, carriage return and space. An empty text too.
+ fn is_blank(text: &[u8]) -> bool

@@ -1,0 +1,46 @@
+{
+  "crate": "local_wire",
+  "wire": "//rules/00-wire:tp2_wire",
+  "model": { "crate": "local_model" },
+  "types": [
+    { "name": "LocalCase", "struct": [
+      { "name": "slug", "type": "bytes", "max_bytes": 65536 },
+      { "name": "timeout_ms", "type": "Option<u32>" },
+      { "name": "tags", "type": "Vec<bytes>", "max_items": 4096, "max_bytes": 65536 }
+    ] },
+    { "name": "ResolvedCase", "struct": [
+      { "name": "timeout_ms", "type": "u32" },
+      { "name": "tags", "type": "Vec<bytes>", "max_items": 4097, "max_bytes": 64 }
+    ] },
+    { "name": "Rejection", "enum": [
+      { "name": "BadSlug", "tag": 0 },
+      { "name": "BadTimeout", "tag": 1 },
+      { "name": "BadTag", "tag": 2 },
+      { "name": "DuplicateZone", "tag": 3 },
+      { "name": "ReservedZone", "tag": 4 }
+    ] },
+    { "name": "CaseCheck", "enum": [
+      { "name": "Accepted", "tag": 0, "type": "ResolvedCase" },
+      { "name": "Rejected", "tag": 1, "type": "Rejection" }
+    ] },
+    { "name": "RunFacts", "struct": [
+      { "name": "is_aborted", "type": "bool" },
+      { "name": "is_timed_out", "type": "bool" },
+      { "name": "is_clean", "type": "bool" },
+      { "name": "has_error", "type": "bool" },
+      { "name": "step_count", "type": "u32" },
+      { "name": "any_step_failed", "type": "bool" }
+    ] },
+    { "name": "CaseVerdict", "enum": [
+      { "name": "Passed", "tag": 0 },
+      { "name": "Failed", "tag": 1 },
+      { "name": "Error", "tag": 2 },
+      { "name": "Interrupted", "tag": 3 }
+    ] }
+  ],
+  "operations": [
+    { "name": "validate_local_case", "domain": 11, "op": 1, "kind": "n1", "request": { "type": "LocalCase" }, "reply": { "type": "CaseCheck" } },
+    { "name": "is_local_case_path", "domain": 11, "op": 2, "kind": "n1", "request": { "type": "bytes", "max_bytes": 65536 }, "reply": { "type": "bool" } },
+    { "name": "local_case_verdict", "domain": 11, "op": 3, "kind": "n1", "request": { "type": "RunFacts" }, "reply": { "type": "CaseVerdict" } }
+  ]
+}

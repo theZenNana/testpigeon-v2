@@ -1,0 +1,13 @@
+# expect: verdict-local_case_verdict.*has goals
+# A run without steps fails. The mutation lets it pass.
+--- a/rules/11-local/local_model/src/verdict.rt
++++ b/rules/11-local/local_model/src/verdict.rt
+@@ -14,7 +14,7 @@
+     if run.is_timed_out || !run.is_clean {
+         return CaseVerdict::Error;
+     }
+-    if run.has_error || run.step_count == 0 || run.any_step_failed {
++    if run.has_error || run.any_step_failed {
+         return CaseVerdict::Failed;
+     }
+     CaseVerdict::Passed

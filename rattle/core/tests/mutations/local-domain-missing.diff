@@ -1,0 +1,12 @@
+# expect: `respond-rules` has goals
+# Domain 11 is 11-local. The mutation refuses all its operations.
+--- a/core/src/respond.rt
++++ b/core/src/respond.rt
+@@ -36,7 +36,6 @@
+         8 => supervise_dispatch::dispatch(op, payload),
+         9 => timeline_dispatch::dispatch(op, payload),
+         10 => record_dispatch::dispatch(op, payload),
+-        11 => local_dispatch::dispatch(op, payload),
+         _ => None,
+     }
+ }

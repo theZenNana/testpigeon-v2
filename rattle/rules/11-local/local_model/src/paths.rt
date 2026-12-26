@@ -1,0 +1,20 @@
+//! Where the file of a local case stands.
+
+use crate::{LOCAL_CASES, TS};
+use tp2_model::names::same;
+use tp2_paths::identifiers::is_slug;
+use tp2_paths::text::{after, cut};
+
+/// Applies to every file a pack names as a local case. Only `cases/local/<slug>.ts` is one: a slug holds no `.` and no `/`, so
+/// the first `.` ends it, and no folder or second extension gets through.
+pub fn is_local_case_path(path: &[u8]) -> bool
+    ensures { result ≡ specs.is_local_case_path path.now }
+{
+    let Some(name) = after(&LOCAL_CASES, path) else {
+        return false;
+    };
+    match cut(46, name) {
+        Some((slug, extension)) => is_slug(slug) && same(extension, &TS),
+        None => false,
+    }
+}

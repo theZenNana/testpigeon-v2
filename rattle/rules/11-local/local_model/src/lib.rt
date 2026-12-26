@@ -1,0 +1,25 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The rules of domain 11-local: which cases a pack may declare on its own, in `cases/local/`, and how a run of one ends. Each
+//! operation is a pure decision: equal requests always have equal answers. Texts are UTF-8 bytes.
+
+mod cases;
+mod paths;
+mod tags;
+#[cfg(test)]
+mod tests;
+mod verdict;
+
+pub use cases::validate_local_case;
+pub use paths::is_local_case_path;
+pub use verdict::local_case_verdict;
+
+const ZONE: [u8; 5] = *b"zona:";
+const GROUP: [u8; 5] = *b"grup:";
+const DEFAULT_ZONE: [u8; 10] = *b"zona:Local";
+const ARCHIVE: [u8; 7] = *b"Arhiv\xC4\x83";
+const CHAT: [u8; 4] = *b"Chat";
+const NONE: [u8; 9] = *b"Negrupate";
+const LOCAL_CASES: [u8; 12] = *b"cases/local/";
+const TS: [u8; 2] = *b"ts";

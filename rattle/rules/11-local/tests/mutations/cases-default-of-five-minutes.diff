@@ -1,0 +1,13 @@
+# expect: cases-timeout_of.*has goals
+# A case without a limit gets 120 seconds. The mutation gives it the longest one.
+--- a/rules/11-local/local_model/src/cases.rt
++++ b/rules/11-local/local_model/src/cases.rt
+@@ -17,7 +17,7 @@
+ {
+     match asked {
+         Some(ms) => if ms >= MIN_TIMEOUT && ms <= MAX_TIMEOUT { Some(ms) } else { None },
+-        None => Some(DEFAULT_TIMEOUT),
++        None => Some(MAX_TIMEOUT),
+     }
+ }
+ 

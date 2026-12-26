@@ -18,6 +18,7 @@ rattle_binary(
         "//rules/08-supervise/supervise_dispatch",
         "//rules/09-timeline/timeline_dispatch",
         "//rules/10-record/record_dispatch",
+        "//rules/11-local/local_dispatch",
         "@rattle//library/std",
     ],
 )

@@ -1,0 +1,14 @@
+# expect: tags-with_zone.*has goals
+# A case without a zone goes to `zona:Local`. The mutation leaves it without one.
+--- a/rules/11-local/local_model/src/tags.rt
++++ b/rules/11-local/local_model/src/tags.rt
+@@ -124,9 +124,6 @@
+     ensures { result ≡ specs.with_zone tags.now }
+ {
+     let mut out = Vec::new();
+-    if !names_zone(tags) {
+-        out.push(copy(&DEFAULT_ZONE));
+-    }
+     for tag in tags {
+         out.push(copy(tag));
+     }

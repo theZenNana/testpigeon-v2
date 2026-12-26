@@ -1,0 +1,13 @@
+# expect: paths-is_local_case_path.*has goals
+# Only a `.ts` file is a local case. The mutation takes any extension.
+--- a/rules/11-local/local_model/src/paths.rt
++++ b/rules/11-local/local_model/src/paths.rt
+@@ -14,7 +14,7 @@
+         return false;
+     };
+     match cut(46, name) {
+-        Some((slug, extension)) => is_slug(slug) && same(extension, &TS),
++        Some((slug, extension)) => is_slug(slug) && extension.len() > 0,
+         None => false,
+     }
+ }

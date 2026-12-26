@@ -1,0 +1,29 @@
+# expect-killer: oracle
+# expect-oracle: AssertionError.*: local_case_verdict
+# A stopped run is interrupted even past its time. The pair calls it an error, in the specification and in the code.
+--- a/rules/11-local/local_model/specs/Verdict.antt
++++ b/rules/11-local/local_model/specs/Verdict.antt
+@@ -1,10 +1,10 @@
+ -- How a run of a local case ended.
+ 
+ from Rattle.local_wire.types use codec-CaseVerdict, codec-RunFacts
+-from RattleGenerated.Prelude use cond, eqb, not, ◌||◌
++from RattleGenerated.Prelude use cond, eqb, not, ◌&&◌, ◌||◌
+ 
+ abbrev pub local_case_verdict : codec-RunFacts → codec-CaseVerdict
+ local_case_verdict run =
+-    cond run.is_aborted codec-CaseVerdict.Interrupted (
++    cond (run.is_aborted && not run.is_timed_out) codec-CaseVerdict.Interrupted (
+     cond (run.is_timed_out || not run.is_clean) codec-CaseVerdict.Error (
+     cond (run.has_error || eqb run.step_count 0 || run.any_step_failed) codec-CaseVerdict.Failed codec-CaseVerdict.Passed))
+--- a/rules/11-local/local_model/src/verdict.rt
++++ b/rules/11-local/local_model/src/verdict.rt
+@@ -8,7 +8,7 @@
+ pub fn local_case_verdict(run: &RunFacts) -> CaseVerdict
+     ensures { result ≡ specs.local_case_verdict run.now }
+ {
+-    if run.is_aborted {
++    if run.is_aborted && !run.is_timed_out {
+         return CaseVerdict::Interrupted;
+     }
+     if run.is_timed_out || !run.is_clean {

@@ -1,0 +1,24 @@
+-- Whether a pack may declare a local case, and what the case runs with.
+
+from Rattle.local_model.specs.Tags use tags_flaw, with_zone
+from Rattle.local_wire.types use codec-CaseCheck, codec-LocalCase, codec-Rejection, codec-ResolvedCase
+from Rattle.tp2_paths.specs use is_slug
+from RattleGenerated.Prelude use List, None, Option, Some, cond, false, leb, ℕ, ◌&&◌
+
+-- 120 seconds without a limit of its own. Otherwise 1 to 300 seconds, both ends included.
+abbrev pub timeout_of : (asked : Option ℕ) → Option ℕ
+timeout_of None = Some 120000
+timeout_of (Some ms) = cond (leb 1000 ms && leb ms 300000) (Some ms) None
+
+abbrev pub tagged_case : (timeout_ms : ℕ) → (tags : List (List ℕ)) → Option codec-Rejection → codec-CaseCheck
+tagged_case _ _ (Some flaw) = codec-CaseCheck.Rejected flaw
+tagged_case timeout_ms tags None =
+    codec-CaseCheck.Accepted (record { timeout_ms = timeout_ms; tags = with_zone tags; })
+
+abbrev pub timed_case : (tags : List (List ℕ)) → (timeout_ms : Option ℕ) → codec-CaseCheck
+timed_case _ None = codec-CaseCheck.Rejected codec-Rejection.BadTimeout
+timed_case tags (Some timeout_ms) = tagged_case timeout_ms tags (tags_flaw false tags)
+
+abbrev pub validate_local_case : codec-LocalCase → codec-CaseCheck
+validate_local_case it =
+    cond (is_slug it.slug) (timed_case it.tags (timeout_of it.timeout_ms)) (codec-CaseCheck.Rejected codec-Rejection.BadSlug)

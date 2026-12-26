@@ -1,0 +1,13 @@
+# expect: tags-is_blank.*has goals
+# A carriage return is whitespace. The mutation takes it for text.
+--- a/rules/11-local/local_model/src/tags.rt
++++ b/rules/11-local/local_model/src/tags.rt
+@@ -13,7 +13,7 @@
+     ensures { result ≡ specs.is_blank text.now }
+ {
+     for byte in text {
+-        if !((*byte >= 9 && *byte <= 13) || *byte == 32) {
++        if !((*byte >= 9 && *byte <= 12) || *byte == 32) {
+             return false;
+         }
+     }

@@ -1,0 +1,18 @@
+-- Where the file of a local case stands.
+
+from Rattle.local_model.specs.Words use LOCAL_CASES, TS
+from Rattle.tp2_model.specs use same
+from Rattle.tp2_paths.specs use after, cut, is_slug
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, false, ℕ, ◌&&◌
+
+abbrev pub is_slug_file : Option (List ℕ × List ℕ) → Bool
+is_slug_file None = false
+is_slug_file (Some it) = is_slug it.0 && same it.1 TS
+
+-- 46 is `.`.
+abbrev pub is_case_file : Option (List ℕ) → Bool
+is_case_file None = false
+is_case_file (Some name) = is_slug_file (cut 46 name)
+
+abbrev pub is_local_case_path : List ℕ → Bool
+is_local_case_path path = is_case_file (after LOCAL_CASES path)
