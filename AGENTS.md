@@ -25,6 +25,7 @@ git diff --check
 - The maintainer decides the merge. A version is tagged on the commit merged into `main`, after checks.
 - Keep history, video, screenshots, credential files and SQLite databases out of Git.
 - Keep personal names, local user paths and private hostnames out of the repository and commit messages.
+- Do not add GitHub Actions workflows (`.github/workflows/`).
 
 ## Packs
 
