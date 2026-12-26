@@ -1167,8 +1167,17 @@ const casesPage = (view: View) => {
   // playwrightAll=1: the server queues every case whose E2E is open and no Playwright run of it is queued or running on this
   // version; the count here only tells how many it sees now.
   const localOnly = shown.length > 0 && shown.every(entry => isInvitation(entry.path));
-  const localCases = localOnly && launch && !restore && zoneFilter !== ARCHIVE
-    ? current.filter(entry => isInvitation(entry.path)) : [];
+  const localCases = localOnly && launch && !restore && zoneFilter !== ARCHIVE ? shown : [];
+  const localFiltered = !!(status || video || photo || legacyMedia);
+  const localScope = [zoneFilter, groupFilter].filter(Boolean).join(' / ');
+  const localLabel = localFiltered
+    ? (localScope ? `${localScope} (filtrat)` : 'filtrul')
+    : (localScope || 'toate');
+  const localRuns = new URLSearchParams({
+    target: LOCAL,
+    ...(zoneFilter && { zone: zoneFilter }),
+    ...(groupFilter && { group: groupFilter }),
+  });
   const e2eOn = !localOnly && launch && !evals && !restore && view.targets.includes(TEST_URL);
   const ready = e2eOn ? current.filter(entry => !isInvitation(entry.path) && card(view, entry).modes.includes('playwright')).length : 0;
   const e2eAll = e2eOn && html`<form method="post" action="/runs" class="direct" id="e2e-all-live" data-live="${digest([ready, view.csrf])}">
@@ -1188,10 +1197,10 @@ const casesPage = (view: View) => {
   ${localCases.length > 0 && html`<div class="head-actions"><form method="post" action="/runs" class="direct" id="local-all">
     ${formKeys(view)}${hidden('model', 'auto')}${hidden('target', '')}${hidden('verifyDb', 'true')}
     ${localCases.map(entry => hidden('casePath', entry.path))}
-    <button type="submit"${localCases.some(entry => entry.error) && html` disabled`}>${glyph('play')}Rulează Portal și Admin · ${localCases.length}</button>
+    <button type="submit"${localCases.some(entry => entry.error) && html` disabled`}>${glyph('play')}Rulează ${localLabel} · ${localCases.length}</button>
   </form></div>`}
 </div>
-${localOnly ? html`<p class="callout">Fiecare scenariu folosește un profil Chromium nou și date fictive. <a href="/runs?target=portal-local">Vezi capturile și filmările</a></p>` : notice(view)}
+${localOnly ? html`<p class="callout">Fiecare scenariu folosește un profil Chromium nou și date fictive. <a href="/runs?${localRuns.toString()}">Vezi capturile și filmările</a></p>` : notice(view)}
 ${kindTabs(view, kinds)}
 <form class="filters" method="get" action="/cases" role="search">
   ${restore && hidden('useless', '1')}
