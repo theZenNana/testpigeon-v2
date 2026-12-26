@@ -5,6 +5,7 @@ import * as Response from 'effect/http/HttpServerResponse';
 import { isArchived, placement, primeCases } from './categories.ts';
 import type { ConsoleState } from './http.ts';
 import { executionModel, primeModels } from './models.ts';
+import { localRulePath } from './rattle-local.ts';
 import { askBatchStatus, askFirstFailed, askReviewed } from './rattle-result.ts';
 import { askCatalogRows, askSavedBatch, askStageReport } from './rattle-views.ts';
 import { cleanEvidence } from './review-evidence.ts';
@@ -37,7 +38,7 @@ function catalog(state: State, includeArchive: boolean) {
   const placed = (c: (typeof known)[number]) => ({ ...c, placement: groups.get(c.path) ?? c.placement });
   primeCases(known.map(placed));
   const rows = askCatalogRows(includeArchive, known.map(c => ({
-    path: c.path, hasError: c.error !== undefined, isHidden: hidden.has(c.path), isArchived: isArchived(placed(c)), plan: c.playwright, hasReviews: reviews.has(c.path),
+    path: localRulePath(c.path), hasError: c.error !== undefined, isHidden: hidden.has(c.path), isArchived: isArchived(placed(c)), plan: c.playwright, hasReviews: reviews.has(c.path),
   })));
   const listed = known.flatMap((c, index) => rows[index].kind === 'Out' ? [] : [{ c, ...rows[index] }]);
   const preferred = (path: string) => caseModels.get(path) ?? defaultModel;

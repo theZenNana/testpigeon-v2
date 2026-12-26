@@ -1,4 +1,6 @@
-import { isInvitation, LOCAL } from './invitations.ts';
+import { LOCAL } from './invitations.ts';
+// The cases of the pack count like the built-in ones on every page.
+import { isLocalCase as isInvitation } from './local-cases.ts';
 // The console's pages, rendered on the server: the run history, one run, the cases. render() is pure: the server
 // passes the data and the request URL and gets the whole document back. Every value goes through `html`, which
 // escapes it, and the page script only moves nodes the server rendered: no markup is ever built from data.
@@ -7,6 +9,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import type { BrowserVerb, DbNode, Title, Verb } from '../rattle/rules/10-record/record_wire/ts/codec.ts';
 import { askDbSummary, askErrorSummary, askFirstFailed, askHealth } from './rattle-result.ts';
+import { localRulePath } from './rattle-local.ts';
 import { askAutoOff, askCaseModel, askRerun, askReviewable, askReviewList, askSetupFailed, askStepTitle, askTitleCut, type StepInput } from './rattle-views.ts';
 import { canonicalNode, shortPaths } from './result.ts';
 import { isEval, isSlow, latestReviews, pageKind, primeReviews, primeSlow, primeZones, requiredAnswers, reviewState, snapshotHistory, zoneMatches, type Review, type Run, type Status, type RunMedia, type Store, type ActiveBatch } from './store.ts';
@@ -162,7 +165,7 @@ const shared = (view: View) => view.targets.length === 1 && view.targets[0] === 
 // A playwright-aware case launches its next stage's model; the others keep their saved or global model.
 const caseModel = (view: View, path: string) => {
   const entry = view.cases.find(c => c.path === path);
-  const source = askCaseModel(path, entry?.playwright);
+  const source = askCaseModel(localRulePath(path), entry?.playwright);
   if (source === 'Auto') return 'auto';
   return source === 'Stage' && entry ? stagedModel(view, entry) : executionModel(path, view.models, view.defaultModel, view.caseModels?.get(path));
 };

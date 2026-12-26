@@ -1,4 +1,4 @@
-import { isInvitation } from './invitations.ts';
+import { isLocalCase } from './local-cases.ts';
 // Run history and persistent queue of the Midscene console, in one SQLite file the server and runners share.
 // A row keeps the whole Run as JSON; generated columns expose the fields the queue filters and indexes on.
 import { createHash } from 'node:crypto';
@@ -798,7 +798,7 @@ export function openStore(filename: string) {
         const isStaged = (run: Run) => run.stage !== undefined || run.engine !== undefined || run.mode !== undefined || run.chain !== undefined;
         const paths = [...new Set(runs.map((run) => run.casePath))];
         // Only the stages read a history. An invitation has none of its own.
-        const histories = runsOf([...new Set(runs.filter((run) => isStaged(run) && !isInvitation(run.casePath)).map((run) => run.casePath))]);
+        const histories = runsOf([...new Set(runs.filter((run) => isStaged(run) && !isLocalCase(run.casePath)).map((run) => run.casePath))]);
         const active = selectActive.all(JSON.stringify(paths));
         // One call for the whole batch: each case plays its runs in order, so a run also meets the ones queued before it here.
         const batches = new Map(paths.map((path) => [path, [] as { run: Run; stored: boolean; index: number }[]]));
@@ -808,7 +808,7 @@ export function openStore(filename: string) {
           seen.add(run.id);
         });
         const questions = paths.map((path): Admission => ({
-          path, invitation: isInvitation(path), ownModel: models.get(path), globalModel, ownReviewers: reviews.get(path), globalReviewers: global, known: REVIEW_MODELS,
+          path, invitation: isLocalCase(path), ownModel: models.get(path), globalModel, ownReviewers: reviews.get(path), globalReviewers: global, known: REVIEW_MODELS,
           runs: histories.get(path) ?? [], active: active.filter((row) => row.path === path).map((row) => ({ id: String(row.id), mode: String(row.mode ?? '') })),
           entries: batches.get(path)!,
         }));
@@ -836,7 +836,7 @@ export function openStore(filename: string) {
           awaited: `a queued run waits for target ${target}`,
         }[refusal]}`);
         const [{ reviewers, lost }] = askAdmissions([{
-          path: casePath, invitation: isInvitation(casePath), ownReviewers: caseReviews().get(casePath), globalReviewers: autoReviewModels(), known: REVIEW_MODELS,
+          path: casePath, invitation: isLocalCase(casePath), ownReviewers: caseReviews().get(casePath), globalReviewers: autoReviewModels(), known: REVIEW_MODELS,
           runs: [], active: [], entries: [],
         }]);
         if (lost) throw new Error('Unavailable reviewer in review settings');

@@ -1,4 +1,5 @@
 import { invitations } from './invitations.ts';
+import { localCases } from './local-cases.ts';
 // The cases the console offers: one entry per YAML file the pack's Midscene project selects under its cases/, valid or not.
 // Reads YAML from disk only, never through a symlink; errors go through redact with the pack's path cut off.
 import { createHash } from 'node:crypto';
@@ -31,7 +32,7 @@ export function catalog(root = PACK): CatalogEntry[] {
   const realRoot = realpathSync(root);
   const clean = (error: unknown) => redact((error instanceof Error ? error.message : String(error)).replaceAll(`${root}${sep}`, ''));
 
-  return invitations().concat(discoverTestFiles(root, execution.files).flatMap((file) => {
+  return invitations().concat(localCases(), discoverTestFiles(root, execution.files).flatMap((file) => {
     const path = relative(root, file).split(sep).join('/');
     const [{ place }] = askPaths([path]);
     if (place === 'outside') return [];

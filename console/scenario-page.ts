@@ -1,4 +1,4 @@
-import { isInvitation } from './invitations.ts';
+import { isLocalCase } from './local-cases.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { isArchived, placement } from './categories.ts';
 import { html, glyph } from './html.ts';
@@ -20,7 +20,7 @@ const cardsOf = (view: View, entries: readonly Entry[]) => {
   const test = view.targets.includes(site.testUrl);
   const questions = entries.map((entry): CaseQuestion => ({
     path: entry.path, hash: entry.hash, playwright: entry.playwright, broken: !!entry.error, test, models: view.models,
-    invitation: isInvitation(entry.path), archived: isArchived(entry),
+    invitation: isLocalCase(entry.path), archived: isArchived(entry),
     preferred: view.caseModels?.get(entry.path) ?? view.defaultModel, runs: index.get(entry.path),
   }));
   return askCases(questions).map((answer, at): Card => ({ ...answer, state: stateOf(answer, questions[at].runs ?? []) }));
@@ -177,7 +177,7 @@ export function scenarioPage(view: View, scenario: Scenario): string {
       <p class="muted analysis-body">${category ? [category.zone, category.group].filter(Boolean).join(' · ') : 'Categorie necunoscută'}</p>
       <code class="path">${scenario.casePath}</code>
       <code class="path">Versiune curentă: ${validHash ? entry.hash : 'necunoscută'}</code></div></header>
-    ${entry && isInvitation(entry.path) && !entry.error && view.targets.length > 0 && !view.useless?.has(entry.path) && !archived && html`
+    ${entry && isLocalCase(entry.path) && !entry.error && view.targets.length > 0 && !view.useless?.has(entry.path) && !archived && html`
       <form method="post" action="/runs" class="direct">${hidden('csrf', view.csrf)}${hidden('requestId', randomUUID())}
         ${hidden('model', 'auto')}${hidden('target', '')}${hidden('verifyDb', 'true')}${hidden('casePath', entry.path)}
         <button type="submit" class="primary">${glyph('play')}Rulează local cu Playwright</button></form>`}
