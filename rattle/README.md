@@ -6,7 +6,7 @@ Everything starts from `rattle/run`.
 
 ## The kit
 
-The tools, the transport and the sandbox come from `rattle-unicorn-kit` v2.0.0 and are not edited here.
+The tools, the transport and the sandbox come from `rattle-unicorn-kit` v2.2.0 and are not edited here.
 
 | File | What it says |
 |---|---|
@@ -19,8 +19,8 @@ A new version of the kit comes only through `rattle/run kit-sync --kit <kit> --t
 
 1. `rattle/run scaffold domain --root <this directory> --id 05 --name <slug> --kind <n1|n2>` writes `rules/05-<slug>/`. Kind `n1` is a pure decision, `n2` a step of a state machine.
 2. Describe the types and operations in its `schema.json`, then run `rattle/run gen-wire --out rules/05-<slug>/<slug>_wire rules/05-<slug>/schema.json`. It writes the codec, its proofs and `ts/codec.ts`.
-3. Write the rules in `<slug>_model` and connect them in `<slug>_dispatch`.
-4. Add the domain by hand to `core/src/respond.rt`, `core/specs/Lib.antt` and `core/BUILD.bazel`, next to the other four. `rattle/run gen-dispatch` writes these three files only once `legacyDomains` is empty, and until then refuses to overwrite them.
+3. Write the rules in `<slug>_model`, the only crate written by hand. `scaffold` puts `"model"` in `schema.json`, so `<slug>_dispatch` is generated too: after a change to the schema run `rattle/run gen-dispatch --root <this directory> --domain 05-<slug>`. Domains `05` to `10` split their rules across several crates, have no `"model"`, and keep a `<slug>_dispatch` written by hand.
+4. Add the domain by hand to `core/src/respond.rt`, `core/specs/Lib.antt` and `core/BUILD.bazel`, next to the others. `rattle/run gen-dispatch` writes these three files only once `legacyDomains` is empty, and until then refuses to overwrite them.
 5. In the console, `callOp(operations.<name>, input)` from `console/rattle-transport.ts` asks an operation of the generated `ts/codec.ts`.
 
 ## Layout

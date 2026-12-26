@@ -8,12 +8,16 @@ const MAX = 8 * 1024 * 1024;
 const hasDomain = HEADER === 'HEADER14';
 const HEAD = hasDomain ? 14 : 13;
 let count = 0n;
+/** Once set, the input is these bytes and then its end. */
+let cut;
 
-const read = (size) => {
+/** The input may end only before a frame: `clean` is the exit code when it ends before the first byte. */
+const read = (size, clean = 1) => {
   const out = Buffer.alloc(size);
   for (let at = 0; at < size;) {
-    const got = readSync(0, out, at, size - at, null);
-    if (got === 0) process.exit(at === 0 ? 0 : 1);
+    const got = cut === undefined ? readSync(0, out, at, size - at, null) : cut.copy(out, at);
+    cut = cut?.subarray(got);
+    if (got === 0) process.exit(at === 0 ? clean : 1);
     at += got;
   }
   return out;
@@ -24,7 +28,7 @@ const u64 = (value) => { const out = Buffer.alloc(8); out.writeBigUInt64LE(value
 const canOpen = (path, flags) => { try { openSync(path, flags); return 1; } catch { return 0; } };
 
 for (;;) {
-  const length = read(4);
+  const length = read(4, 0);
   const size = length.readUInt32LE(0);
   if (size < HEAD - 4 || size > MAX) process.exit(2);
   const body = read(size);
@@ -51,6 +55,7 @@ for (;;) {
     case 11: process.exit(2); break; // refused
     case 12: reply(Buffer.from([Object.keys(process.env).length, canOpen('/etc/passwd', 'r'), canOpen('/app/core', 'r+')])); break;
     case 13: reply(payload); sleep(50); write(Buffer.from('XXXX')); break; // bytes nobody asked for
+    case 14: cut = Buffer.from(payload); break; // no reply: the input goes on with the payload and ends there
     default: process.exit(2);
   }
 }

@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readSync, readdirSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { askLacksMedia, askMedia, askMediaId, askShotNames, MEDIA_HEAD, type MediaFacts } from './rattle-result.ts';
+import { sortFilms } from './screenshots.ts';
 import type { Run } from './store.ts';
 
 // The harness only sees a fresh temporary directory. Import images and flushed tab videos, never its raw logs.
@@ -68,13 +69,20 @@ export function localMedia(run: Run, dir: string, tmp: string, keys: string[], c
   const dest = join(root, 'video');
   let films = 0;
   if (existsSync(videos) && realpathSync(videos) === videos) {
-    for (const name of readdirSync(videos)) {
-      const film = media('Film', clean, videos, name);
+    // Placed by their times alone; media() then checks and reads one film at a time, up to 64 MiB each.
+    const tabs = sortFilms(readdirSync(videos).map((file) => {
+      const { size, mtimeMs, birthtimeMs } = lstatSync(join(videos, file));
+      return { file, size, mtimeMs, birthtimeMs };
+    }));
+    const now = Date.now();
+    for (const [at, { file }] of tabs.entries()) {
+      const film = media('Film', clean, videos, file);
       if (!film) continue;
       mkdirSync(dest, { recursive: true, mode: 0o700 });
-      writeFileSync(join(dest, name), film.bytes, { mode: 0o600 });
-      // The console sorts by mtime. Show the tabs in the order Chromium opened them.
-      utimesSync(join(dest, name), film.stat.atime, film.stat.birthtime);
+      writeFileSync(join(dest, file), film.bytes, { mode: 0o600 });
+      // sortFilms keeps this order: created in turn and, for copies made within one tick of the clock, last modified first.
+      // Never before the copy was created, which some file systems would take for an earlier creation.
+      utimesSync(join(dest, file), film.stat.atime, new Date(now + (tabs.length - at) * 1000));
       films++;
     }
     if (films) writeFileSync(join(dest, '.complete'), '', { mode: 0o600 });

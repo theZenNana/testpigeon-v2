@@ -923,7 +923,7 @@ test('POST /runs/archive moves every finished run of both kinds out of the curre
 
   const response = await post('/runs/archive', archiveForm(key));
   assert.equal(response.status, 303);
-  assert.equal(response.headers.get('location'), '/runs?archive=1');
+  assert.equal(response.headers.get('location'), '/runs');
   assert.deepEqual(rows(), before, 'no run and no media row deleted');
   assert.deepEqual(store.get('pass'), pass, 'the run itself is unchanged');
   assert.deepEqual(store.archiveBatch(), { archiveCount: 0 });

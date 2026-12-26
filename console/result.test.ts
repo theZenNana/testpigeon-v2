@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { readResult, redact, scanResults } from './result.ts';
+import { canonicalNode, readResult, redact, scanResults, skippedDb as isDbSkipped } from './result.ts';
 import { timeline } from './steps.ts';
 
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'midscene-result-')));
@@ -387,6 +387,16 @@ test('a failed DB step stays failed even with data.skipped true', () => {
   assert.deepEqual(flagStatuses('f3', [
     { phase: 'steps', node: 'app.flowStep', status: 'failed', output: { summary: 'SKIPPED DB: flow proforma step 0 check', data: { skipped: true } }, error: { message: 'engine failed' } },
   ]), ['failed']);
+});
+
+test('a database check of any pack counts as one, by the end of its name', () => {
+  assert.deepEqual(['demo.dbRowExists', 'my-crm_2.browser', 'app.flowOpen', 'Demo.browser', 'demo.browsers', 'a.b.browser', 'browser', 'demo.reload',
+    'Demo.dbRowExists', 'a.b.dbRowExists', '.browser', 'a b.browser'].map(canonicalNode),
+    ['app.dbRowExists', 'app.browser', 'app.flowOpen', 'app.browser', 'demo.browsers', 'app.browser', 'browser', 'demo.reload',
+      'app.dbRowExists', 'app.dbRowExists', '.browser', 'a b.browser']);
+  const skipped = { summary: 'SKIPPED DB check', data: { skipped: true } };
+  for (const node of ['demo.dbRowExists', 'Demo.dbRowExists', 'a.b.dbRowExists']) assert.equal(isDbSkipped({ node, status: 'success', output: skipped }), true, node);
+  assert.equal(isDbSkipped({ node: 'demo.reload', status: 'success', output: skipped }), false);
 });
 
 test('another node is never skipped, with data.skipped true or a SKIPPED DB summary', () => {

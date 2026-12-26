@@ -1010,6 +1010,61 @@ test('a app.browser step is titled by its action and target name, never by the v
   for (const title of titles) assert.doesNotMatch(title, /Valoare|[{}]/);
 });
 
+test('the browser steps and database checks of any pack get the same titles and count, under their own names', () => {
+  const steps = [
+    { name: 'beforeAll demo.browser', status: 'passed', input: JSON.stringify({ action: 'open', cube: 'crm/organizations' }) },
+    { name: 'demo.browser', status: 'passed', input: JSON.stringify({ action: 'fill', name: 'Name', value: 'Typed' }) },
+    { name: 'demo.dbRowExists', status: 'passed', input: JSON.stringify({ cube: 'crm/organizations', match: { name: 'Zorbix' } }) },
+    { name: 'demo.dbRowAbsent', status: 'passed', input: JSON.stringify({ cube: 'crm/contacts', match: { name: 'Ada' } }) },
+    { name: 'demo.reload', status: 'passed' },
+  ];
+  const page = render(view('/runs/r1', { runs: [run({ verifyDb: true })], steps })).split('<script>')[0];
+  const titles = [...page.matchAll(/<span class="step-n">\d+<\/span>\s*<span class="strong">([^<]*)(?:<code class="path">([^<]*))?/g)].map(([, ...said]) => said);
+  assert.deepEqual(titles, [
+    ['Deschide crm/organizations', 'beforeAll demo.browser'], ['Completează „Name”', 'demo.browser'],
+    ['Verifică în DB că există: crm/organizations · name: Zorbix', 'demo.dbRowExists'], ['Verifică în DB că lipsește: crm/contacts · name: Ada', 'demo.dbRowAbsent'],
+    ['demo.reload', undefined],
+  ]);
+  assert.equal(/<dt>Verificări DB<\/dt><dd>([^<]*)<\/dd>/.exec(page)?.[1], 'Pornite · 2 pași DB');
+});
+
+test('a Playwright step shows its result in the open; a Midscene step keeps it folded with the reasoning of the model', () => {
+  const page = (output: string, over: Partial<Run> = { engine: 'playwright' }, thought?: string) =>
+    render(view('/runs/r1', { runs: [run(over)], steps: [{ name: 'demo.reload', status: 'passed', output, thought }] })).split('<script>')[0];
+  const plain = page('{"summary":"Reloaded <b>"}');
+  assert.match(plain, /<p class="step-output">Reloaded &#60;b&#62;<\/p>/);
+  assert.doesNotMatch(plain, /Rezultat/);
+  assert.match(page('plain text'), /<p class="step-output">plain text<\/p>/);
+  assert.match(page('{"summary":"Signed in","data":{"commit":"abc1234"}}'), /<details open><summary>Rezultat<\/summary><pre>[^<]*abc1234[^<]*<\/pre><\/details>/);
+  for (const folded of [page('{"summary":"Reloaded"}', {}), page('{"summary":"Reloaded"}', undefined, 'because')]) {
+    assert.match(folded, /<details><summary>Rezultat și explicații AI<\/summary>/);
+    assert.doesNotMatch(folded, /class="step-output"/);
+  }
+});
+
+test('the poster of the first film leaves with it and comes back with it', () => {
+  const script = /<script>([^]*)<\/script>/.exec(render(view('/runs/r1')))?.[1] ?? '';
+  const choose = (dataset: { poster?: string }) => {
+    const video = { src: '', poster: dataset.poster, dataset, removeAttribute: (name: string) => { if (name === 'poster') video.poster = undefined; } };
+    const link = { href: '' };
+    let change: (event: unknown) => void = () => {};
+    const document = {
+      addEventListener: (type: string, listener: (event: unknown) => void) => { if (type === 'change') change = listener; },
+      querySelectorAll: () => [], getElementById: () => null,
+      querySelector: (selector: string) => ({ '#video video': video, '[data-video-download]': link })[selector] ?? null,
+    };
+    runInNewContext(script, { document, setInterval: () => 0 });
+    return (selectedIndex: number) => {
+      change({ target: { value: `/film-${selectedIndex}`, selectedIndex, matches: (selector: string) => selector === '[data-video-select]' } });
+      return [video.src, link.href, video.poster];
+    };
+  };
+  const withPoster = choose({ poster: '/shot.jpeg' });
+  assert.deepEqual(withPoster(1), ['/film-1', '/film-1', undefined]);
+  assert.deepEqual(withPoster(0), ['/film-0', '/film-0', '/shot.jpeg']);
+  assert.deepEqual(choose({})(0), ['/film-0', '/film-0', undefined]);
+});
+
 test('a flow step whose raw checks the DB and also acts is a UI step: no DB title, count or skip note', () => {
   const mixed = { name: 'app.flowStep', status: 'passed', input: JSON.stringify({ index: 3, raw: { check: 'chat-proforma/organization', see: 'Proforma' } }, null, 2) };
   const page = render(view('/runs/r1', { runs: [run({ verifyDb: true })], steps: [mixed] })).split('<script>')[0];
@@ -1728,9 +1783,14 @@ test('media is separate from changing run data and selects the last capture insi
   const page = render(view('/runs/r1', { runs: [failed], screenshots, videos }));
   assert.match(page, /data-enlarge="2">Vezi captura erorii/);
   assert.match(page, /<video controls preload="metadata" playsinline src="\/runs\/r1\/videos\/a.webm"/);
-  assert.match(page, /<video [^>]*poster="\/runs\/r1\/screenshots\/10\.png"/);
+  assert.match(page, /<video [^>]* poster="\/runs\/r1\/screenshots\/10\.png" data-poster="\/runs\/r1\/screenshots\/10\.png"/);
   assert.doesNotMatch(render(view('/runs/r1', { videos })), /<video [^>]*poster=/);
   assert.match(page, /data-video-select>/);
+  const labels = (html: string) => [...html.matchAll(/<option value="\/runs\/r1\/videos\/[^"]+">([^<]*)</g)].map(([, label]) => label);
+  assert.deepEqual(labels(page), ['Video 1 · Sesiune principală · 0.0 MB', 'Video 2 · Sesiune secundară · 0.0 MB']);
+  assert.deepEqual(labels(render(view('/runs/r1', { videos: [...videos, { file: 'c.webm', size: 3 * 1048576 }] }))),
+    ['Video 1 · Sesiune principală · 0.0 MB', 'Video 2 · Sesiune secundară 1 · 0.0 MB', 'Video 3 · Sesiune secundară 2 · 3.0 MB']);
+  assert.deepEqual(labels(render(view('/runs/r1', { videos: videos.slice(0, 1) }))), []);
   assert.ok(page.indexOf('id="media"') < page.indexOf('id="pasi"'));
   const stamp = (html: string) => /id="media" data-live="([^"]+)"/.exec(html)?.[1];
   assert.ok(stamp(page));

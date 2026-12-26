@@ -13,7 +13,7 @@
  * and never is. The schema has no key to change that.
  *
  * The schema is closed, an unknown key is refused:
- *   { "crate": "x_wire", "wire": "//wire:unicorn_wire" (default),
+ *   { "crate": "x_wire", "wire": "//wire:unicorn_wire" (default), "model": { "crate": "x_model" } (optional, for gen-dispatch),
  *     "types": [ { "name": "Kind", "enum":   [ { "name": "A", "tag": 0 }, { "name": "B", "tag": 1, "type": "u32" } ] },
  *                { "name": "Row",  "struct": [ { "name": "id", "type": "u64" },
  *                                              { "name": "names", "type": "Vec<bytes>", "max_items": 9, "max_bytes": 64 } ] } ],
@@ -57,6 +57,8 @@ interface Operation {
 }
 interface Schema {
   readonly crate: string; readonly wireLabel: string; readonly wire: string;
+  /** The crate of rules that gen-dispatch binds the operations to. The codec does not depend on it. */
+  readonly model: string | undefined;
   readonly defs: ReadonlyArray<Def>; readonly operations: ReadonlyArray<Operation>;
 }
 
@@ -160,11 +162,12 @@ function ordered(defs: ReadonlyArray<Def>): ReadonlyArray<Def> {
 }
 
 export function readSchema(text: string): Schema {
-  const top = object("root", JSON.parse(text), ["crate", "types", "operations"], ["wire"]);
+  const top = object("root", JSON.parse(text), ["crate", "types", "operations"], ["wire", "model"]);
   const crate = name("crate", top.crate, SNAKE);
   const wireLabel = top.wire ?? "//wire:unicorn_wire";
   const label = typeof wireLabel === "string" ? /^(?:@[\w.+-]+)?\/\/[\w./-]*:([a-z][a-z0-9_]*)$/.exec(wireLabel) : null;
   if (!label) return bad("wire", "not a Bazel label like //path:crate");
+  const model = Object.hasOwn(top, "model") ? name("model.crate", object("model", top.model, ["crate"]).crate, SNAKE) : undefined;
   const raw = list("types", top.types).map((it, at) => object(`types[${at}]`, it, ["name"], ["struct", "enum"]));
   const typeNames = raw.map((it, at) => name(`types[${at}].name`, it.name, TYPE));
   unique("types", typeNames, (it) => it);
@@ -210,7 +213,7 @@ export function readSchema(text: string): Schema {
   });
   unique("operations", operations, (it) => it.name);
   unique("operations, domain and op", operations, (it) => `${it.domain}/${it.op}`);
-  return { crate, wireLabel: wireLabel as string, wire: label[1]!, defs: ordered(defs), operations };
+  return { crate, wireLabel: wireLabel as string, wire: label[1]!, model, defs: ordered(defs), operations };
 }
 
 const UPPER = (text: string) => text.toUpperCase();

@@ -8,7 +8,7 @@ import { basename } from 'node:path';
 import type { BrowserVerb, DbNode, Title, Verb } from '../rattle/rules/10-record/record_wire/ts/codec.ts';
 import { askDbSummary, askErrorSummary, askFirstFailed, askHealth } from './rattle-result.ts';
 import { askAutoOff, askCaseModel, askRerun, askReviewable, askReviewList, askSetupFailed, askStepTitle, askTitleCut, type StepInput } from './rattle-views.ts';
-import { shortPaths } from './result.ts';
+import { canonicalNode, shortPaths } from './result.ts';
 import { isEval, isSlow, latestReviews, pageKind, primeReviews, primeSlow, primeZones, requiredAnswers, reviewState, snapshotHistory, zoneMatches, type Review, type Run, type Status, type RunMedia, type Store, type ActiveBatch } from './store.ts';
 import { REVIEW_MODELS, modelLabel, hasImages, executionModel, eligibleModels, primeModels, TRIAGE } from './models.ts';
 import { Html, html, type Part } from './html.ts';
@@ -586,10 +586,12 @@ const videoPanel = (run: Run, films: NonNullable<View['videos']>, poster?: strin
   if (!films.length) return html``;
   const src = (file: string) => `${runHref(run.id)}/videos/${encodeURIComponent(file)}`;
   const first = src(films[0].file);
+  // videos() puts the main session first.
+  const label = (i: number) => `Video ${i + 1} · ${i === 0 ? 'Sesiune principală' : `Sesiune secundară${films.length > 2 ? ` ${i}` : ''}`}`;
   return html`<article class="panel" id="video">
     <div class="panel-head"><h2>${glyph('video')}Video</h2><a data-video-download download href="${first}">Descarcă .webm</a></div>
-    <video controls preload="metadata" playsinline src="${first}"${poster && html` poster="${shotHref(run, poster)}"`}></video>
-    ${films.length > 1 && html`<select aria-label="Alege filmul" data-video-select>${films.map(({ file, size }, i) => html`<option value="${src(file)}">Video ${i+1} · ${(size / 1048576).toFixed(1)} MB</option>`)}</select>`}
+    <video controls preload="metadata" playsinline src="${first}"${poster && html` poster="${shotHref(run, poster)}" data-poster="${shotHref(run, poster)}"`}></video>
+    ${films.length > 1 && html`<select aria-label="Alege filmul" data-video-select>${films.map(({ file, size }, i) => html`<option value="${src(file)}">${label(i)} · ${(size / 1048576).toFixed(1)} MB</option>`)}</select>`}
   </article>`;
 };
 
@@ -621,8 +623,8 @@ const BROWSER: Record<BrowserVerb, (input: Record<string, unknown>) => string> =
   NoText: ({ text }) => `Verifică că nu se vede „${words(text)}”`, OpenRow: ({ cell }) => `Deschide rândul „${words(cell)}”`, Scroll: ({ name }) => `Derulează la „${words(name)}”`,
 };
 const DB_CHECK: Record<DbNode, string> = { Exists: 'Verifică în DB că există', Absent: 'Verifică în DB că lipsește', Empty: 'Verifică în DB câmpul gol' };
-// A stored name may start with the case or the phase: "beforeAll app.pairLogin".
-const nodeOf = (step: { name: string }) => step.name.split(' ').at(-1) ?? '';
+// A stored name may start with the case or the phase: "beforeAll app.pairLogin". The rules read a pack's Node by its app.* name.
+const nodeOf = (step: { name: string }) => canonicalNode(step.name.split(' ').at(-1) ?? '');
 const askTitle = (step: { name: string }, input: StepInput) => askStepTitle(nodeOf(step), step.name.toLowerCase(), input);
 const recordOf = (value: unknown) => (value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined);
 const keysOf = (record: Record<string, unknown>) =>
@@ -665,7 +667,7 @@ const DB_SKIPPED = 'Verificare DB nerulată: rularea a pornit fără verificări
 // What the run did with the database, from its own steps: never a check it did not make. skipped: for each step, whether it is
 // a check the run was started without.
 const dbSummary = (run: Run, steps: Step[], said: Said[]) => {
-  const { mode, steps: n, states } = askDbSummary(run, steps.map(({ name, status }, i) => ({ name, status, isCheck: said[i].db })));
+  const { mode, steps: n, states } = askDbSummary(run, steps.map((step, i) => ({ name: nodeOf(step), status: step.status, isCheck: said[i].db })));
   const text = {
     Off: 'Oprite', OffSkipped: `Oprite · ${count(n, 'pas DB sărit', 'pași DB săriți')}`,
     On: `Pornite · ${count(n, 'pas DB', 'pași DB')}`, OnSoFar: 'Pornite', OnWithoutSteps: 'Pornite · niciun pas DB în rulare',
@@ -744,10 +746,18 @@ const gallery = (run: Run, shots: Shots, uses: number[][], labels: (Said | undef
   </dialog>`;
 };
 
-const stepData = (action: Action) => html`
+// What a Playwright step says it did, in the open: there is no AI reasoning to fold it with.
+const stepResult = (output: string) => {
+  let data: unknown;
+  try { data = JSON.parse(output); } catch { /* plain text, or JSON cut short by the redaction */ }
+  const { summary, ...rest } = recordOf(data) ?? { summary: output };
+  return typeof summary === 'string' && !Object.keys(rest).length ? html`<p class="step-output">${summary}</p>`
+    : html`<details open><summary>Rezultat</summary><pre>${output}</pre></details>`;
+};
+const stepData = (action: Action, isPlaywright: boolean) => html`
   ${action.input && html`<pre class="step-input">${action.input}</pre>`}
   ${action.parameters && html`<details><summary>Parametri</summary><pre>${action.parameters}</pre></details>`}
-  ${(action.thought || action.output) && html`<details><summary>Rezultat și explicații AI</summary>
+  ${isPlaywright && action.output && !action.thought ? stepResult(action.output) : (action.thought || action.output) && html`<details><summary>Rezultat și explicații AI</summary>
     ${action.thought && html`<p>${action.thought}</p>`}${action.output && html`<pre>${action.output}</pre>`}
   </details>`}
   ${action.error && html`<pre class="step-error">${shortPaths(action.error)}</pre>`}`;
@@ -757,11 +767,11 @@ const stepBody = (step: Step, index: number, run: Run, shots: Shots, uses: numbe
   return html`<div class="step-body">
   ${setupFailed(step) && html`<p class="strong">${SETUP_FAILED}</p>`}
   ${isDbSkipped && html`<p class="muted">${DB_SKIPPED}</p>`}
-  ${stepData(step)}
+  ${stepData(step, run.engine === 'playwright')}
   ${step.tasks?.length ? html`<details class="tasks"${isFailed(step) && html` open`}>
     <summary>Acțiuni Midscene (${step.tasks.length})</summary>
     ${step.tasks.map(task => html`<section><strong>${task.name}</strong> ${badge(task.status, STEP.get(task.status) ?? task.status)}
-      ${formatMs(task.durationMs)}${stepData(task)}</section>`)}
+      ${formatMs(task.durationMs)}${stepData(task, run.engine === 'playwright')}</section>`)}
   </details>` : ''}
   ${frames.length > 0 && html`<div class="step-shots">${frames.map(i => html`<a${uses[i][0] < index && html` class="same-shot"`} href="${shotHref(run, shots[i].file)}" data-enlarge="${i}" data-title="${title}"${text && html` data-text="${text}"`}>
     ${uses[i][0] < index ? `Aceeași captură #${i + 1}` : html`<img loading="lazy" src="${shotHref(run, shots[i].file)}" alt="Captura ${i+1} · ${title}">`}</a>`)}</div>`}
@@ -1505,7 +1515,11 @@ document.addEventListener('change', ({ target }) => {
   }
   if (target.matches('[data-select], ' + BOX + ', .launch-fields select, [data-run-mode]')) sync();
   if (target.matches('[data-video-select]')) {
-    document.querySelector('#video video').src = target.value;
+    const video = document.querySelector('#video video');
+    video.src = target.value;
+    // The poster shows the first film.
+    if (target.selectedIndex === 0 && video.dataset.poster) video.poster = video.dataset.poster;
+    else video.removeAttribute('poster');
     document.querySelector('[data-video-download]').href = target.value;
   }
 });

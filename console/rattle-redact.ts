@@ -30,6 +30,8 @@ export const askRedactFull = (text: string): string => textOf(callOp(operations.
 export const askShortPaths = (text: string): string => textOf(callOp(operations.short_paths, unitsOf(text)));
 /** Safe to give to a reviewer: also without links and e-mail addresses. */
 export const askCleanEvidence = (text: string): string => textOf(callOp(operations.clean_evidence, unitsOf(text)));
+/** Whether the labels of a screen hold a secret, so that its image is never saved. */
+export const askShowsSecret = (text: string): boolean => callOp(operations.shows_secret, unitsOf(text));
 /** The JSON in a reviewer's answer. */
 export const askOpinionText = (text: string): string => textOf(callOp(operations.opinion_text, unitsOf(text)));
 

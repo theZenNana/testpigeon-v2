@@ -31,10 +31,33 @@ function ask<Q, R>({ domain, op, kind, cacheable, request, reply }: Operation<Q,
 }
 const rules: Record<string, Op<never, unknown>> = { decide: ask(operations.decide) };
 
-const vectors = readFileSync(new URL('vectors.jsonl', import.meta.url), 'utf8').trimEnd().split('\n');
-for (const [at, line] of vectors.entries()) {
-  const { rule, input, expected } = JSON.parse(line);
+const textOf = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+/** JSON whose large integers stay exact, as bigints: JSON.parse alone rounds them above 2^53 - 1. */
+const parse = (text: string) => JSON.parse(text, (_key, value, { source }: { source: string }) =>
+  typeof value === 'number' && !Number.isSafeInteger(value) && /^-?\d+$/.test(source) ? BigInt(source) : value);
+
+const schema = parse(textOf('../schema.json'));
+/** A value of a vector as the codec takes it: a bigint for u64, i64 and i128, the number with exactly these bits for the
+ * { "$bits": "0x..." } of a score, a Uint8Array for bytes. What does not have the shape of its type is left for the codec to refuse. */
+function typed(type: string, json: any): any {
+  const [, outer, inner] = /^(Option|Vec)<(.+)>$/.exec(type) ?? [];
+  if (outer === 'Vec') return Array.isArray(json) ? json.map((it) => typed(inner, it)) : json;
+  if (outer === 'Option') return json === null ? null : typed(inner, json);
+  if (/^(?:u64|i64|i128)$/.test(type)) return Number.isSafeInteger(json) ? BigInt(json) : json;
+  if (type === 'score') return /^(?:0x)?[0-9a-f]{1,16}$/i.test(json?.$bits) ? new Float64Array(BigUint64Array.of(BigInt(`0x${json.$bits.replace(/^0x/i, '')}`)).buffer)[0] : json;
+  if (type === 'bytes') return Array.isArray(json) && json.every((it) => Number.isInteger(it) && it >= 0 && it <= 255) ? Uint8Array.from(json) : json;
+  const def = schema.types.find(({ name }: { name: string }) => name === type);
+  if (!def || typeof json !== 'object' || json === null) return json;
+  const parts: [string, string][] = def.struct
+    ? def.struct.map((it: { name: string; type: string }) => [it.name, it.type])
+    : def.enum.filter((it: { name: string; type?: string }) => it.name === json.tag && it.type).map((it: { type: string }) => ['value', it.type]);
+  return { ...json, ...Object.fromEntries(parts.filter(([key]) => Object.hasOwn(json, key)).map(([key, of]) => [key, typed(of, json[key])])) };
+}
+
+for (const [at, line] of textOf('vectors.jsonl').trimEnd().split('\n').entries()) {
+  const { rule, input, expected } = parse(line);
   test(`${rule}, vector ${at + 1}`, () => {
-    assert.deepEqual(transport.call(rules[rule], input as never), expected, `${rule}: vector ${at + 1}, ${line}`);
+    const { request, reply } = schema.operations.find(({ name }: { name: string }) => name === rule);
+    assert.deepEqual(transport.call(rules[rule], typed(request.type, input) as never), typed(reply.type, expected), `${rule}: vector ${at + 1}, ${line}`);
   });
 }
