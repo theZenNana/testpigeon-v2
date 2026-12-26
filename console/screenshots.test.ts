@@ -5,8 +5,9 @@ import assert from 'node:assert/strict';
 import { closeSync, existsSync, statSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
-import { openScreenshot, runArtifacts, screenshots, openVideo, videos, screenshotMeta, screenshotCount } from './screenshots.ts';
+import { filmOrder, openScreenshot, runArtifacts, screenshots, openVideo, videos, screenshotMeta, screenshotCount } from './screenshots.ts';
 import type { Run } from './store.ts';
 
 const A = `${'a'.repeat(64)}.jpeg`;
@@ -323,11 +324,14 @@ test('media index counts only ordinary images, without relying on records', (t) 
 const film = 'page@' + 'a'.repeat(32) + '.webm';
 const bare = 'b'.repeat(32) + '.webm';
 
-test('both Playwright names need a terminal run and a regular completion marker, sorted by mtime', (t) => {
+test('both Playwright names need a terminal run and a regular completion marker, the main session first', async (t) => {
   const { roots } = setup(t);
   const dir = join(roots[0], CONSOLE, 'video');
   const done = run(CONSOLE);
-  write(dir, [film, bare, 'wrong.webm', 'a'.repeat(31) + '.webm']);
+  // The main session opens first and closes last. The pause sets the two times of creation apart.
+  write(dir, [bare]);
+  await sleep(50);
+  write(dir, [film, 'wrong.webm', 'a'.repeat(31) + '.webm']);
   utimesSync(join(dir, film), 1, 1);
   assert.deepEqual(videos(roots, done), []);
   assert.equal(openVideo(roots, done, film), undefined);
@@ -337,12 +341,23 @@ test('both Playwright names need a terminal run and a regular completion marker,
     assert.equal(openVideo(roots, { ...done, status }, film), undefined);
   }
   for (const status of ['passed', 'failed', 'error', 'interrupted'] as const) {
-    assert.deepEqual(videos(roots, { ...done, status }), [film, bare].map(file => ({ file, size: ('bytes of ' + file).length })));
+    assert.deepEqual(videos(roots, { ...done, status }), [bare, film].map(file => ({ file, size: ('bytes of ' + file).length })));
   }
   const opened = openVideo(roots, done, film);
   assert.equal(opened?.contentType, 'video/webm');
   assert.equal(read(opened), 'bytes of ' + film);
   assert.equal(openVideo(roots, { ...done, casePath: 'cases/31-settings-api-keys-create-revoke.yaml' }, film), undefined);
+});
+
+test('the film created first comes first; without that time the one closed last, then the largest, then by name', () => {
+  const item = (file: string, birthtimeMs: number, mtimeMs: number, size = 1) => ({ file, birthtimeMs, mtimeMs, size });
+  const order = (...films: ReturnType<typeof item>[]) => [films, [...films].reverse()].map((list) => [...list].sort(filmOrder).map(({ file }) => file).join(''));
+  assert.deepEqual(order(item('b', 10, 50), item('a', 20, 90)), ['ba', 'ba']);
+  assert.deepEqual(order(item('b', 10, 90), item('a', 10, 50)), ['ba', 'ba'], 'created in the same tick');
+  assert.deepEqual(order(item('b', 0, 90), item('a', 0, 50)), ['ba', 'ba'], 'no time of creation');
+  assert.deepEqual(order(item('b', 0, 90), item('a', 20, 50)), ['ba', 'ba'], 'only one time of creation');
+  assert.deepEqual(order(item('b', 10, 50, 2), item('a', 10, 50, 1)), ['ba', 'ba']);
+  assert.deepEqual(order(item('a', 10, 50), item('b', 10, 50)), ['ab', 'ab']);
 });
 
 test('video refuses symlinked ancestors, marker and file, empty files, directories and traversal', (t) => {

@@ -225,13 +225,20 @@ function videoFile(dir: string, file: string) {
   const fd = openFile(join(dir, file));
   if (fd === undefined) return;
   try {
-    const { size, mtimeMs } = fstatSync(fd);
-    if (size > 0) return { fd, size, mtimeMs };
+    const { size, mtimeMs, birthtimeMs } = fstatSync(fd);
+    if (size > 0) return { fd, size, mtimeMs, birthtimeMs };
   } catch {
     // A disappeared or unreadable file is unavailable.
   }
   closeSync(fd);
 }
+
+type Film = { file: string; size: number; mtimeMs: number; birthtimeMs: number };
+/** The main session first: its film is created first and, as teardowns run last registered first, closed last. Not every
+ * file system keeps the time of creation. */
+export const filmOrder = (a: Film, b: Film): number =>
+  (a.birthtimeMs > 0 && b.birthtimeMs > 0 && a.birthtimeMs - b.birthtimeMs)
+  || b.mtimeMs - a.mtimeMs || b.size - a.size || a.file.localeCompare(b.file);
 
 export function videos(roots: string[], run: Run): { file: string; size: number }[] {
   const dir = videoDir(roots, run);
@@ -241,8 +248,8 @@ export function videos(roots: string[], run: Run): { file: string; size: number 
       const item = videoFile(dir, file);
       if (!item) return [];
       closeSync(item.fd);
-      return [{ file, size: item.size, mtimeMs: item.mtimeMs }];
-    }).sort((a, b) => a.mtimeMs - b.mtimeMs || a.file.localeCompare(b.file))
+      return [{ file, size: item.size, mtimeMs: item.mtimeMs, birthtimeMs: item.birthtimeMs }];
+    }).sort(filmOrder)
       .map(({ file, size }) => ({ file, size }));
   } catch {
     return [];

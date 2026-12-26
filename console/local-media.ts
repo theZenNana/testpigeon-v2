@@ -68,13 +68,16 @@ export function localMedia(run: Run, dir: string, tmp: string, keys: string[], c
   const dest = join(root, 'video');
   let films = 0;
   if (existsSync(videos) && realpathSync(videos) === videos) {
-    for (const name of readdirSync(videos)) {
+    const tabs = readdirSync(videos).flatMap((name) => {
       const film = media('Film', clean, videos, name);
-      if (!film) continue;
+      return film ? [{ name, ...film }] : [];
+    }).sort((a, b) => a.stat.birthtimeMs - b.stat.birthtimeMs);
+    for (const { name, stat, bytes } of tabs) {
       mkdirSync(dest, { recursive: true, mode: 0o700 });
-      writeFileSync(join(dest, name), film.bytes, { mode: 0o600 });
-      // The console sorts by mtime. Show the tabs in the order Chromium opened them.
-      utimesSync(join(dest, name), film.stat.atime, film.stat.birthtime);
+      writeFileSync(join(dest, name), bytes, { mode: 0o600 });
+      // Show the tabs in the order Chromium opened them: filmOrder takes the first created, or the last modified of two
+      // copies made within one tick of the clock.
+      utimesSync(join(dest, name), stat.atime, new Date(Date.now() - films * 1000));
       films++;
     }
     if (films) writeFileSync(join(dest, '.complete'), '', { mode: 0o600 });

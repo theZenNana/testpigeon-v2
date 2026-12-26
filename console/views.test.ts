@@ -1010,6 +1010,24 @@ test('a app.browser step is titled by its action and target name, never by the v
   for (const title of titles) assert.doesNotMatch(title, /Valoare|[{}]/);
 });
 
+test('the browser steps and database checks of any pack get the same titles and count, under their own names', () => {
+  const steps = [
+    { name: 'beforeAll demo.browser', status: 'passed', input: JSON.stringify({ action: 'open', cube: 'crm/organizations' }) },
+    { name: 'demo.browser', status: 'passed', input: JSON.stringify({ action: 'fill', name: 'Name', value: 'Typed' }) },
+    { name: 'demo.dbRowExists', status: 'passed', input: JSON.stringify({ cube: 'crm/organizations', match: { name: 'Zorbix' } }) },
+    { name: 'demo.dbRowAbsent', status: 'passed', input: JSON.stringify({ cube: 'crm/contacts', match: { name: 'Ada' } }) },
+    { name: 'demo.reload', status: 'passed' },
+  ];
+  const page = render(view('/runs/r1', { runs: [run({ verifyDb: true })], steps })).split('<script>')[0];
+  const titles = [...page.matchAll(/<span class="step-n">\d+<\/span>\s*<span class="strong">([^<]*)(?:<code class="path">([^<]*))?/g)].map(([, ...said]) => said);
+  assert.deepEqual(titles, [
+    ['Deschide crm/organizations', 'beforeAll demo.browser'], ['Completează „Name”', 'demo.browser'],
+    ['Verifică în DB că există: crm/organizations · name: Zorbix', 'demo.dbRowExists'], ['Verifică în DB că lipsește: crm/contacts · name: Ada', 'demo.dbRowAbsent'],
+    ['demo.reload', undefined],
+  ]);
+  assert.equal(/<dt>Verificări DB<\/dt><dd>([^<]*)<\/dd>/.exec(page)?.[1], 'Pornite · 2 pași DB');
+});
+
 test('a flow step whose raw checks the DB and also acts is a UI step: no DB title, count or skip note', () => {
   const mixed = { name: 'app.flowStep', status: 'passed', input: JSON.stringify({ index: 3, raw: { check: 'chat-proforma/organization', see: 'Proforma' } }, null, 2) };
   const page = render(view('/runs/r1', { runs: [run({ verifyDb: true })], steps: [mixed] })).split('<script>')[0];
@@ -1731,6 +1749,11 @@ test('media is separate from changing run data and selects the last capture insi
   assert.match(page, /<video [^>]*poster="\/runs\/r1\/screenshots\/10\.png"/);
   assert.doesNotMatch(render(view('/runs/r1', { videos })), /<video [^>]*poster=/);
   assert.match(page, /data-video-select>/);
+  const labels = (html: string) => [...html.matchAll(/<option value="\/runs\/r1\/videos\/[^"]+">([^<]*)</g)].map(([, label]) => label);
+  assert.deepEqual(labels(page), ['Video 1 · Sesiune principală · 0.0 MB', 'Video 2 · Sesiune secundară · 0.0 MB']);
+  assert.deepEqual(labels(render(view('/runs/r1', { videos: [...videos, { file: 'c.webm', size: 3 * 1048576 }] }))),
+    ['Video 1 · Sesiune principală · 0.0 MB', 'Video 2 · Sesiune secundară 1 · 0.0 MB', 'Video 3 · Sesiune secundară 2 · 3.0 MB']);
+  assert.deepEqual(labels(render(view('/runs/r1', { videos: videos.slice(0, 1) }))), []);
   assert.ok(page.indexOf('id="media"') < page.indexOf('id="pasi"'));
   const stamp = (html: string) => /id="media" data-live="([^"]+)"/.exec(html)?.[1];
   assert.ok(stamp(page));
