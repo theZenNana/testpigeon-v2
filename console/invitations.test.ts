@@ -23,7 +23,7 @@ test('local invitation success requires every checkpoint, in order, and a clean 
 test('the films of a local run keep the order in which their tabs opened', async t => {
   const { localMedia } = await import('./local-media.ts');
   const { videos } = await import('./screenshots.ts');
-  const { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } = await import('node:fs');
+  const { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } = await import('node:fs');
   const { setTimeout: sleep } = await import('node:timers/promises');
   const dir = realpathSync(mkdtempSync('/tmp/msqa-films-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -36,6 +36,9 @@ test('the films of a local run keep the order in which their tabs opened', async
   const run: Run = { id: 'c'.repeat(32), casePath: 'cases/local/refused.ts', status: 'failed', title: 'films', queuedAt: new Date().toISOString() };
   localMedia(run, dir, dir, [], true);
   assert.deepEqual(videos([dir + '/runs'], run).map(({ file }) => file), names);
+  // On a file system without the time of creation, the last change alone gives the same order.
+  const changed = names.map((name) => statSync(`${dir}/runs/${run.id}/video/${name}`).mtimeMs);
+  assert.ok(changed[0] > changed[1] && changed[1] > changed[2], String(changed));
 });
 
 test('local captures are required for success and an interrupted run keeps its status', async t => {

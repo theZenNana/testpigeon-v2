@@ -390,10 +390,12 @@ test('a failed DB step stays failed even with data.skipped true', () => {
 });
 
 test('a database check of any pack counts as one, by the end of its name', () => {
-  assert.deepEqual(['demo.dbRowExists', 'my-crm_2.browser', 'app.flowOpen', 'Demo.browser', 'demo.browsers', 'a.b.browser', 'browser', 'demo.reload'].map(canonicalNode),
-    ['app.dbRowExists', 'app.browser', 'app.flowOpen', 'Demo.browser', 'demo.browsers', 'a.b.browser', 'browser', 'demo.reload']);
+  assert.deepEqual(['demo.dbRowExists', 'my-crm_2.browser', 'app.flowOpen', 'Demo.browser', 'demo.browsers', 'a.b.browser', 'browser', 'demo.reload',
+    'Demo.dbRowExists', 'a.b.dbRowExists', '.browser', 'a b.browser'].map(canonicalNode),
+    ['app.dbRowExists', 'app.browser', 'app.flowOpen', 'app.browser', 'demo.browsers', 'app.browser', 'browser', 'demo.reload',
+      'app.dbRowExists', 'app.dbRowExists', '.browser', 'a b.browser']);
   const skipped = { summary: 'SKIPPED DB check', data: { skipped: true } };
-  assert.equal(isDbSkipped({ node: 'demo.dbRowExists', status: 'success', output: skipped }), true);
+  for (const node of ['demo.dbRowExists', 'Demo.dbRowExists', 'a.b.dbRowExists']) assert.equal(isDbSkipped({ node, status: 'success', output: skipped }), true, node);
   assert.equal(isDbSkipped({ node: 'demo.reload', status: 'success', output: skipped }), false);
 });
 

@@ -13,7 +13,7 @@ import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { stringify } from 'yaml';
 import { playwrightSpec } from './playwright-plan.ts';
-import { runPlaywright, shownInput } from './playwright-runtime.ts';
+import { runPlaywright, safeRedact, shownInput, shownSummary } from './playwright-runtime.ts';
 import { readResult } from './result.ts';
 import { runArtifacts, videos } from './screenshots.ts';
 import { openStore } from './store.ts';
@@ -31,6 +31,24 @@ const BODIES: Record<string, string> = {
   '/account': '<h1>Account</h1><label>Password <input type="password"></label>',
   '/secret': '<p>password=hunter2</p>',
   '/key': '<h1>Key created: demo</h1>',
+  '/key-text': '<p>Key created: demo</p>',
+  '/key-label': '<p>API key: SAMPLE</p>',
+  '/key-eq': '<p>API key = SAMPLE</p>',
+  '/pin-name': '<h1>Unlock</h1><input name="pin">',
+  '/pin-label': '<h1>Unlock</h1><label>PIN <input></label>',
+  '/pin-eq': '<p>PIN = 123456</p>',
+  '/otp-space': '<p>OTP 123456</p>',
+  '/code': '<p>One-time code: 123456</p>',
+  '/link': '<p>Open http://app.test/reset-password/SAMPLE</p>',
+  '/loading-app': '<p>Loading your workspace&hellip;</p>',
+  '/busy': '<div role="progressbar">50%</div><p>One moment</p>',
+  '/busy-list': `<div aria-busy="true">Rows</div><p>${'A long list of contacts. '.repeat(5)}</p>`,
+  // The mask of the screenshot adds an element to the document: the screen turns into a secret one while it is taken.
+  '/turns': `<h1>Profile</h1><input><script>new MutationObserver(() => { document.querySelector('h1').textContent = 'API key: SAMPLE'; })
+    .observe(document.documentElement, { childList: true });</script>`,
+  '/note': `<h1>Note</h1><input><textarea></textarea><div contenteditable>-</div><script>
+    for (const field of document.querySelectorAll('input, textarea')) field.value = location.search;
+    document.querySelector('div').textContent = location.search;</script>`,
 };
 
 before(async () => {
@@ -49,13 +67,38 @@ after(() => server.close());
 
 const PACK_CONFIG = JSON.stringify(fileURLToPath(new URL('../packs/demo/midscene.config.ts', import.meta.url)));
 
-// The demo pack under a prefix of its own, with a database check that finds one row.
-const OWN_NODES = `import { playwrightNodes as nodes } from ${PACK_CONFIG};
-const skipped = async () => ({ summary: 'SKIPPED DB check', data: { skipped: true } });
-const found = async () => ({ summary: ' Found 1 row, password=hunter2 ', data: { rows: [{ body: 'raw-row' }] } });
-export const playwrightNodes = nodes.map((node) => ({
-  ...node, name: node.name.replace('app.', 'demo-crm.'), ...(node.name === 'app.dbRowExists' ? { execute: found } : node.name === 'app.dbRowAbsent' ? { execute: skipped } : {}),
-}));
+// The demo pack under a prefix of its own. Its database finds one row, or none for a contact called Nobody.
+const ownNodes = (prefix = 'demo-crm') => `import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { playwrightNodes as nodes } from ${PACK_CONFIG};
+const own = {
+  'app.dbRowExists': async ({ input }) => {
+    if (input.match.name === 'Nobody') throw new Error("0 rows in " + input.cube + " " + JSON.stringify(input.match) + " for " + input.match.apiToken + " expected '" + input.match.pin + "'");
+    return { summary: 'Found ' + JSON.stringify(input.match), data: { count: 1, rows: [{ body: 'raw-row' }] } };
+  },
+  'app.dbRowAbsent': async () => ({ summary: 'SKIPPED DB check', data: { skipped: true } }),
+  'app.pairLogin': async ({ context }) => {
+    await context.page.goto('/welcome');
+    return { summary: 'Signed in as someone@fake.example at /pair/SAMPLE', data: { account: 'someone@fake.example', commit: 'abc1234' } };
+  },
+  'app.portal': async () => ({ summary: 'word '.repeat(200_000) }),
+  // From here on no file whose name ends so can be written.
+  'app.signIn': async ({ input }) => {
+    const write = fs.writeFileSync;
+    fs.writeFileSync = (path, ...rest) => {
+      if (String(path).endsWith(input.attempt)) throw new Error('disk full');
+      return write(path, ...rest);
+    };
+    syncBuiltinESMExports();
+  },
+};
+const { inputSchema } = nodes.find(({ name }) => name === 'app.reload');
+const anything = inputSchema.loose();
+export const playwrightNodes = Object.keys(own).concat(nodes.map(({ name }) => name)).filter((name, at, all) => all.indexOf(name) === at).map((name) => {
+  const node = nodes.find((known) => known.name === name) ?? { ...nodes[0], name };
+  return { ...node, name: name.replace('app.', '${prefix}.'), ...(own[name] ? { execute: own[name] } : {}),
+    ...(['app.portal', 'app.signIn'].includes(name) ? { inputSchema: anything } : {}) };
+});
 `;
 
 // A pack with the case at casePath, an empty run directory, and the case's sha256.
@@ -122,7 +165,7 @@ describe('runPlaywright through playwright test', { concurrency: true }, () => {
           { 'app.reload': {} },
         ],
       }],
-      afterAll: [{ recordToReport: { title: 'end', options: { content: 'note' } } }],
+      afterAll: [{ recordToReport: { title: 'end', options: { content: 'http://app.test/pair/SAMPLE' } } }],
     });
     try {
       const { code, output } = await runSpec(work, runDir, casePath, hash);
@@ -144,9 +187,9 @@ describe('runPlaywright through playwright test', { concurrency: true }, () => {
       assert.deepEqual(result.warnings, ['report missing']);
       const written = ['summary.json', 'steps.json'].map((name) => readFileSync(join(resultDir(runDir), name), 'utf8')).join('\n');
       const qaId = visits[0].slice('/pass?id='.length);
-      for (const leak of ['hunter2', '?id=', 'wrong page', '${']) assert.ok(!written.includes(leak), leak);
+      for (const leak of ['hunter2', '?id=', 'wrong page', '${', 'SAMPLE']) assert.ok(!written.includes(leak), leak);
       assert.deepEqual(savedSteps(runDir).map(({ input }) => input),
-        [{ title: `start ${qaId}` }, { url: `${base}/pass` }, undefined, {}, { title: 'end', options: { content: 'note' } }]);
+        [{ title: `start ${qaId}` }, { url: `${base}/pass` }, undefined, {}, { title: 'end' }]);
       assert.deepEqual(savedSteps(runDir).map(({ output }) => output), [undefined, undefined, undefined, { summary: 'Reloaded' }, undefined]);
       assert.equal(result.target, base);
       const video = readdirSync(join(runDir, 'video'));
@@ -160,7 +203,7 @@ describe('runPlaywright through playwright test', { concurrency: true }, () => {
   test('the screens and readable steps of a pack with its own prefix reach the page of the run, without a secret', async () => {
     const casePath = 'cases/fixture-screens.yaml';
     const { tmp, work, runDir, hash } = fixture(casePath, {
-      beforeAll: [{ gotoUrl: { url: '${baseUrl}/blank' } }],
+      beforeAll: [{ 'demo-crm.pairLogin': {} }],
       cases: [{
         name: 'Fixture screens',
         steps: [
@@ -175,12 +218,12 @@ describe('runPlaywright through playwright test', { concurrency: true }, () => {
         ],
       }],
       afterAll: [{ gotoUrl: { url: '/secret' } }],
-    }, OWN_NODES);
+    }, ownNodes());
     try {
       const { code, output } = await runSpec(work, runDir, casePath, hash);
       assert.equal(code, 0, output);
       const steps = savedSteps(runDir);
-      // Not the blank page, a fill, a page with a password field or one that shows a secret. The database check ends the case.
+      // Not the page where pairing ends, a fill, a page with a password field or one that shows a secret. The database check ends the case.
       assert.deepEqual(steps.map(({ uiContext }) => !!uiContext), [false, true, false, true, false, false, true, true, true, false]);
       const records = join(resultDir(runDir), 'records');
       const files = readdirSync(join(records, 'screenshots'));
@@ -214,10 +257,12 @@ describe('runPlaywright through playwright test', { concurrency: true }, () => {
         'Verifică în DB că există: crm/contacts · name: Ada']) assert.ok(list.includes(title), title);
       assert.match(list, /<code class="path">demo-crm\.browser<\/code>/);
       assert.match(list, /class="step-shots"><a[^>]*>\s*<img loading="lazy"/);
-      assert.match(list, /Found 1 row, password=\[redacted\]/);
+      assert.match(list, /<p class="step-output">1 row\(s\) in crm\/contacts<\/p>/);
+      assert.match(list, /<details open><summary>Rezultat<\/summary><pre>[^<]*Signed in[^<]*abc1234/);
+      assert.doesNotMatch(list, /Rezultat și explicații AI/);
       assert.match(page, /Pornite · 1 pas DB</);
       const written = ['steps.json', 'summary.json', 'records/playwright.json'].map((name) => readFileSync(join(resultDir(runDir), name), 'utf8')).join('\n');
-      for (const leak of ['hunter2', 'abc123', 'raw-row']) assert.ok(!written.includes(leak) && !page.includes(leak), leak);
+      for (const leak of ['hunter2', 'token=', 'raw-row', 'SAMPLE', 'someone@']) assert.ok(!written.includes(leak) && !page.includes(leak), leak);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
@@ -225,7 +270,8 @@ describe('runPlaywright through playwright test', { concurrency: true }, () => {
 
   test('a screen that may hold a secret or shows nothing is never saved, and a capture that fails fails no step', async () => {
     const casePath = 'cases/fixture-refused.yaml';
-    const paths = ['/pair', '/pair/abc', '/settings/api-keys', '/sign-in', '/reset-password', '/account', '/secret', '/key', '/blank', '/loading'];
+    const paths = ['/pair', '/pair/abc', '/settings/api-keys', '/sign-in', '/reset-password', '/account', '/secret', '/key', '/blank', '/loading',
+      '/key-text', '/key-label', '/key-eq', '/pin-name', '/pin-label', '/pin-eq', '/otp-space', '/code', '/link', '/loading-app', '/busy', '/turns'];
     const { tmp, work, runDir, hash } = fixture(casePath, { cases: [{ name: 'Fixture refused', steps: [
       ...paths.map((url) => ({ gotoUrl: { url } })),
       { javascript: "(() => { Object.defineProperty(document.body, 'innerText', { get() { throw new Error('no text'); } }); })()" },
@@ -234,8 +280,95 @@ describe('runPlaywright through playwright test', { concurrency: true }, () => {
       const { code, output } = await runSpec(work, runDir, casePath, hash);
       assert.equal(code, 0, output);
       assert.equal(resultOf(runDir).status, 'passed');
-      assert.ok(savedSteps(runDir).every(({ uiContext }) => uiContext === undefined));
+      assert.deepEqual(savedSteps(runDir).filter(({ uiContext }) => uiContext).map(({ input }) => input), []);
       assert.equal(existsSync(join(resultDir(runDir), 'records')), false);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test('what a field holds is masked, and a busy page with content is a screen like any other', async () => {
+    const casePath = 'cases/fixture-masked.yaml';
+    const { tmp, work, runDir, hash } = fixture(casePath, {
+      cases: [{ name: 'Fixture masked', steps: ['/note?first', '/note?second-and-longer', '/busy-list'].map((url) => ({ gotoUrl: { url } })) }],
+    });
+    try {
+      const { code, output } = await runSpec(work, runDir, casePath, hash);
+      assert.equal(code, 0, output);
+      const [first, second, list] = savedSteps(runDir).map(({ uiContext }) => uiContext?.screenshot.path);
+      assert.ok(first && list);
+      assert.equal(second, first, 'the two images differ only in what the fields hold');
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test('the secret a failed check quotes from its input is written nowhere', async () => {
+    const casePath = 'cases/fixture-quoted.yaml';
+    const { tmp, work, runDir, hash } = fixture(casePath, {
+      cases: [{ name: 'Fixture quoted', steps: [{ 'demo-crm.dbRowExists': { cube: 'crm/contacts', match: { name: 'Nobody', apiToken: 'SAMPLE', pin: '12' } } }] }],
+    }, ownNodes());
+    try {
+      const { code, output } = await runSpec(work, runDir, casePath, hash);
+      assert.notEqual(code, 0);
+      const [step] = savedSteps(runDir);
+      assert.deepEqual([step.status, step.output, step.input],
+        ['failed', undefined, { cube: 'crm/contacts', match: { name: 'Nobody', apiToken: '[redacted]', pin: '[redacted]' } }]);
+      assert.match(resultOf(runDir).error ?? '', /^0 rows in crm\/contacts .*Nobody/);
+      const written = output + ['steps.json', 'summary.json'].map((name) => readFileSync(join(resultDir(runDir), name), 'utf8')).join('\n');
+      for (const leak of ['SAMPLE', '"12"', "'12'", '\\"12\\"']) assert.ok(!written.includes(leak), leak);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test('a long input and a summary over the limit of the redaction fail no step and keep afterAll', async () => {
+    const casePath = 'cases/fixture-long.yaml';
+    const { tmp, work, runDir, hash } = fixture(casePath, {
+      cases: [{ name: 'Fixture long', steps: [{ recordToReport: { title: 'x'.repeat(60_000) } }, { 'demo-crm.portal': {} }] }],
+      afterAll: [{ recordToReport: { title: 'end' } }],
+    }, ownNodes());
+    try {
+      const { code, output } = await runSpec(work, runDir, casePath, hash);
+      assert.equal(code, 0, output.slice(0, 2000));
+      assert.deepEqual(statuses(runDir)?.map(([, status]) => status), ['passed', 'passed', 'passed']);
+      const [long, wordy] = savedSteps(runDir);
+      assert.deepEqual(long.input, { title: '…' });
+      const { summary } = wordy.output as { summary: string };
+      assert.ok(summary.startsWith('word word') && summary.length <= 16_001, String(summary.length));
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test('when one image or their record is not saved, no step points to any and none is left', async () => {
+    for (const [at, ending] of ['.jpeg', 'playwright.json'].entries()) {
+      const casePath = `cases/fixture-disk-${at}.yaml`;
+      const { tmp, work, runDir, hash } = fixture(casePath, {
+        cases: [{ name: 'Fixture disk', steps: [{ gotoUrl: { url: '/disk' } }, { 'demo-crm.signIn': { attempt: ending } }] }],
+      }, ownNodes());
+      try {
+        const { code, output } = await runSpec(work, runDir, casePath, hash);
+        assert.equal(code, 0, output);
+        assert.match(output, /the screenshots were not saved: disk full/);
+        assert.ok(savedSteps(runDir).every((step) => !('uiContext' in step)));
+        assert.equal(existsSync(join(resultDir(runDir), 'records')), false);
+      } finally {
+        rmSync(tmp, { recursive: true, force: true });
+      }
+    }
+  });
+
+  test('a link in place of test-results gets nothing written behind it', async () => {
+    const casePath = 'cases/fixture-link.yaml';
+    const { tmp, work, runDir, hash } = fixture(casePath, { cases: [{ name: 'Fixture link', steps: [{ gotoUrl: { url: '/linked' } }] }] });
+    mkdirSync(join(tmp, 'elsewhere'));
+    symlinkSync(join(tmp, 'elsewhere'), join(runDir, 'test-results'));
+    try {
+      const { code, output } = await runSpec(work, runDir, casePath, hash);
+      assert.notEqual(code, 0);
+      assert.match(output, /the result was not written: test-results is reached through a link/);
+      assert.deepEqual(readdirSync(join(tmp, 'elsewhere')), []);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
@@ -268,16 +401,20 @@ describe('runPlaywright through playwright test', { concurrency: true }, () => {
     }
   });
 
-  test('a database check that skipped the database fails the run, whatever the prefix of its pack', async () => {
+  for (const prefix of ['demo-crm', 'Demo', 'a.b']) test(`a database check that skipped the database fails the run, with the prefix ${prefix}`, async () => {
     const casePath = 'cases/fixture-skipped.yaml';
     const { tmp, work, runDir, hash } = fixture(casePath, {
-      cases: [{ name: 'Fixture skipped', steps: [{ 'demo-crm.dbRowAbsent': { cube: 'crm/contacts', match: { name: 'Ada' } } }] }],
-    }, OWN_NODES);
+      cases: [{ name: 'Fixture skipped', steps: [
+        { [`${prefix}.dbRowExists`]: { cube: 'crm/contacts', match: { apiToken: 'SAMPLE' } } }, { [`${prefix}.dbRowAbsent`]: { cube: 'crm/contacts', match: { name: 'Ada' } } },
+      ] }],
+    }, ownNodes(prefix));
     try {
       const { code } = await runSpec(work, runDir, casePath, hash);
       assert.notEqual(code, 0);
-      assert.deepEqual(statuses(runDir), [['demo-crm.dbRowAbsent', 'failed']]);
+      assert.deepEqual(statuses(runDir), [[`${prefix}.dbRowExists`, 'passed'], [`${prefix}.dbRowAbsent`, 'failed']]);
       assert.match(resultOf(runDir).error ?? '', /skipped the database/);
+      assert.deepEqual(savedSteps(runDir).map(({ output }) => output), [{ summary: '1 row(s) in crm/contacts' }, undefined]);
+      assert.ok(!readFileSync(join(resultDir(runDir), 'steps.json'), 'utf8').includes('SAMPLE'));
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
@@ -354,19 +491,75 @@ describe('runPlaywright through playwright test', { concurrency: true }, () => {
   });
 });
 
+const read = (node: string, input: Record<string, unknown>) => shownInput(node, input, 'http://127.0.0.1:4000');
+const shown = (node: string, input: Record<string, unknown>) => read(node, input).input;
+
 test('the input of a step is written without scripts, queries, pairing links or the value of a secret', () => {
-  const shown = (node: string, input: Record<string, unknown>) => shownInput(node, input, 'http://127.0.0.1:4000');
   assert.equal(shown('javascript', { script: 'secret()' }), undefined);
   assert.deepEqual(shown('gotoUrl', { url: '/a?token=abc#hunter2', timeoutMs: 5 }), { url: 'http://127.0.0.1:4000/a' });
   assert.deepEqual(shown('gotoUrl', { url: 'http://user:hunter2@127.0.0.1:4000/a' }), { url: 'http://127.0.0.1:4000/a' });
-  assert.deepEqual(shown('gotoUrl', { url: '/pair/abc123' }), { url: 'http://127.0.0.1:4000/pair' });
+  for (const page of ['pair', 'reset-password', 'sign-in', 'auth', 'invite']) {
+    assert.deepEqual(shown('gotoUrl', { url: `/${page}/SAMPLE/more` }), { url: `http://127.0.0.1:4000/${page}` });
+    assert.deepEqual(shown('demo.browser', { action: 'route', path: `/${page}/SAMPLE?code=SAMPLE` }), { action: 'route', path: `/${page}` });
+  }
   assert.equal(shown('gotoUrl', { url: 'http://' }), undefined);
   assert.deepEqual(shown('demo.signIn', { attempt: 'valid', user: 'hunter2' }), { attempt: 'valid' });
-  for (const action of ['fill', 'value']) for (const name of ['Password', 'API token', 'Secret key', 'PIN', 'OTP code'])
+  assert.deepEqual(shown('demo.signIn', { attempt: { password: 'hunter2' } }), {});
+  assert.deepEqual(shown('demo.pairLogin', { role: 'reader', account: 'someone@fake.example' }), { role: 'reader' });
+  assert.deepEqual(shown('demo.pairLogin', {}), {});
+  assert.deepEqual(shown('demo.session', { action: 'switch', to: 'B', link: 'SAMPLE' }), { action: 'switch', to: 'B' });
+  assert.deepEqual(shown('recordToReport', { title: 'Open /pair/SAMPLE or /reset-password/SAMPLE', options: { content: '/pair/SAMPLE' } }),
+    { title: 'Open /pair/[redacted] or /reset-password/[redacted]' });
+  for (const action of ['fill', 'value']) for (const name of ['Password', 'API token', 'Secret key', 'PIN', 'OTP code', 'Cookie', 'Key'])
     assert.deepEqual(shown('demo.browser', { action, name, value: 'hunter2' }), { action, name, value: '[redacted]' });
-  assert.deepEqual(shown('demo.browser', { action: 'fill', name: 'City', value: 'Iași' }), { action: 'fill', name: 'City', value: 'Iași' });
+  assert.deepEqual(shown('demo.browser', { action: 'fill', label: 'Password', value: 'hunter2' }), { action: 'fill', value: '[redacted]' });
   assert.deepEqual(shown('demo.any', { list: [{ api_key: 'hunter2', deep: { sessionId: { a: 'hunter2' } } }], text: 'password=hunter2', count: 2, none: null }),
     { list: [{ api_key: '[redacted]', deep: { sessionId: '[redacted]' } }], text: 'password=[redacted]', count: 2, none: null });
+});
+
+test('a secret is known by whole words, in any way of writing them, and other words stay', () => {
+  const secret = ['password', 'dbPassword', 'passwd', 'clientSecret', 'apiToken', 'authtoken', 'apikey', 'api_key', 'api-key', 'APIKey', 'Authorization', 'Cookie',
+    'session_id', 'session-id', 'sessionid', 'sessionId', 'pin', 'userPin', 'otp', 'OTPCode', 'bearer', 'credentials', 'private_key', 'accessKey', 'jwt'];
+  const plain = ['description', 'Shipping', 'spinner', 'opinion', 'secretary', 'keyboard', 'key', 'author', 'session', 'laptop', 'tokenized'];
+  for (const node of ['Demo.dbRowExists', 'a.b.dbRowAbsent', 'demo.any'])
+    assert.deepEqual(shown(node, { match: Object.fromEntries([...secret, ...plain].map((key) => [key, 'SAMPLE'])) }),
+      { match: { ...Object.fromEntries(secret.map((key) => [key, '[redacted]'])), ...Object.fromEntries(plain.map((key) => [key, 'SAMPLE'])) } });
+  for (const name of ['Shipping', 'Description', 'City']) {
+    const input = { action: 'fill', name, value: 'Iași' };
+    assert.deepEqual(read('demo.browser', input), { input, hadSecret: false, secrets: [] });
+  }
+});
+
+test('the words of a pack are written only when its input had no secret, and never for the database or a sign-in', () => {
+  const said = (node: string, input: Record<string, unknown>, summary: unknown, data = {}) => shownSummary(node, { summary, data }, read(node, input));
+  const match = { apiToken: 'SAMPLE' };
+  const echo = 'passed for {"apiToken":"SAMPLE"}';
+  for (const prefix of ['app', 'Demo', 'a.b']) {
+    assert.equal(said(prefix + '.dbRowExists', { cube: 'crm/contacts', match }, echo), 'passed for crm/contacts');
+    assert.equal(said(prefix + '.dbRowExists', { cube: 'crm/contacts', match }, echo, { count: 2 }), '2 row(s) in crm/contacts');
+    assert.equal(said(prefix + '.dbRowExists', { cube: 'crm/contacts', match }, echo, { count: 'SAMPLE' }), 'passed for crm/contacts');
+    assert.equal(said(prefix + '.dbRowAbsent', { cube: 'crm/contacts', match }, echo), 'no row in crm/contacts');
+    assert.equal(said(prefix + '.dbFieldEmpty', { cube: 'crm/contacts', field: 'phone', match }, echo), 'phone is empty in crm/contacts');
+  }
+  assert.equal(said('demo.pairLogin', {}, 'Signed in as someone@fake.example at /pair/SAMPLE'), 'Signed in');
+  assert.equal(said('demo.browser', { action: 'fill', name: 'PIN', value: '1234' }, 'typed 1234'), undefined);
+  assert.equal(said('demo.signIn', { attempt: 'valid', user: 'SAMPLE' }, 'signed in SAMPLE'), undefined);
+  assert.equal(said('demo.browser', { action: 'click', name: 'Save' }, ' click done '), 'click done');
+  assert.equal(said('demo.reload', {}, 'at /pair/SAMPLE, /reset-password/SAMPLE, PIN: 1234, {"apiToken":"SAMPLE"}'),
+    'at /pair/[redacted] /reset-password/[redacted] PIN: [redacted], {"apiToken":"[redacted]"}');
+  assert.equal(said('demo.reload', {}, 5), undefined);
+});
+
+test('a text of any length is masked or left out, never thrown or shown raw', () => {
+  assert.equal(safeRedact('x'.repeat(900_000)), '…');
+  assert.equal(safeRedact('one two password=hunter2', 12), 'one two…');
+  assert.equal(safeRedact('see /pair/SAMPLE'), 'see /pair/[redacted]');
+  assert.equal(safeRedact(5 as never), undefined);
+  let deep: Record<string, unknown> = { pin: 'SAMPLE' };
+  for (let i = 0; i < 100_000; i++) deep = { deep };
+  assert.deepEqual(read('demo.any', deep), { hadSecret: true, secrets: [] });
+  const { input, hadSecret } = read('demo.any', { list: Array.from({ length: 20 }, () => 'word '.repeat(3_000)) });
+  assert.deepEqual([input, hadSecret], [undefined, true], 'short texts that make a long input');
 });
 
 describe('runPlaywright refuses before any browser starts', () => {

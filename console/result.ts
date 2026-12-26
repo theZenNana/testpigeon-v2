@@ -91,9 +91,9 @@ const field = (value: unknown, ...keys: string[]): unknown =>
 
 /** Only how a summary starts matters, and one a model wrote may be long. */
 const SUMMARY_START = 1024;
-/** Every pack names its Nodes `<pack>.<suffix>`; the rules know the ones they read as `app.<suffix>`. */
+/** Every pack names its Nodes `<pack>.<suffix>`, with any prefix defineNode takes; the rules know the ones they read as `app.<suffix>`. */
 export const canonicalNode = (node: string): string =>
-  node.replace(/^[a-z][a-z0-9_-]*\.(browser|dbRowExists|dbRowAbsent|dbFieldEmpty|flowStep|flowOpen)$/, 'app.$1');
+  node.replace(/^[A-Za-z0-9_.-]+\.(browser|dbRowExists|dbRowAbsent|dbFieldEmpty|flowStep|flowOpen)$/, 'app.$1');
 type RawStep = { node?: unknown; status?: unknown; output?: unknown };
 /** A node or a status that is no text is the empty one, which no rule knows. */
 const stepFacts = ({ node, status, output }: RawStep): StepFacts => {

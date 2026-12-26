@@ -590,7 +590,7 @@ const videoPanel = (run: Run, films: NonNullable<View['videos']>, poster?: strin
   const label = (i: number) => `Video ${i + 1} · ${i === 0 ? 'Sesiune principală' : `Sesiune secundară${films.length > 2 ? ` ${i}` : ''}`}`;
   return html`<article class="panel" id="video">
     <div class="panel-head"><h2>${glyph('video')}Video</h2><a data-video-download download href="${first}">Descarcă .webm</a></div>
-    <video controls preload="metadata" playsinline src="${first}"${poster && html` poster="${shotHref(run, poster)}"`}></video>
+    <video controls preload="metadata" playsinline src="${first}"${poster && html` poster="${shotHref(run, poster)}" data-poster="${shotHref(run, poster)}"`}></video>
     ${films.length > 1 && html`<select aria-label="Alege filmul" data-video-select>${films.map(({ file, size }, i) => html`<option value="${src(file)}">${label(i)} · ${(size / 1048576).toFixed(1)} MB</option>`)}</select>`}
   </article>`;
 };
@@ -746,10 +746,18 @@ const gallery = (run: Run, shots: Shots, uses: number[][], labels: (Said | undef
   </dialog>`;
 };
 
-const stepData = (action: Action) => html`
+// What a Playwright step says it did, in the open: there is no AI reasoning to fold it with.
+const stepResult = (output: string) => {
+  let data: unknown;
+  try { data = JSON.parse(output); } catch { /* plain text, or JSON cut short by the redaction */ }
+  const { summary, ...rest } = recordOf(data) ?? { summary: output };
+  return typeof summary === 'string' && !Object.keys(rest).length ? html`<p class="step-output">${summary}</p>`
+    : html`<details open><summary>Rezultat</summary><pre>${output}</pre></details>`;
+};
+const stepData = (action: Action, isPlaywright: boolean) => html`
   ${action.input && html`<pre class="step-input">${action.input}</pre>`}
   ${action.parameters && html`<details><summary>Parametri</summary><pre>${action.parameters}</pre></details>`}
-  ${(action.thought || action.output) && html`<details><summary>Rezultat și explicații AI</summary>
+  ${isPlaywright && action.output && !action.thought ? stepResult(action.output) : (action.thought || action.output) && html`<details><summary>Rezultat și explicații AI</summary>
     ${action.thought && html`<p>${action.thought}</p>`}${action.output && html`<pre>${action.output}</pre>`}
   </details>`}
   ${action.error && html`<pre class="step-error">${shortPaths(action.error)}</pre>`}`;
@@ -759,11 +767,11 @@ const stepBody = (step: Step, index: number, run: Run, shots: Shots, uses: numbe
   return html`<div class="step-body">
   ${setupFailed(step) && html`<p class="strong">${SETUP_FAILED}</p>`}
   ${isDbSkipped && html`<p class="muted">${DB_SKIPPED}</p>`}
-  ${stepData(step)}
+  ${stepData(step, run.engine === 'playwright')}
   ${step.tasks?.length ? html`<details class="tasks"${isFailed(step) && html` open`}>
     <summary>Acțiuni Midscene (${step.tasks.length})</summary>
     ${step.tasks.map(task => html`<section><strong>${task.name}</strong> ${badge(task.status, STEP.get(task.status) ?? task.status)}
-      ${formatMs(task.durationMs)}${stepData(task)}</section>`)}
+      ${formatMs(task.durationMs)}${stepData(task, run.engine === 'playwright')}</section>`)}
   </details>` : ''}
   ${frames.length > 0 && html`<div class="step-shots">${frames.map(i => html`<a${uses[i][0] < index && html` class="same-shot"`} href="${shotHref(run, shots[i].file)}" data-enlarge="${i}" data-title="${title}"${text && html` data-text="${text}"`}>
     ${uses[i][0] < index ? `Aceeași captură #${i + 1}` : html`<img loading="lazy" src="${shotHref(run, shots[i].file)}" alt="Captura ${i+1} · ${title}">`}</a>`)}</div>`}
@@ -1507,7 +1515,11 @@ document.addEventListener('change', ({ target }) => {
   }
   if (target.matches('[data-select], ' + BOX + ', .launch-fields select, [data-run-mode]')) sync();
   if (target.matches('[data-video-select]')) {
-    document.querySelector('#video video').src = target.value;
+    const video = document.querySelector('#video video');
+    video.src = target.value;
+    // The poster shows the first film.
+    if (target.selectedIndex === 0 && video.dataset.poster) video.poster = video.dataset.poster;
+    else video.removeAttribute('poster');
     document.querySelector('[data-video-download]').href = target.value;
   }
 });

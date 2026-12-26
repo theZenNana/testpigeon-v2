@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
-import { filmOrder, openScreenshot, runArtifacts, screenshots, openVideo, videos, screenshotMeta, screenshotCount } from './screenshots.ts';
+import { openScreenshot, runArtifacts, screenshots, sortFilms, openVideo, videos, screenshotMeta, screenshotCount } from './screenshots.ts';
 import type { Run } from './store.ts';
 
 const A = `${'a'.repeat(64)}.jpeg`;
@@ -351,13 +351,22 @@ test('both Playwright names need a terminal run and a regular completion marker,
 
 test('the film created first comes first; without that time the one closed last, then the largest, then by name', () => {
   const item = (file: string, birthtimeMs: number, mtimeMs: number, size = 1) => ({ file, birthtimeMs, mtimeMs, size });
-  const order = (...films: ReturnType<typeof item>[]) => [films, [...films].reverse()].map((list) => [...list].sort(filmOrder).map(({ file }) => file).join(''));
+  const order = (...films: ReturnType<typeof item>[]) => [films, [...films].reverse()].map((list) => sortFilms(list).map(({ file }) => file).join(''));
   assert.deepEqual(order(item('b', 10, 50), item('a', 20, 90)), ['ba', 'ba']);
   assert.deepEqual(order(item('b', 10, 90), item('a', 10, 50)), ['ba', 'ba'], 'created in the same tick');
   assert.deepEqual(order(item('b', 0, 90), item('a', 0, 50)), ['ba', 'ba'], 'no time of creation');
   assert.deepEqual(order(item('b', 0, 90), item('a', 20, 50)), ['ba', 'ba'], 'only one time of creation');
   assert.deepEqual(order(item('b', 10, 50, 2), item('a', 10, 50, 1)), ['ba', 'ba']);
   assert.deepEqual(order(item('a', 10, 50), item('b', 10, 50)), ['ab', 'ab']);
+});
+
+test('the order of three films is the same from any order they are read in', () => {
+  // By pairs, a is before b by creation, b before c and c before a by last change.
+  const [a, b, c] = [{ file: 'a', birthtimeMs: 10, mtimeMs: 10, size: 1 }, { file: 'b', birthtimeMs: 20, mtimeMs: 30, size: 1 }, { file: 'c', birthtimeMs: 0, mtimeMs: 20, size: 1 }];
+  const orders = [[a, b, c], [a, c, b], [b, a, c], [b, c, a], [c, a, b], [c, b, a]];
+  const sorted = (films: typeof orders) => films.map((list) => sortFilms(list).map(({ file }) => file).join(''));
+  assert.deepEqual(sorted(orders), Array(6).fill('bca'));
+  assert.deepEqual(sorted(orders.map((list) => list.map((film) => ({ ...film, birthtimeMs: film.birthtimeMs || 30 })))), Array(6).fill('abc'));
 });
 
 test('video refuses symlinked ancestors, marker and file, empty files, directories and traversal', (t) => {

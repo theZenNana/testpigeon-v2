@@ -483,6 +483,7 @@ body:has(.viewer[open]) { overflow: hidden; }
 .step-body:not(:has(> *)) { display: none; }
 .step-body pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; padding: 10px; border-radius: 8px; background: var(--surface-2); }
 .step-body pre.step-input { font: inherit; background: none; padding: 0; }
+.step-output { margin: 6px 0; overflow-wrap: anywhere; }
 .step-body .step-error { color: var(--bad); background: var(--bad-bg); }
 .step-body summary { padding: 4px 0; min-height: 36px; color: var(--accent); font-size: .92rem; }
 .tasks section { border-left: 2px solid var(--line); padding-left: 12px; margin-block: 12px; }
