@@ -1,5 +1,5 @@
 {
-  "kit": "2.0.0",
+  "kit": "2.2.0",
   "binaryName": "tp2_core",
   "wireCrate": "tp2_wire",
   "wirePath": "rules/00-wire",

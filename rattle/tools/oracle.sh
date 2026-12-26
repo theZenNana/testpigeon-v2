@@ -86,9 +86,6 @@ chmod 0555 "$root/bin/$actual"
 printf '%s  %s\n' "$actual" "$UNICORN_BINARY" >"$root/core/manifest.sha256"
 export UNICORN_ORACLE_ROOT=$root UNICORN_ORACLE_BIN=$root/bin/$actual/$UNICORN_BINARY UNICORN_ORACLE_SHA256=$actual
 
-# What a failed sandbox, process, timer or file leaves in the output of a suite. tools/mutate.sh has the same list.
-infra_signs='INFRA_ERROR|InfraError|bwrap:|timed out|ETIMEDOUT|SIGKILL|SIGTERM|SIGABRT|SIGSEGV|EACCES|ENOENT|ENOMEM|spawnSync .* E|process exited with code [^01]|exited with code [2-9]|exited with code [0-9]{2,}|uncaughtException|ERR_WORKER'
-
 # Runs one suite and judges its output. Only the exit code 1, with AssertionError and no sign of infrastructure, exits with 1.
 suite() { # <name> <command>...
     local name=$1 out=$root/$1.out code
@@ -102,7 +99,7 @@ suite() { # <name> <command>...
     # AssertionError in its output changes nothing.
     [ "$code" -eq 1 ] || infra "$name: exited with $code, and only 1 is a failed test"
     # Before AssertionError is looked for: a test that failed on a broken sandbox says nothing about the rules.
-    ! grep -qE -- "$infra_signs" "$out" || infra "$name: the output has a sign of failed infrastructure ($(grep -m1 -oE -- "$infra_signs" "$out")), so the failure does not count"
+    ! grep -qE -- "$UNICORN_INFRA_SIGNS" "$out" || infra "$name: the output has a sign of failed infrastructure ($(grep -m1 -oE -- "$UNICORN_INFRA_SIGNS" "$out")), so the failure does not count"
     grep -q 'AssertionError' "$out" || infra "$name: exited with 1 without AssertionError"
     return 1
 }

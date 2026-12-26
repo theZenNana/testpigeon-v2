@@ -31,7 +31,6 @@ WORKERS=${UNICORN_MUTATE_WORKERS:-4}
 git rev-parse --git-dir >/dev/null 2>&1 || fail "the mutations need a git repository: the list of sources comes from it"
 pool=$UNICORN_CACHE/mutate
 
-header() { sed -n "s/^#[[:space:]]*$1:[[:space:]]*//p" "$2" | head -n 1; }
 note() { echo "mutate: $*" >&2; }
 
 roots=(core rules)
@@ -150,46 +149,6 @@ take() {
     item=${queue[at]}
 }
 
-# Failures that say nothing about the mutation. A header that matches one of them would count it as a kill, so it
-# does not name what must fail: the empty line, a broken build, another check, a timer or the sandbox.
-proof_probes=('' 'compile failure unrelated to the proof' 'error: could not compile' 'ERROR: /x/BUILD.bazel:1:1: syntax error'
-    'ERROR: build failed' 'AssertionError' 'AssertionError: unrelated_check')
-oracle_probes=('' 'AssertionError' 'AssertionError: unrelated_check' 'AssertionError [ERR_ASSERTION]: unrelated_check'
-    'test timed out after 20ms' 'bwrap: failed')
-
-# Structurally closed header validation: no grouping, optionality, character classes or escapes other than `\.`
-# (`() ? {} [] \`) and no `*` outside `.*`, so no literal proof or check name can be made optional. Every `|`-separated
-# branch must require a concrete proof failure token (`proof`) or `AssertionError.*: <check>` (`oracle`), and must not
-# match any probe.
-named() { # <proof|oracle> <regex> <probe>...
-    local kind=$1 pattern=$2 plain alt alts probe code
-    [[ -n $pattern && $pattern != '|'* && $pattern != *'|' && $pattern != *'||'* ]] || return 1
-    # An escaped dot is one literal character, so a `*` after it is as wrong as after a letter.
-    plain=${pattern//'\.'/_}
-    [[ $plain != *'('* && $plain != *')'* && $plain != *'?'* && $plain != *'{'* && $plain != *'}'* && \
-        $plain != *'['* && $plain != *']'* && $plain != *'\'* ]] || return 1
-    if [[ $plain =~ (^|[^.])\* ]]; then return 1; fi
-    for probe in "${@:3}"; do
-        code=0
-        grep -qE -- "$pattern" <<<"$probe" || code=$?
-        # 0 is a match, and 2 is not a regex at all.
-        [ "$code" -eq 1 ] || return 1
-    done
-    IFS='|' read -ra alts <<<"$pattern"
-    for alt in "${alts[@]}"; do
-        alt=$(printf '%s' "$alt" | sed -E 's/^[[:space:]]+|[[:space:]]+$//g')
-        [ -n "$alt" ] || return 1
-        case $alt in '.*' | '.+' | '^.*$' | '^.+$') return 1 ;; esac
-        plain=${alt//'\.'/.}
-        [[ ! $plain =~ ^[A-Za-z0-9_.-]+$ ]] || [ -z "$(find "${roots[@]}" \( -name "$plain" -o -name "$plain.*" \) -print -quit 2>/dev/null)" ] || return 1
-        if [ "$kind" = oracle ]; then
-            [[ $alt =~ AssertionError.*:[[:space:]]+[A-Za-z0-9_-]{2,} ]] || return 1
-        else
-            [[ $alt =~ ([A-Za-z0-9_-]{3,}.*has[[:space:]]+goals|(^|[^A-Za-z0-9_])(its_claim|may_panic|CleanEof|BadFrame)([^A-Za-z0-9_]|$)|expected[[:space:]]+type.*◌≡◌) ]] || return 1
-        fi
-    done
-}
-
 # Records the mutation as killed only when the output names what had to fail; otherwise it failed for another reason.
 killed() { # <diff> <killer> <regex> <output>
     local line
@@ -204,9 +163,6 @@ killed() { # <diff> <killer> <regex> <output>
 unpatch() { # <diff>
     patch -R -s -F0 --no-backup-if-mismatch -p1 -d "$pool/w$worker/tree" <"$1" >&2 || { note "[$1] can no longer be removed from the copy"; return 2; }
 }
-
-# What a failed sandbox, process, timer or file leaves in the output of the oracle. tools/oracle.sh has the same list.
-infra_signs='INFRA_ERROR|InfraError|bwrap:|timed out|ETIMEDOUT|SIGKILL|SIGTERM|SIGABRT|SIGSEGV|EACCES|ENOENT|ENOMEM|spawnSync .* E|process exited with code [^01]|exited with code [2-9]|exited with code [0-9]{2,}|uncaughtException|ERR_WORKER'
 
 # A failed build exits Bazel with 1. Any other non-zero code belongs to the infrastructure, not to the mutation.
 invalid() { # <diff> <code> <output> <who>
@@ -224,13 +180,10 @@ mutate_one() { # <diff>
     for file in "${files[@]}"; do
         [[ $file =~ ^[A-Za-z0-9_][A-Za-z0-9._/-]*$ && $file != *..* ]] || { note "[$diff] path not allowed: $file"; return 1; }
     done
-    if [[ $diff == *.pair.diff ]]; then
-        pattern=$(header expect-oracle "$diff")
-        named oracle "$pattern" "${oracle_probes[@]}" || { note "[$diff] # expect-oracle: is missing, does not require AssertionError and a check name, or uses disallowed optional/group regex syntax"; return 1; }
-    else
-        pattern=$(header expect "$diff")
-        named proof "$pattern" "${proof_probes[@]}" || { note "[$diff] # expect: is missing, does not name a concrete proof failure, or uses disallowed optional/group regex syntax"; return 1; }
-    fi
+    # The lint is the only judge of a header, and the pattern to look for is the one that it accepted and printed.
+    pattern=$(unicorn_lint --check-mutation "$diff") || code=$?
+    [ "$code" -le 1 ] || { note "[$diff] INFRA_ERROR: lint --check-mutation exited with $code"; return 2; }
+    [ "$code" -eq 0 ] && [ -n "$pattern" ] || { note "[$diff] refused by lint --check-mutation"; return 1; }
     patch --dry-run -s -F0 -p1 -d "$tree" <"$diff" >/dev/null 2>&1 || { note "[$diff] no longer applies"; return 1; }
     patch -s -F0 --no-backup-if-mismatch -p1 -d "$tree" <"$diff" >&2 || return 2
 
@@ -254,7 +207,7 @@ mutate_one() { # <diff>
         0) note "[$diff] survived the oracle"; return 1 ;;
         1)
             # The oracle already exits with 2 for these. Read again here, so its exit code alone never kills a mutant.
-            if grep -qE -- "$infra_signs" "$out"; then
+            if grep -qE -- "$UNICORN_INFRA_SIGNS" "$out"; then
                 invalid "$diff" 1 "$out" "the oracle, with a sign of failed infrastructure in its output,"
             else
                 killed "$diff" oracle "$pattern" "$out"
@@ -287,10 +240,16 @@ run_worker() {
         mutate_one "$item" || code=$?
         [ "$code" -ne 0 ] || continue
         touch "$work/stop"
-        if [ "$code" -eq 1 ]; then
-            unicorn_metrics mutate 1 "$started" "$(date +%s.%N)" --target "$item" --failure-class test
+        local err_args=()
+        if [ -s "$work/out/$item.out" ]; then
+            err_args=(--log "$work/out/$item.out")
         else
-            unicorn_metrics mutate "$code" "$started" "$(date +%s.%N)" --target "$item" --infra-error
+            err_args=(--error-line "mutation $item failed (exit $code)")
+        fi
+        if [ "$code" -eq 1 ]; then
+            unicorn_metrics mutate 1 "$started" "$(date +%s.%N)" --target "$item" --failure-class test "${err_args[@]}"
+        else
+            unicorn_metrics mutate "$code" "$started" "$(date +%s.%N)" --target "$item" --infra-error "${err_args[@]}"
         fi
         return "$code"
     done

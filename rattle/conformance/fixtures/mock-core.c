@@ -13,10 +13,11 @@ static const volatile char HEADER[] = "HEADER14";
 extern char **environ;
 static unsigned char body[MAX + 64], out[MAX + 64];
 
-static void in(void *to, size_t size) {
+/* The input may end only before a frame: `clean` is the exit code when it ends before the first byte. */
+static void in(void *to, size_t size, int clean) {
   for (size_t at = 0; at < size;) {
     ssize_t got = read(0, (char *)to + at, size - at);
-    if (got <= 0) _exit(at == 0 ? 0 : 1);
+    if (got <= 0) _exit(at == 0 ? clean : 1);
     at += got;
   }
 }
@@ -34,9 +35,9 @@ int main(void) {
   uint64_t count = 0, request;
   for (;;) {
     uint32_t size, ms;
-    in(&size, 4);
+    in(&size, 4, 0);
     if (size < rest || size > MAX) _exit(2);
-    in(body, size);
+    in(body, size, 1);
     unsigned char *payload = body + rest, *data = out + 4 + rest;
     uint32_t length = size - rest, extra = 0;
     memcpy(out + 4, body, rest);
@@ -61,6 +62,13 @@ int main(void) {
         break;
       }
       case 13: break;
+      case 14: { /* no reply: the input goes on with the payload and ends there */
+        int ends[2];
+        if (pipe(ends) || write(ends[1], payload, length) != (ssize_t)length || dup2(ends[0], 0)) _exit(3);
+        close(ends[0]);
+        close(ends[1]);
+        continue;
+      }
       default: _exit(2);
     }
     size = rest + length;

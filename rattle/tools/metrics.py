@@ -7,7 +7,7 @@ Called by `tools/b`, `gate.sh`, `mutate.sh`, or directly by a person.
   metrics.py record        --project P --slice S --kind K --exit-code N
                            (--start EPOCH --end EPOCH | --duration-s N)
                            [--target T] [--fn F] [--commit C] [--kit V] [--cache cold|warm|hit|miss]
-                           [--log FILE] [--failure-class X] [--killed] [--infra-error]
+                           [--log FILE] [--error-line TEXT] [--failure-class X] [--killed] [--infra-error]
   metrics.py check-stuck   --project P [--slice S] [--threshold 3]
   metrics.py import-legacy --project P --from FILE [--kit V]
                            [--default-slice S --window START END]
@@ -19,6 +19,8 @@ then `$HOME/.local/state/unicorn-metrics`.
 and UNICORN_COMMIT. The slice has no default: without one, the command refuses with exit code 2.
 Without `--kit`, the version is read next to `tools/`, then in the current directory, then in `rattle/`: from
 `VERSION`, then `unicorn.lock` (`kitVersion`), then `unicorn.config.json` (`kit`).
+`error_line` is the first line of a failed run that says what went wrong, from `--error-line` or from `--log`: without
+ANSI codes and home directories, 200 characters at most. It is `null` for a run that passed and for a killed mutant.
 """
 
 import argparse
@@ -36,6 +38,12 @@ NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*")
 # A timeout, a digest mismatch or a bwrap error means an invalid run, not a killed mutant.
 INFRA = re.compile(r"bwrap: |ETIMEDOUT|timed out|digest mismatch|No space left on device", re.I)
 STUCK_AT = 3
+ERROR_LINE_MAX = 200
+STRONG_SIGNAL = re.compile(r"has goals|ERROR:|error\[|\berror:|AssertionError|ResourceLimit|step limit|INFRA_ERROR|\bFAILED\b|\bFAIL\b|panicked")
+WEAK_SIGNAL = re.compile(r"refused|cannot|missing|expected type|bwrap:")
+# Colours and cursor moves, then window titles, then any other escape.
+ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b\n]*(?:\x07|\x1b\\)?|\x1b.")
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
 def die(message: str) -> "None":
@@ -110,6 +118,25 @@ def classify(kind: str, exit_code: int, text: str, forced: "str | None", killed:
     return "killed" if mutation and found == "proof" else found
 
 
+def without_home(line: str) -> str:
+    """No personal path reaches the journal: not this home, by its name or by its real path, and not that of another user."""
+    home = os.path.expanduser("~").rstrip("/")
+    for path in (home, os.path.realpath(home)) if home else ():
+        line = re.sub(re.escape(path) + r"(?![A-Za-z0-9_-])", "~", line)
+    return re.sub(r"/(?:home|Users)/[^/\s:'\"]+", "~", line)
+
+
+def first_error(text: str) -> "str | None":
+    lines = [line for line in (CONTROL.sub(" ", raw).strip() for raw in ANSI.sub("", text).splitlines()) if line]
+    found = next((line for line in lines if STRONG_SIGNAL.search(line)), None)
+    if found is None:
+        found = next((line for line in lines if not line.startswith("INFO:") and WEAK_SIGNAL.search(line)), None)
+    if found is None:
+        found = lines[0] if lines else None
+    # The paths go before the cut, which could leave a part of one.
+    return without_home(found)[:ERROR_LINE_MAX] if found else None
+
+
 def stuck(rows: list, threshold: int) -> dict:
     """Each (slice, fn) with at least `threshold` consecutive `proof` failures. Without `fn`, the key is the target."""
     streak: dict = {}
@@ -165,6 +192,7 @@ def record(args) -> int:
     if args.log:
         with open(args.log, errors="replace") as file:
             text = file.read()
+    failure = classify(args.kind, args.exit_code, text, args.failure_class, args.killed, args.infra_error)
     row = {
         "ts": iso(start),
         "kit": args.kit or kit_version(),
@@ -176,8 +204,9 @@ def record(args) -> int:
         "fn": args.fn,
         "duration_s": round(duration, 3),
         "exit_code": args.exit_code,
-        "failure_class": classify(args.kind, args.exit_code, text, args.failure_class, args.killed, args.infra_error),
+        "failure_class": failure,
         "cache": args.cache,
+        "error_line": None if args.exit_code == 0 or failure == "killed" else first_error(args.error_line or text),
     }
     path = runs_file(args)
     append(path, [row])
@@ -213,11 +242,13 @@ def import_legacy(args) -> int:
         failure = row.get("failure_class")
         if row.get("kind") in MUTATION_KINDS and failure == "proof":
             failure = "killed"
+        raw_err = row.get("error_line")
+        clean_err = None if row.get("exit_code") == 0 or failure == "killed" or not isinstance(raw_err, str) else first_error(raw_err)
         out.append({
             "ts": row["ts"], "kit": args.kit, "project": args.project, "slice": part, "commit": row.get("commit"),
             "kind": row.get("kind"), "target": row.get("target") or None, "fn": row.get("fn"),
             "duration_s": row.get("duration_s"), "exit_code": row.get("exit_code"), "failure_class": failure,
-            "cache": row.get("cache"),
+            "cache": row.get("cache"), "error_line": clean_err,
         })
     path = runs_file(args)
     if os.path.exists(path) and os.path.getsize(path):
@@ -253,6 +284,7 @@ def main() -> int:
     sub.add_argument("--kit", default=os.environ.get("UNICORN_KIT"))
     sub.add_argument("--cache", choices=CACHE)
     sub.add_argument("--log")
+    sub.add_argument("--error-line")
     sub.add_argument("--failure-class", choices=FAILURE_CLASSES)
     sub.add_argument("--killed", action="store_true")
     sub.add_argument("--infra-error", action="store_true")

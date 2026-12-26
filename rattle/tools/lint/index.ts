@@ -12,14 +12,44 @@
 //   index.ts [--root <rattle/>] [--skip-registry] [--json]    1 when something is found, 2 when it cannot judge
 //            [--manifest <path>]                              L12 with this file in place of core/manifest.sha256
 //   index.ts --check-frame <before.rt> <after.rt>             L06 on two versions of a file
+//   index.ts --check-mutation <diff> [--root <rattle/>]       L10 on one mutation, by its path from the root. Prints the pattern it
+//                                                             accepted, the only one that tools/mutate.sh looks for
 //   index.ts --sources [--root <rattle/>]                     the digest that L12 compares
 //   index.ts --self                                           each rule refuses what it must and accepts what is right
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { lintRepo, sourcesDigest } from './repo.ts';
-import { lintFrame, type Finding } from './rules.ts';
+import { regular } from '../kit-sync.ts';
+import { lintRepo, projectOf, sourcesDigest, walk } from './repo.ts';
+import { finder, lintFrame, lintMutation, type Finding } from './rules.ts';
 import { selfTest } from './self.ts';
+
+/** L10 on one mutation, and the pattern of its header. */
+function checkMutation(root: string, rel: string): { found: Finding[]; pattern: string } {
+  const { found, add } = finder(rel);
+  const refused = (msg: string) => (add('L10', msg), { found, pattern: '' });
+  if (!/^.+\/tests\/mutations\/[^/]+\.diff$/.test(rel) || rel.split('/').some((part) => ['', '.', '..'].includes(part))) {
+    return refused('not the path of a mutation from the root: <domain>/tests/mutations/<name>.diff');
+  }
+  const data = regular(root, rel);
+  if (typeof data === 'string') return refused(data);
+  const text = data.toString('utf8');
+  const header = rel.endsWith('.pair.diff') ? 'expect-oracle' : 'expect';
+  const line = text.split('\n').find((it) => new RegExp(`^#[ \\t]*${header}:`).test(it)) ?? '';
+  const pattern = line.slice(line.indexOf(':') + 1).trim();
+  if (!pattern) return refused(`\`# ${header}:\` is missing or empty`);
+  if (/[\p{Cc}\u2028\u2029]/u.test(pattern)) return refused(`the pattern of \`# ${header}:\` has a control character`);
+  // Put first, so the pattern that is judged is the one that is printed, whatever else in the diff reads like a header.
+  found.push(...lintMutation(rel, `# ${header}: ${pattern}\n${text}`));
+  // Any error in a file prints its name, so the name alone does not say what failed.
+  const names = ['core', 'rules', projectOf(root).wirePath].flatMap((dir) => walk(root, dir)).flatMap(({ path }) => path.split('/'));
+  for (const branch of pattern.split('|').map((it) => it.trim().replaceAll('\\.', '.'))) {
+    if (/^[\w.-]+$/.test(branch) && names.some((name) => name === branch || name.startsWith(`${branch}.`))) {
+      add('L10', `a branch of \`# ${header}:\` is only the name of a file: ${branch}`);
+    }
+  }
+  return { found, pattern };
+}
 
 function main(): number {
   const { values, positionals } = parseArgs({
@@ -27,6 +57,7 @@ function main(): number {
     options: {
       root: { type: 'string' }, json: { type: 'boolean' }, self: { type: 'boolean' }, sources: { type: 'boolean' },
       'skip-registry': { type: 'boolean' }, 'check-frame': { type: 'boolean' }, manifest: { type: 'string' },
+      'check-mutation': { type: 'string' },
     },
   });
   const manifest = values.manifest === undefined ? undefined : resolve(values.manifest);
@@ -45,6 +76,12 @@ function main(): number {
     if (values.sources) {
       console.log(sourcesDigest(root));
       return 0;
+    }
+    if (values['check-mutation'] !== undefined) {
+      const { found: flaws, pattern } = checkMutation(root, values['check-mutation']);
+      for (const { id, file, line, msg } of flaws) console.error(`${id} ${file}:${line} ${msg}`);
+      if (!flaws.length) console.log(pattern);
+      return flaws.length ? 1 : 0;
     }
     found = lintRepo(root, values['skip-registry'] ?? false, manifest);
   }

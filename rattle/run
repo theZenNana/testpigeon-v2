@@ -62,7 +62,7 @@ selftest)
     ;;
 audit) tool unicorn-audit "$@" ;;
 gate | lint | mutate | oracle | check-pr | review-pack | kit-sync | review-log | slice-summary | gen-wire | gen-dispatch | \
-    scaffold) tool "$cmd" "$@" ;;
+    gen-vectors | gen-mutants | scaffold | search-lemma) tool "$cmd" "$@" ;;
 help | -h | --help)
     cat <<'HELP'
 Usage: rattle/run <command>
@@ -81,7 +81,15 @@ Usage: rattle/run <command>
   review-pack                     the mechanical report for a review
   kit-sync --check [--kit <kit>]  the kit files are the ones in unicorn.lock
   gen-wire, gen-dispatch          the codec and the router from schema.json
+  gen-vectors --schema <schema.json> --oracle <ref.ts> [--out <vectors.jsonl>] [--candidate <new.ts>|--bin <path>]
+                                  boundary and random vectors answered by a reference oracle, or the comparison of a
+                                  port with it, down to the smallest input that differs. --inputs-only needs no oracle
+  gen-mutants [--file <rel.rt> | --domain <NN-slug> | --diff <base>] [--verify] [--write] [--fail-on-survivor]
+                                  mutations of function bodies. --verify proves each in a copy and reports the
+                                  survivors, and --write keeps the best killed one of each function
   scaffold                        the skeleton of a new domain
+  search-lemma <query> [--type <pattern>] [--name <pattern>] [--module <prefix>] [--local-only|--upstream-only] [--json]
+                                  AnTT declarations of Rattle and of this project, with the import line to copy
   review-log, slice-summary       the review and slice journals
   audit                           repeated findings across all projects
   shutdown                        stops the Bazel server

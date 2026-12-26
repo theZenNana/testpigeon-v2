@@ -93,6 +93,17 @@ IsTail tail =
         × (length tail ≤ 4 + of_little_endian (take 4 tail)))
     ⊎ ((length tail ≡ 4) × (max_frame < of_little_endian tail))
 
+-- What the program still owes on stdout is nothing, or the unsent end of ONE reply: that of the last request.
+-- The second case has an empty tail: no byte of the next frame is read while any byte of a reply is still owed.
+abbrev pub OwesAtMostLast : List (List ℕ) → (tail written owed : List ℕ) → Type 0
+OwesAtMostLast requests tail written owed =
+    (owed ≡ [])
+    ⊎ ((earlier : List (List ℕ)) × (last sent : List ℕ)
+        × (requests ≡ earlier ++ [ last ])
+        × (tail ≡ [])
+        × (written ≡ replies earlier ++ sent)
+        × (sent ++ owed ≡ reply_of (respond last)))
+
 -- Safety invariant held after EVERY completed syscall on FD 0 and FD 1.
 abbrev pub Serving : List Exchange → Type 0
 Serving calls =
@@ -101,6 +112,7 @@ Serving calls =
     × Transfers 0 1 calls (wire requests ++ tail) written
     × IsTail tail
     × (written ++ owed ≡ replies requests)
+    × OwesAtMostLast requests tail written owed
 
 -- Clean frame boundary: every complete frame read was valid (<= 8 MiB, respond = Some) and flushed.
 abbrev pub Settled : List Exchange → Type 0

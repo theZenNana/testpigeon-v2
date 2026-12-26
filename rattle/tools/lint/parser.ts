@@ -15,8 +15,8 @@ export type RattleFile = {
   attributes: string[]; ghosts: string[]; functions: Fn[];
   /** Attributes of what is not a function. */
   others: { text: string; line: number }[];
-  /** Each item under #[test] or #[cfg(test)], whole and without its comments, after the modules it is in. */
-  tests: { name: string; text: string }[];
+  /** Each item under #[test] or #[cfg(test)], whole and without its comments, after the modules it is in, and where it is. */
+  tests: { name: string; text: string; span: Span }[];
   /** The source with comments and strings blanked, every offset in place. */
   clean: string;
 };
@@ -152,7 +152,7 @@ class Reader {
       if (!attributes.some((it) => it === '#[test]' || it === '#[cfg(test)]')) continue;
       // An import may start with a brace or with `::`. The name is only for messages, and an item without one is kept too.
       const name = /\b(?:fn|mod|use)\b\W*(\w+)/.exec(this.since(start))?.[1] ?? 'without a name';
-      this.file.tests.push({ name, text: owner + this.since(mark) });
+      this.file.tests.push({ name, text: owner + this.since(mark), span: [at, this.token.at] });
     }
   }
 

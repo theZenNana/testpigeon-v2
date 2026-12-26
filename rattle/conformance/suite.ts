@@ -564,6 +564,35 @@ export function conformance(adapter: TransportAdapter, { execMode, program, dir 
         await recovers(it, generation);
       }));
 
+      // Where the input ends decides the exit code of the program: 1 inside a frame, 0 between two frames. No call is answered.
+      const cut: Op<number[], void> = {
+        domain: 0, op: 14, cacheable: true, decode: nothing,
+        encode: (writer, rest) => { for (const byte of rest) writer.u8('rest', byte); },
+      };
+      const cuts: [string, number[], number][] = [
+        ['inside a header', [10, 0], 1],
+        ['after a header', [10, 0, 0, 0], 1],
+        ['inside a body', [10, 0, 0, 0, 1, 0, 0], 1],
+        ['between two frames', [], 0],
+      ];
+      for (const [name, rest, status] of cuts) {
+        test(`input that ends ${name}: exit code ${status}, seen at once, and the next call starts another program`, bench(async ({ it, pids }) => {
+          const old = await pids();
+          const { generation } = it.status();
+          const start = performance.now();
+          await assert.rejects(it.call(cut, rest), (error: unknown) => {
+            infra('CRASH')(error);
+            // Match the structured prefix produced by InfraError + process.ts, never stderr text after ". ".
+            assert.match((error as InfraError).message, new RegExp(`^Rattle CRASH: exit code ${status}(?: in the middle of a reply)?(?:\\. |$)`));
+            return true;
+          });
+          assert.ok(performance.now() - start < 2000, 'the end is seen at once, not at the timeout');
+          assert.equal(it.status().generation, generation, 'nothing was sent again');
+          assert.deepEqual(old.filter(isRunning), []);
+          await recovers(it, generation);
+        }));
+      }
+
       test('SIGKILL from outside while a call runs', bench(async ({ it, pids }) => {
         const old = await pids();
         const { generation } = it.status();

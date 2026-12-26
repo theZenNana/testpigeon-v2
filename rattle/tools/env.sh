@@ -17,35 +17,23 @@ UNICORN_CONFIG=$UNICORN_ROOT/unicorn.config.json
 fail() { echo "$(basename "$0" .sh): FAILED, $*" >&2; exit 1; }
 sha() { sha256sum "$1" | cut -d' ' -f1; }
 
-[ -f "$UNICORN_CONFIG" ] && [ ! -L "$UNICORN_CONFIG" ] || fail "$UNICORN_CONFIG is missing (or is a symlink)"
-# A required field that is missing stops jq, so it never gets here as the text `null`. The two defaults are those of
-# tools/config.ts, and only for an absent field: a null is refused.
-mapfile -t _config < <(jq -r '({transport: "sync-worker", sandbox: "host-bwrap"} + .
-        | [.binaryName, .wireCrate, .wirePath, .header, .transport, .sandbox, .rattleRevision]
-        | map(if type == "string" then . else error("a required field is missing or is not a string") end))
-    + [(.projectName // ""), (.bazelJobs // 4 | tostring)] | .[]' "$UNICORN_CONFIG")
-[ ${#_config[@]} -eq 9 ] || fail "$UNICORN_CONFIG cannot be read"
-UNICORN_BINARY=${_config[0]} UNICORN_WIRE_CRATE=${_config[1]} UNICORN_WIRE_PATH=${_config[2]}
-UNICORN_HEADER=${_config[3]} UNICORN_TRANSPORT=${_config[4]} UNICORN_SANDBOX=${_config[5]}
-UNICORN_RATTLE_REVISION=${_config[6]}
-UNICORN_BAZEL_JOBS=${UNICORN_BAZEL_JOBS:-${_config[8]}}
+# tools/config.ts is the only validator. The values end up in Bazel labels and in paths, so nothing is read from a config
+# that it refuses.
+_config=$(node "$UNICORN_ROOT/tools/config.ts" --env "$UNICORN_ROOT") || fail "$UNICORN_CONFIG is missing or refused"
+eval "$_config"
+UNICORN_BAZEL_JOBS=${UNICORN_BAZEL_JOBS:-$UNICORN_BAZEL_JOBS_CONFIG}
 
-# The values end up in Bazel labels and in paths, so their shape is checked here, not where they are used.
-[[ $UNICORN_BINARY =~ ^[a-z][a-z0-9_]*$ ]] || fail "invalid binaryName: $UNICORN_BINARY"
-[[ $UNICORN_WIRE_CRATE =~ ^[a-z][a-z0-9_]*$ ]] || fail "invalid wireCrate: $UNICORN_WIRE_CRATE"
-[[ $UNICORN_WIRE_PATH =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$ ]] || fail "invalid wirePath: $UNICORN_WIRE_PATH"
-[[ $UNICORN_HEADER =~ ^(v2-14|legacy-13)$ ]] || fail "invalid header: $UNICORN_HEADER"
-[[ $UNICORN_TRANSPORT =~ ^(sync-worker|async-effect)$ ]] || fail "invalid transport: $UNICORN_TRANSPORT"
-[[ $UNICORN_SANDBOX =~ ^(host-bwrap|docker-seccomp)$ ]] || fail "invalid sandbox: $UNICORN_SANDBOX"
-[[ $UNICORN_RATTLE_REVISION =~ ^[0-9a-f]{40}$ ]] || fail "rattleRevision is not a 40-character git SHA: $UNICORN_RATTLE_REVISION"
+# What a failed sandbox, process, timer or file leaves in the output of an oracle. tools/oracle.sh and tools/mutate.sh
+# both read it from here.
+UNICORN_INFRA_SIGNS='INFRA_ERROR|InfraError|bwrap:|timed out|ETIMEDOUT|SIGKILL|SIGTERM|SIGABRT|SIGSEGV|EACCES|ENOENT|ENOMEM|spawnSync .* E|process exited with code [^01]|exited with code [2-9]|exited with code [0-9]{2,}|uncaughtException|ERR_WORKER'
 
 # The project name: from the config, then from the environment (the copies of the mutation workers have no git), then
 # the name of the repository. The common git directory is the same in every worktree, so they share the disk cache.
-if [ -z "${_config[7]}" ] && [ -z "${UNICORN_PROJECT:-}" ]; then
+if [ -z "$UNICORN_PROJECT_CONFIG" ] && [ -z "${UNICORN_PROJECT:-}" ]; then
     _git=$(git -C "$UNICORN_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || _git=$UNICORN_ROOT/.git
     UNICORN_PROJECT=$(basename "$(dirname "$_git")")
 fi
-UNICORN_PROJECT=${_config[7]:-$UNICORN_PROJECT}
+UNICORN_PROJECT=${UNICORN_PROJECT_CONFIG:-$UNICORN_PROJECT}
 [[ $UNICORN_PROJECT =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]] || fail "invalid project name: $UNICORN_PROJECT. Set projectName in the config"
 unset _config _git
 

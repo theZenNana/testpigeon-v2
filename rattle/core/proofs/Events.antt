@@ -9,7 +9,7 @@ from Rattle.std.specs.System.Io use
     Exchange, GivesUp, Reads, Transfers, WritesOn, bytes_read, count_of, decode
 from Rattle.tp2_core.specs use
     AllValid, BadFrame, BodyDone, CleanEof, HeaderDone, IoStopped, IsTail, MidBody, MidHeader,
-    Serving, Settled, WaitingWrite, framed, is_valid_req, max_frame, replies, respond, wire
+    OwesAtMostLast, Serving, Settled, WaitingWrite, framed, is_valid_req, max_frame, replies, reply_of, respond, wire
 from Rattle.tp2_wire.specs use enc_u32
 from Rattle.tp2_wire.specs.Lemmas.Roundtrip use le_len, le_roundtrip
 from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Option, Result, Some, [], cond, false, length, ltb, take, true, ℤ, ◌&&◌, ◌++◌, ◌∷◌
@@ -143,7 +143,7 @@ pub bad_frame_too_large : {calls : List Exchange} {hdr : List ℕ}
     → (max_frame < of_little_endian hdr)
     → BadFrame calls
 bad_frame_too_large {hdr = hdr} (rs, valid, _, tr) len4 gt =
-    let srv : Serving _ = (rs, hdr, replies rs, [], valid, tr, inr (inr (len4, gt)), append_nothing _) in
+    let srv : Serving _ = (rs, hdr, replies rs, [], valid, tr, inr (inr (len4, gt)), append_nothing _, inl refl) in
     (srv, rs, hdr, valid, tr, inl (len4, gt))
 
 pub bad_frame_respond_none : {calls : List Exchange} {body : List ℕ}
@@ -152,7 +152,7 @@ pub bad_frame_respond_none : {calls : List Exchange} {body : List ℕ}
     → BadFrame calls
 bad_frame_respond_none {body = body} (rs, valid, le_max, tr) is_none =
     let srv : Serving _ =
-      (rs, framed body, replies rs, [], valid, tr, is_tail_body (length body) body le_max omega, append_nothing _) in
+      (rs, framed body, replies rs, [], valid, tr, is_tail_body (length body) body le_max omega, append_nothing _, inl refl) in
     (srv, rs, framed body, valid, tr, inr (body, refl, inl is_none))
 
 pub bad_frame_reply_over : {calls : List Exchange} {body rep : List ℕ}
@@ -162,7 +162,7 @@ pub bad_frame_reply_over : {calls : List Exchange} {body rep : List ℕ}
     → BadFrame calls
 bad_frame_reply_over {body = body} {rep = rep} (rs, valid, le_max, tr) is_some over =
     let srv : Serving _ =
-      (rs, framed body, replies rs, [], valid, tr, is_tail_body (length body) body le_max omega, append_nothing _) in
+      (rs, framed body, replies rs, [], valid, tr, is_tail_body (length body) body le_max omega, append_nothing _, inl refl) in
     (srv, rs, framed body, valid, tr, inr (body, refl, inr (rep, is_some, over)))
 
 pub read_header_serving : {before after : List Exchange} {hdr : List ℕ} {size : ℕ}
@@ -175,7 +175,7 @@ read_header_serving {after = after} {hdr = hdr} (rs, valid, _, tr) fit it =
       (read_transfers tr it) in
     let new_len : length (hdr ++ bytes_read it.call) ≤ 4 =
       omega only (length_joined hdr (bytes_read it.call), it.has_bytes, it.at_most, fit) in
-    (rs, hdr ++ bytes_read it.call, replies rs, [], valid, tr', is_tail_le4 _ new_len, append_nothing _)
+    (rs, hdr ++ bytes_read it.call, replies rs, [], valid, tr', is_tail_le4 _ new_len, append_nothing _, inl refl)
 
 pub read_header_io_err : {before after : List Exchange} {hdr : List ℕ} {size : ℕ}
     → MidHeader before hdr
@@ -202,7 +202,7 @@ read_header_trunc_eof {before = before} {after = after} {hdr = hdr} mid fit pos_
       omega only (length_joined hdr (bytes_read it.call), it.has_bytes, it.at_most, fit) in
     let pos_tail : 0 < length tail = omega only (length_joined hdr (bytes_read it.call), pos_hdr) in
     let ist : IsTail tail = is_tail_le4 tail new_len in
-    let srv : Serving after = (rs, tail, replies rs, [], valid, tr', ist, append_nothing _) in
+    let srv : Serving after = (rs, tail, replies rs, [], valid, tr', ist, append_nothing _, inl refl) in
     (srv, inl ((rs, tail, valid, pos_tail, ist, tr'), (before, it.call, it.is_next, (is_a_read it, res0))))
 
 pub read_header_clean_eof : {before after : List Exchange} {hdr : List ℕ} {size : ℕ}
@@ -234,7 +234,7 @@ read_body_serving {after = after} {len = len} {body = body} (rs, valid, le_max, 
     let new_len : length (body ++ bytes_read it.call) ≤ len =
       omega only (length_joined body (bytes_read it.call), it.has_bytes, it.at_most, fit) in
     (rs, enc_u32 len ++ (body ++ bytes_read it.call), replies rs, [], valid, tr',
-      is_tail_body len _ le_max new_len, append_nothing _)
+      is_tail_body len _ le_max new_len, append_nothing _, inl refl)
 
 pub read_body_io_err : {before after : List Exchange} {len size : ℕ} {body : List ℕ}
     → MidBody before len body
@@ -263,8 +263,16 @@ read_body_trunc_eof {before = before} {after = after} {len = len} {body = body} 
     let pos_tail : 0 < length tail =
       omega only (length_joined (enc_u32 len) (body ++ bytes_read it.call), le_len 4 len) in
     let ist : IsTail tail = is_tail_body len _ le_max new_len in
-    let srv : Serving after = (rs, tail, replies rs, [], valid, tr', ist, append_nothing _) in
+    let srv : Serving after = (rs, tail, replies rs, [], valid, tr', ist, append_nothing _, inl refl) in
     (srv, inl ((rs, tail, valid, pos_tail, ist, tr'), (before, it.call, it.is_next, (is_a_read it, res0))))
+
+-- After part of a reply is sent, the rest of that same reply is all that is owed.
+owes_rest : {rs : List (List ℕ)} {req reply sent left : List ℕ}
+    → respond req ≡ Some reply
+    → sent ++ left ≡ framed reply
+    → OwesAtMostLast (rs ++ [ req ]) [] (replies rs ++ sent) left
+owes_rest {rs} {req} {sent = sent} is_rep is_all =
+    inr (rs, req, sent, refl, refl, refl, is_all ∙ sym (ap reply_of is_rep))
 
 pub write_reply_serving : {before after : List Exchange} {reply left : List ℕ}
     → WaitingWrite before reply
@@ -279,7 +287,8 @@ write_reply_serving {after = after} {reply = reply} {left = left} (rs, req, vali
       append_assoc (replies rs) sent left
       ∙ ap (replies rs ++◌) is_all
       ∙ sym (replies_snoc rs req reply is_rep) in
-    (rs ++ [ req ], [], replies rs ++ sent, left, all_valid_snoc rs req reply valid le_max is_rep, tr'', inl omega, wr_eq)
+    (rs ++ [ req ], [], replies rs ++ sent, left, all_valid_snoc rs req reply valid le_max is_rep, tr'', inl omega, wr_eq,
+      owes_rest is_rep is_all)
 
 pub write_reply_settled : {before after : List Exchange} {reply : List ℕ}
     → WaitingWrite before reply
@@ -314,5 +323,6 @@ write_reply_gave_up {after = after} {reply = reply} (rs, req, valid, le_max, is_
       ∙ ap (replies rs ++◌) is_all
       ∙ sym (replies_snoc rs req reply is_rep) in
     let srv : Serving after =
-      (rs ++ [ req ], [], replies rs ++ sent, left, all_valid_snoc rs req reply valid le_max is_rep, tr2, inl omega, wr_eq) in
+      (rs ++ [ req ], [], replies rs ++ sent, left, all_valid_snoc rs req reply valid le_max is_rep, tr2, inl omega, wr_eq,
+        owes_rest is_rep is_all) in
     (srv, inr (middle, it.call, it.is_next, inl (is_a_write it, cnt0)))

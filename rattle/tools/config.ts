@@ -1,4 +1,5 @@
 // The project config (`rattle/unicorn.config.json`) and the mapping between the neutral kit names and the project names.
+//   config.ts --env <rattle/>    the validated config as shell assignments, for tools/env.sh. 2 when it is refused
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import schema from '../schemas/unicorn.config.schema.json' with { type: 'json' };
@@ -114,3 +115,30 @@ export const normalizeContent = (text: string, config: Names): string => rename(
 
 /** From the neutral form of the kit to the project names. */
 export const denormalizeContent = (text: string, config: Names): string => rename(text, NEUTRAL, config);
+
+const quoted = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+
+/** The config as assignments that a shell can `eval`. Every value is quoted, whatever the schema allows in it. */
+export const shellConfig = (config: UnicornConfig): string => Object.entries({
+  UNICORN_BINARY: config.binaryName,
+  UNICORN_WIRE_CRATE: config.wireCrate,
+  UNICORN_WIRE_PATH: config.wirePath,
+  UNICORN_HEADER: config.header,
+  UNICORN_TRANSPORT: config.transport,
+  UNICORN_SANDBOX: config.sandbox,
+  UNICORN_RATTLE_REVISION: config.rattleRevision,
+  UNICORN_PROJECT_CONFIG: config.projectName ?? '',
+  UNICORN_BAZEL_JOBS_CONFIG: `${config.bazelJobs ?? 4}`,
+  UNICORN_LEGACY_DOMAINS: (config.legacyDomains ?? []).join(' '),
+}).map(([name, value]) => `${name}=${quoted(value)}\n`).join('');
+
+if (import.meta.main) {
+  try {
+    const [flag, dir, ...rest] = process.argv.slice(2);
+    if (flag !== '--env' || !dir || rest.length > 0) throw new Error('usage: config.ts --env <rattle directory>');
+    process.stdout.write(shellConfig(loadConfig(dir)));
+  } catch (error) {
+    console.error(`config: ${(error as Error).message}`);
+    process.exitCode = 2;
+  }
+}
