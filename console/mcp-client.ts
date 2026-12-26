@@ -9,6 +9,7 @@ import * as HttpClient from 'effect/http/HttpClient';
 import * as Request from 'effect/http/HttpClientRequest';
 import { ARCHIVE } from './categories.ts';
 import { askListing, askNeeded, askPosted, askQuestion, askRead, askSavedModel, askSelection, askStart } from './rattle.ts';
+import { localRulePath } from './rattle-local.ts';
 
 export class MidsceneError extends Schema.TaggedError<MidsceneError>()('MidsceneError', { message: Schema.String }) {}
 const fail = (message: string) => Effect.fail(new MidsceneError({ message }));
@@ -201,7 +202,7 @@ export const startBatch = Effect.fnUntraced(function* (input: Selection) {
   const chosen = yield* select(input, info);
   // Playwright needs no model: no case asks for one, so auto is posted, the only value the console accepts for it.
   const { post, needed } = askNeeded({
-    asked: input.model, cases: playwright ? [] : chosen.map(c => ({ path: c.path, model: c.requiredModel, staged: c.playwright !== undefined })),
+    asked: input.model, cases: playwright ? [] : chosen.map(c => ({ path: localRulePath(c.path), model: c.requiredModel, staged: c.playwright !== undefined })),
   });
   if (post === 'missing') return yield* fail('Un test ales nu poate rula cu niciun model disponibil. Verifică midscene_cases.');
   if (post === 'other') return yield* fail('model nu se potrivește cu modelul cerut de fiecare test ales: ' + needed.join(', ') + '.');

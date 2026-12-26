@@ -1,4 +1,5 @@
 import { isInvitation, executeInvitation, LOCAL } from './invitations.ts';
+import { executeLocalCase, isLocalCase } from './local-cases.ts';
 // Runs one claimed case: checks the case file, prepares the target, starts child.ts (or Playwright Test for a run with
 // engine 'playwright') with a strict env and a private MIDSCENE_RUN_DIR, reads the summary, then kills whatever the child
 // left behind, Chromium included.
@@ -398,8 +399,8 @@ export async function execute(run: Run, dir: string, signal: AbortSignal): Promi
   // Never let the LiteLLM key reach a stored message, even through the child's stderr.
   const scrub = (text: string) => redact(key ? text.replaceAll(key, '[redacted]') : text);
   try {
-    if (isInvitation(run.casePath) || run.target === LOCAL) {
-      return await executeInvitation({ ...run, startedAt }, signal, runChild, dir);
+    if (isLocalCase(run.casePath) || run.target === LOCAL) {
+      return await (isInvitation(run.casePath) ? executeInvitation : executeLocalCase)({ ...run, startedAt }, signal, runChild, dir);
     }
     const playwright = run.engine === 'playwright';
     const model = run.model ?? '';

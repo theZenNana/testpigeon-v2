@@ -1,4 +1,6 @@
-import { isInvitation, LOCAL } from './invitations.ts';
+import { LOCAL } from './invitations.ts';
+import { isLocalCase } from './local-cases.ts';
+import { localRulePath } from './rattle-local.ts';
 // HTTP side of the Midscene console. Pages and forms answer on 127.0.0.1; reports on 127.0.0.2, since a report is an
 // active HTML page from a test run: it gets its own origin, a link signed for a minute and a CSP with no network.
 // Every request must name the listening host (no DNS rebinding); a POST also needs the console's Origin and csrf token.
@@ -472,7 +474,8 @@ const submit = Effect.gen(function* () {
   const catalog = new Map(state.cases().map((entry) => [entry.path, entry]));
   const paths = way.every ? [...catalog.keys()] : [...new Set(all('casePath'))];
   const models = offeredModels(state.models);
-  const answers = askEntries(launchEntries(state, paths, catalog).map((entry) => ({ way, model, entry, models, runs: past.get(entry.path) ?? [] })));
+  const answers = askEntries(launchEntries(state, paths, catalog).map((entry) => (
+    { way, model, entry: { ...entry, path: localRulePath(entry.path) }, models, runs: past.get(entry.path) ?? [] })));
   // Every ready case leaves out the others; a case that was named has to be ready.
   const cases = paths.map((path, at) => ({ path, answer: answers[at] })).filter(({ answer }) => !way.every || !answer.flaw);
 
@@ -500,7 +503,7 @@ const submit = Effect.gen(function* () {
       // The case as it is now, not as it was when the parent ran.
       hash: entry.hash,
       batchId: requestId,
-      ...(isInvitation(path) ? { target: LOCAL } : target ? { target } : {}),
+      ...(isLocalCase(path) ? { target: LOCAL } : target ? { target } : {}),
       ...(parentId ? { parentId } : {}),
       ...(isEval(path) ? {} : { verifyDb: lot.checks }),
       // The run keeps large, small or full; mode=playwright is a plain engine=playwright run.

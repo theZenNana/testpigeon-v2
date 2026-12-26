@@ -1,4 +1,4 @@
-import { isInvitation } from './invitations.ts';
+import { isLocalCase } from './local-cases.ts';
 // One case's whole history for the console: every run, archived ones included, with its notes, and the corrections
 // people write against an exact YAML revision. Reads the tables openStore creates, so open the store on the file first.
 import type { DatabaseSync } from 'node:sqlite';
@@ -71,7 +71,7 @@ export function openScenarios(db: DatabaseSync) {
   return {
     /** Appends a correction with the server's time; throws and writes nothing when a field is invalid. */
     addCorrection(casePath: string, hash: string, author: string, body: string): void {
-      const flaw = askCorrection({ path: casePath, invitation: typeof casePath === 'string' && isInvitation(casePath), hash, author, body });
+      const flaw = askCorrection({ path: casePath, invitation: typeof casePath === 'string' && isLocalCase(casePath), hash, author, body });
       if (flaw) throw new Error(`correction: ${FLAWS[flaw]}`);
       insert.run(casePath, hash, author, body, new Date().toISOString());
     },

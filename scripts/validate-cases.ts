@@ -1,11 +1,12 @@
 // Offline check, no browser, no model, no test instance: every YAML case of the pack parses, names registered Nodes
-// and passes their input schemas.
+// and passes their input schemas, and every local case the pack declares is accepted.
 //   pnpm validate
 import assert from 'node:assert/strict';
 import { realpathSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { collectWorkflowDocument } from '@midscene/test';
 import { discoverTestFiles } from '@midscene/test/config';
+import { localCases } from '../console/local-cases';
 import { loadPack, PACK } from '../console/pack';
 import { askPaths, askUnresolved } from '../console/rattle';
 import { areas, isArea } from '../console/run-tags';
@@ -44,4 +45,6 @@ for (const absolutePath of discoverTestFiles(root, execution.files).sort()) {
   if (!process.argv.includes('--quiet')) console.log(`ok ${sourcePath}: ${document.cases.length} case(s), ${all.length} steps`);
 }
 
+// The import above has already refused a local case that rattle/rules/11-local does not accept.
+if (!process.argv.includes('--quiet')) for (const { path, title } of localCases()) console.log(`ok ${path}: ${title}`);
 console.log(`ok ${steps} steps valid`);
