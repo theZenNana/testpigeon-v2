@@ -540,7 +540,7 @@ const archive = Effect.gen(function* () {
   if (HttpServerResponse.isHttpServerResponse(form)) return form;
   if (!askArchiveKey(form.all('archiveKey'))) return yield* list(request, 'Cheie de arhivare lipsă sau invalidă. Reîncarcă pagina.', 400);
   if (!state.store.archive(form.one('archiveKey')!)) return yield* list(request, 'Rulările terminate s-au schimbat între timp. Reîncarcă pagina și arhivează din nou.', 409);
-  return HttpServerResponse.redirect('/runs?archive=1', { status: 303 });
+  return HttpServerResponse.redirect('/runs', { status: 303 });
 });
 
 // POST /runs/cancel: csrf, batchId. Takes the batch's queued runs out of the queue and stops the one running.
