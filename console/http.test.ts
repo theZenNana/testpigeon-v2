@@ -2095,6 +2095,7 @@ if (process.env.MSQA_INVITATION_E2E === '1') test('local portal group from Chrom
     assert.equal(status.done, true);
     assert.equal(status.engine, 'playwright');
   }
+  await page.goto(base + '/cases');
   const all = page.waitForResponse(r => r.request().method() === 'POST');
   await page.locator('#local-all button').click();
   assert.equal((await all).status(), 204);

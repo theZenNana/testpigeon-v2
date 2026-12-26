@@ -2898,3 +2898,68 @@ test('Chromium: the stage band and the E2E controls fit 375px on the list and on
   assert.ok(await page.getByRole('button', { name: 'Rulează E2E · 1 pregătite' }).isEnabled());
   assert.deepEqual(errors, []);
 });
+
+test('local launch button and runs link follow category and status filters while keeping target=portal-local', () => {
+  const localCatalog = [
+    { path: 'cases/local/invitation-shared.ts', title: 'Invitație partajată', tags: ['zona:Portal local', 'grup:Invitații'], hash: 'a'.repeat(64) },
+    { path: 'cases/local/refused.ts', title: 'Acces refuzat', tags: ['zona:Portal local', 'grup:Acces'], hash: 'b'.repeat(64) },
+    { path: 'cases/local/admin.ts', title: 'Administrator', tags: ['zona:Admin local', 'grup:Roluri'], hash: 'c'.repeat(64) },
+  ];
+  const passedRun: Run = {
+    id: '1'.repeat(32),
+    title: 'Invitație partajată',
+    casePath: 'cases/local/invitation-shared.ts',
+    hash: 'a'.repeat(64),
+    status: 'passed',
+    queuedAt: '2026-12-26T08:00:00.000Z',
+    startedAt: '2026-12-26T08:00:01.000Z',
+    endedAt: '2026-12-26T08:00:10.000Z',
+    target: 'portal-local',
+    engine: 'playwright',
+    verifyDb: true,
+  };
+  const page = (query: string, cases = localCatalog, runs: Run[] = []) => render({
+    url: new URL('http://localhost/cases' + query),
+    cases,
+    runs,
+    models: [],
+    targets: ['portal-local'],
+    csrf: 'csrf',
+  });
+  const launch = (text: string) => {
+    const form = /<form[^>]*id="local-all">.*?<\/form>/s.exec(text)?.[0] ?? '';
+    return {
+      paths: [...form.matchAll(/name="casePath" value="([^"]+)"/g)].map(match => match[1]),
+      disabled: /<button[^>]*disabled/.test(form),
+      form,
+    };
+  };
+
+  const all = page('');
+  assert.deepEqual(launch(all).paths, localCatalog.map(c => c.path));
+  assert.match(launch(all).form, /Rulează toate · 3</);
+  assert.match(all, /href="\/runs\?target=portal-local">Vezi capturile/);
+  assert.doesNotMatch(all, /Rulează Portal și Admin/);
+
+  const zone = page('?zone=Portal+local');
+  assert.deepEqual(launch(zone).paths, ['cases/local/invitation-shared.ts', 'cases/local/refused.ts']);
+  assert.match(launch(zone).form, /Rulează Portal local · 2</);
+  assert.match(zone, /href="\/runs\?target=portal-local&#38;zone=Portal\+local">Vezi capturile/);
+
+  const group = page('?zone=Portal+local&group=Invitații');
+  assert.deepEqual(launch(group).paths, ['cases/local/invitation-shared.ts']);
+  assert.match(launch(group).form, /Rulează Portal local \/ Invitații · 1</);
+  assert.match(group, /href="\/runs\?target=portal-local&#38;zone=Portal\+local&#38;group=Invita%C8%9Bii">Vezi capturile/);
+
+  const filtered = page('?status=passed', localCatalog, [passedRun]);
+  assert.deepEqual(launch(filtered).paths, ['cases/local/invitation-shared.ts']);
+  assert.match(launch(filtered).form, /Rulează filtrul · 1</);
+
+  const zoneFiltered = page('?zone=Portal+local&status=passed', localCatalog, [passedRun]);
+  assert.deepEqual(launch(zoneFiltered).paths, ['cases/local/invitation-shared.ts']);
+  assert.match(launch(zoneFiltered).form, /Rulează Portal local \(filtrat\) · 1</);
+
+  const withBrokenAdmin = localCatalog.map(c => c.path === 'cases/local/admin.ts' ? { ...c, error: 'lipsă build' } : c);
+  assert.equal(launch(page('?zone=Portal+local', withBrokenAdmin)).disabled, false);
+  assert.equal(launch(page('?zone=Admin+local', withBrokenAdmin)).disabled, true);
+});
