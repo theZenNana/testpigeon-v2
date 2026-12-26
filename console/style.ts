@@ -256,6 +256,7 @@ h2 { font-size: 1.09rem; }
 .panel-head, .pager, .controls, .jump, .crumb, .pills { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .panel-head { justify-content: space-between; margin-bottom: 14px; }
 .panel-head h2 { margin: 0; }
+.panel-head .controls { margin: 0; gap: 14px; }
 .kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; }
 .kpi { display: flex; flex-direction: column; color: var(--muted); font-size: .86rem; }
 .kpi > span { font-size: .96rem; font-weight: 600; }

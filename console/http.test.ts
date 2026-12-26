@@ -3,6 +3,7 @@
 // No listening server, browser or model.
 //   pnpm exec tsx --test console/http.test.ts
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -841,6 +842,7 @@ test('guide uses the console identity and only offers completed local recordings
   assert.match(page, /A &#60; B/);
   assert.ok(page.includes('src="/runs/clip/videos/' + file + '"'));
   assert.ok(page.includes('download href="/runs/clip/videos/' + file + '"'));
+  assert.ok(page.includes('download href="/runs/clip/videos/' + file.replace(/\.webm$/, '.mp4') + '"'));
 });
 
 test('WebM streaming: whole, multipart fallback, bounded, open, suffix and unsatisfiable ranges', async (t) => {
@@ -879,6 +881,46 @@ test('WebM streaming: whole, multipart fallback, bounded, open, suffix and unsat
   const encoded = await get(url.replace('@', '%40'));
   assert.equal(encoded.status, 200);
   assert.equal(await encoded.text(), '0123456789');
+  // Corrupt WebM cannot be transcoded to MP4.
+  assert.equal((await get(url.replace(/\.webm$/, '.mp4'))).status, 500);
+});
+
+test('MP4 video download: on-demand transcoding, caching, range streaming and refusals', async (t) => {
+  const { dir, get, store } = setup(t);
+  const base = 'page@' + '2'.repeat(32);
+  const webmName = base + '.webm';
+  const mp4Name = base + '.mp4';
+  const video = join(dir, 'runs', 'done', 'video');
+  const mp4Url = '/runs/done/videos/' + mp4Name;
+  mkdirSync(video, { recursive: true });
+  execFileSync('ffmpeg', [
+    '-y', '-hide_banner', '-loglevel', 'error', '-nostdin',
+    '-f', 'lavfi', '-i', 'color=c=green:s=320x240:d=0.1',
+    '-c:v', 'libvpx', '-an', join(video, webmName),
+  ], { stdio: 'pipe' });
+  store.importRun(finished('done', ''));
+  assert.equal((await get(mp4Url)).status, 404);
+  writeFileSync(join(video, '.complete'), '');
+
+  const whole = await get(mp4Url);
+  assert.equal(whole.status, 200);
+  assert.equal(whole.headers.get('content-type'), 'video/mp4');
+  assert.equal(whole.headers.get('accept-ranges'), 'bytes');
+  const bytes = Buffer.from(await whole.arrayBuffer());
+  assert.ok(bytes.length > 16);
+  assert.equal(bytes.subarray(4, 8).toString('ascii'), 'ftyp');
+  assert.equal(whole.headers.get('content-length'), String(bytes.length));
+
+  const part = await get(mp4Url, { range: 'bytes=0-7' });
+  assert.equal(part.status, 206);
+  assert.equal(part.headers.get('content-type'), 'video/mp4');
+  assert.equal(part.headers.get('content-range'), `bytes 0-7/${bytes.length}`);
+  assert.deepEqual(Buffer.from(await part.arrayBuffer()), bytes.subarray(0, 8));
+
+  const badRange = await get(mp4Url, { range: `bytes=${bytes.length}-` });
+  assert.equal(badRange.status, 416);
+  assert.equal((await get(mp4Url, { host: REPORT_HOST })).status, 403);
+  assert.equal((await get('/runs/done/videos/' + '3'.repeat(32) + '.mp4')).status, 404);
 });
 
 const archiveForm = (archiveKey: string | string[]) => [['csrf', csrf], ...[archiveKey].flat().map((key) => ['archiveKey', key])];

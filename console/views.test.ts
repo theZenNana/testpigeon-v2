@@ -1047,22 +1047,23 @@ test('the poster of the first film leaves with it and comes back with it', () =>
   const choose = (dataset: { poster?: string }) => {
     const video = { src: '', poster: dataset.poster, dataset, removeAttribute: (name: string) => { if (name === 'poster') video.poster = undefined; } };
     const link = { href: '' };
+    const mp4 = { href: '' };
     let change: (event: unknown) => void = () => {};
     const document = {
       addEventListener: (type: string, listener: (event: unknown) => void) => { if (type === 'change') change = listener; },
       querySelectorAll: () => [], getElementById: () => null,
-      querySelector: (selector: string) => ({ '#video video': video, '[data-video-download]': link })[selector] ?? null,
+      querySelector: (selector: string) => ({ '#video video': video, '[data-video-download]': link, '[data-video-download-mp4]': mp4 })[selector] ?? null,
     };
     runInNewContext(script, { document, setInterval: () => 0 });
     return (selectedIndex: number) => {
-      change({ target: { value: `/film-${selectedIndex}`, selectedIndex, matches: (selector: string) => selector === '[data-video-select]' } });
-      return [video.src, link.href, video.poster];
+      change({ target: { value: `/film-${selectedIndex}.webm`, selectedIndex, matches: (selector: string) => selector === '[data-video-select]' } });
+      return [video.src, link.href, mp4.href, video.poster];
     };
   };
   const withPoster = choose({ poster: '/shot.jpeg' });
-  assert.deepEqual(withPoster(1), ['/film-1', '/film-1', undefined]);
-  assert.deepEqual(withPoster(0), ['/film-0', '/film-0', '/shot.jpeg']);
-  assert.deepEqual(choose({})(0), ['/film-0', '/film-0', undefined]);
+  assert.deepEqual(withPoster(1), ['/film-1.webm', '/film-1.webm', '/film-1.mp4', undefined]);
+  assert.deepEqual(withPoster(0), ['/film-0.webm', '/film-0.webm', '/film-0.mp4', '/shot.jpeg']);
+  assert.deepEqual(choose({})(0), ['/film-0.webm', '/film-0.webm', '/film-0.mp4', undefined]);
 });
 
 test('a flow step whose raw checks the DB and also acts is a UI step: no DB title, count or skip note', () => {
@@ -1783,6 +1784,8 @@ test('media is separate from changing run data and selects the last capture insi
   const page = render(view('/runs/r1', { runs: [failed], screenshots, videos }));
   assert.match(page, /data-enlarge="2">Vezi captura erorii/);
   assert.match(page, /<video controls preload="metadata" playsinline src="\/runs\/r1\/videos\/a.webm"/);
+  assert.match(page, /<a data-video-download-mp4 download href="\/runs\/r1\/videos\/a\.mp4"[^>]*>Descarcă \.mp4<\/a>/);
+  assert.match(page, /<a data-video-download download href="\/runs\/r1\/videos\/a\.webm">Descarcă \.webm<\/a>/);
   assert.match(page, /<video [^>]* poster="\/runs\/r1\/screenshots\/10\.png" data-poster="\/runs\/r1\/screenshots\/10\.png"/);
   assert.doesNotMatch(render(view('/runs/r1', { videos })), /<video [^>]*poster=/);
   assert.match(page, /data-video-select>/);
